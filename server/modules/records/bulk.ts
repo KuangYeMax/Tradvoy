@@ -95,7 +95,7 @@ export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKe
     if (rows.some((r) => r.converted_at)) throw blocked("已转化的线索不能删");
     Object.assign(effects, await cascadeTasks(trx, c, "lead_id", ids));
   } else if (object === "companies") {
-    // C-15（推定，需求官再核）：公司下还有联系人或商机时不能删，先处理它们
+    // C-15（况野 2026-12-03 确认）：公司下还有联系人或商机时不能删，先处理它们；整个租户内计数，不受查看范围影响
     const used = await sql<{ n: number }>`
       SELECT (SELECT count(*) FROM app.contacts WHERE company_id = ANY(${ids}::uuid[]) AND deleted_at IS NULL)
            + (SELECT count(*) FROM app.opportunities WHERE company_id = ANY(${ids}::uuid[]) AND deleted_at IS NULL) AS n`.execute(trx);

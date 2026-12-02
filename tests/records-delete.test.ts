@@ -3,7 +3,7 @@ import { Kysely, PostgresDialect } from "kysely";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../server/app.ts";
 import type { DB } from "../server/db/schema.ts";
-import { admin, as, fixtures, j, pool, type Client } from "./helpers.ts";
+import { admin, as, fixtures, j, ownOnly, pool, type Client } from "./helpers.ts";
 
 type Created = { data: { id: string; statusId: string } };
 let queries = 0;
@@ -79,6 +79,26 @@ describe("删除规则", () => {
     const free = await j<Created>(await boss.post("/v1/records/opportunities", { name: "没审批", companyId: co.data.id, source: "website" }));
     expect((await boss.post("/v1/records/opportunities/bulk", { ids: [free.data.id, opp.data.id], action: "delete" })).status).toBe(409);
     expect((await boss.get(`/v1/records/opportunities/${free.data.id}`)).status).toBe(200);
+  });
+
+  it("公司（C-15）：只有联系人也不能删；业务员看不到的商机也算；批量里混一条整批不动；移走后能删", async () => {
+    const boss = await as("a", "admin");
+    const own = { view: "own", create: true, edit: "own", delete: "own" };
+    const { who: rep } = await ownOnly(boss, { companies: own, contacts: own });
+    const withContact = await j<Created>(await rep.post("/v1/records/companies", { name: "只有联系人的公司", source: "website" }));
+    const empty = await j<Created>(await rep.post("/v1/records/companies", { name: "空公司", source: "website" }));
+    const ct = await j<Created>(await rep.post("/v1/records/contacts", { name: "挂着的联系人", companyId: withContact.data.id, gender: "unknown" }));
+    const del = await rep.del(`/v1/records/companies/${withContact.data.id}`);
+    expect(del.status).toBe(409);
+    expect((await j<{ error: { code: string } }>(del)).error.code).toBe("RECORD_DELETE_BLOCKED");
+    expect((await rep.post("/v1/records/companies/bulk", { ids: [empty.data.id, withContact.data.id], action: "delete" })).status).toBe(409);
+    expect((await rep.get(`/v1/records/companies/${empty.data.id}`)).status).toBe(200);
+    expect((await rep.del(`/v1/records/contacts/${ct.data.id}`)).status).toBe(200);
+    // 老板在这家公司下建了商机（业务员看不到也要拦）
+    const opp = await j<Created>(await boss.post("/v1/records/opportunities", { name: "老板的商机", companyId: withContact.data.id, source: "website" }));
+    expect((await rep.del(`/v1/records/companies/${withContact.data.id}`)).status).toBe(409);
+    expect((await boss.del(`/v1/records/opportunities/${opp.data.id}`)).status).toBe(200);
+    expect((await rep.del(`/v1/records/companies/${withContact.data.id}`)).status).toBe(200);
   });
 
   it("联系人（K-05）：从商机联系人名单移除并在商机留痕，清掉线索上的转化去向", async () => {
