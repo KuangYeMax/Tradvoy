@@ -138,14 +138,27 @@ export async function labelsFor(trx: Trx, auth: Auth, object: ObjectKey, rows: R
       SELECT 'o', id, coalesce(nullif(label, ''), key) FROM app.options WHERE id = ANY(${optionIds}::uuid[])`.execute(trx);
     for (const r of found.rows) (r.kind === "u" ? out.users : out.options)[r.id] = r.label;
   }
-  for (const f of fields.filter((x) => x.type === "relation" && x.relation)) {
-    const rel = ids([f.column]);
-    const scope = objectPermission(auth.permissions, f.relation!).view;
-    if (!rel.length || scope === "none") continue;
-    let qb = loose(trx).selectFrom(objects[f.relation!].table).select(["id", "name"]).where("id", "in", rel).where("deleted_at", "is", null);
-    if (scope === "own") qb = qb.where("owner_id", "=", auth.userId);
-    const found = await qb.execute();
-    for (const r of found as { id: string; name: string }[]) out.records[r.id] = r.name;
-  }
+  for (const f of fields.filter((x) => x.type === "relation" && x.relation))
+    Object.assign(out.records, await visibleNames(trx, auth, f.relation!, ids([f.column])));
   return out;
+}
+
+/** 看的人能看到的关联记录名字（按他对目标对象的查看范围；已删除的不算）。 */
+export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids: string[]): Promise<Record<string, string>> {
+  const scope = objectPermission(auth.permissions, target).view;
+  if (!ids.length || scope === "none") return {};
+  let qb = loose(trx).selectFrom(objects[target].table).select(["id", "name"]).where("id", "in", ids).where("deleted_at", "is", null);
+  if (scope === "own") qb = qb.where("owner_id", "=", auth.userId);
+  return Object.fromEntries(((await qb.execute()) as { id: string; name: string }[]).map((r) => [r.id, r.name]));
+}
+
+/** 接口契约：看的人无权查看（或已删除）的关联记录，引用本身也不返回（置 null），只露出存在与否都不行。 */
+export function hideInvisibleRefs(object: ObjectKey, rows: RawRow[], records: Record<string, string>): RawRow[] {
+  const cols = objects[object].fields.filter((f) => f.type === "relation").map((f) => f.column);
+  if (!cols.length) return rows;
+  return rows.map((r) => {
+    const out = { ...r };
+    for (const c of cols) if (out[c] && !(String(out[c]) in records)) out[c] = null;
+    return out;
+  });
 }

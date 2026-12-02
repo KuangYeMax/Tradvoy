@@ -66,11 +66,29 @@ describe("关联名称按目标对象的可见范围", () => {
         ownerId: repId,
       }),
     );
-    type Labeled = { labels: { records: Record<string, string> } };
+    type Labeled = { data: { companyId: string | null }; labels: { records: Record<string, string> } };
     const mine = await j<Labeled>(await rep.get(`/v1/records/opportunities/${opp.data.id}`));
     expect(mine.labels.records[co.data.id]).toBeUndefined();
+    expect(mine.data.companyId).toBeNull();
     const all = await j<Labeled>(await boss.get(`/v1/records/opportunities/${opp.data.id}`));
     expect(all.labels.records[co.data.id]).toBe("老板的大客户");
+    expect(all.data.companyId).toBe(co.data.id);
+    // 列表同样不露引用
+    const list = await j<{ data: { id: string; companyId: string | null }[]; labels: { records: Record<string, string> } }>(
+      await rep.get(`/v1/records/opportunities?pageSize=100`),
+    );
+    expect(list.data.find((r) => r.id === opp.data.id)?.companyId).toBeNull();
+    expect(list.labels.records[co.data.id]).toBeUndefined();
+    // 按公司分组：看不到的公司并进「空」组
+    const g = await j<{ data: { value: string | null; count: number }[]; labels: { records: Record<string, string> } }>(
+      await rep.get(`/v1/records/opportunities/groups?by=companyId`),
+    );
+    expect(g.data.some((r) => r.value === co.data.id)).toBe(false);
+    expect(g.data.find((r) => r.value === null)?.count).toBeGreaterThanOrEqual(1);
+    const bg = await j<{ data: { value: string | null }[]; labels: { records: Record<string, string> } }>(
+      await boss.get(`/v1/records/opportunities/groups?by=companyId`),
+    );
+    expect(bg.labels.records[co.data.id]).toBe("老板的大客户");
   });
 });
 

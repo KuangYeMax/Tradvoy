@@ -9,7 +9,8 @@ import { inTenant } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
-import { getRecord, groupRecords } from "./repo.ts";
+import { objects } from "../../../shared/objects.ts";
+import { getRecord, groupRecords, visibleNames } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { deleteRecord, updateRecord } from "./service.ts";
@@ -21,6 +22,20 @@ const Group = z.object({ value: z.string().nullable(), count: z.number(), amount
 export const Comment = z
   .object({ id: z.string(), body: z.string(), createdBy: z.string(), authorName: z.string(), createdAt: z.string(), updatedAt: z.string() })
   .openapi("Comment");
+
+type GroupRow = Awaited<ReturnType<typeof groupRecords>>[number];
+function mergeHidden(rows: GroupRow[], visible: Record<string, string>): GroupRow[] {
+  const out = rows.filter((r) => r.value === null || r.value in visible);
+  const hidden = rows.filter((r) => r.value !== null && !(r.value in visible));
+  if (!hidden.length) return out;
+  let empty = out.find((r) => r.value === null);
+  if (!empty) out.push((empty = { ...hidden[0]!, value: null, count: 0, ...(hidden[0]!.amount !== undefined ? { amount: "0" } : {}) }));
+  for (const h of hidden) {
+    empty.count += h.count;
+    if (empty.amount !== undefined) empty.amount = String(Number(empty.amount) + Number(h.amount ?? 0));
+  }
+  return out;
+}
 
 export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): void {
   const tags = [`记录：${object}`];
@@ -38,9 +53,15 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     const auth = requireTenant(c);
     const { by, ...q } = c.req.valid("query");
     const data = await inTenant(db, auth, async (trx) => {
-      const rows = await groupRecords(trx, object, viewFilter(auth, object) as never, auth.userId, by, { ...q, mine: q.scope === "mine" });
+      let rows = await groupRecords(trx, object, viewFilter(auth, object) as never, auth.userId, by, { ...q, mine: q.scope === "mine" });
       const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
-      const labels: Record<string, Record<string, string>> = { users: {}, options: {} };
+      const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
+      const rel = objects[object].fields.find((f) => f.key === by && f.type === "relation")?.relation;
+      if (rel) {
+        // 按关联分组：看不到的关联记录并进「空」组，名字和 id 都不露
+        labels.records = await visibleNames(trx, auth, rel, ids);
+        rows = mergeHidden(rows, labels.records);
+      }
       if (ids.length) {
         for (const r of await trx.selectFrom("app.options").select(["id", "label", "key"]).where("id", "in", ids).execute())
           labels.options![r.id] = r.label || r.key;

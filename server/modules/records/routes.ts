@@ -7,7 +7,7 @@ import type { AppEnv } from "../../http/env.ts";
 import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
-import { getRecord, labelsFor, listRecords, toApi } from "./repo.ts";
+import { getRecord, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { registerMore } from "./more-routes.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
@@ -85,7 +85,9 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const q = c.req.valid("query");
     const out = await inTenant(db, auth, async (trx) => {
       const { rows, total } = await listRecords(trx, object, viewFilter(auth, object) as never, auth.userId, { ...q, mine: q.scope === "mine" });
-      return { data: rows.map((r) => toApi(object, r)), labels: await labelsFor(trx, auth, object, rows), meta: { page: q.page, pageSize: q.pageSize, total } };
+      const labels = await labelsFor(trx, auth, object, rows);
+      const data = hideInvisibleRefs(object, rows, labels.records!).map((r) => toApi(object, r));
+      return { data, labels, meta: { page: q.page, pageSize: q.pageSize, total } };
     });
     return c.json(out, 200);
   });
@@ -94,7 +96,8 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { id } = c.req.valid("param");
     const out = await inTenant(db, auth, async (trx) => {
       const row = await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      return { data: toApi(object, row), labels: await labelsFor(trx, auth, object, [row]) };
+      const labels = await labelsFor(trx, auth, object, [row]);
+      return { data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!), labels };
     });
     return c.json(out, 200);
   });
