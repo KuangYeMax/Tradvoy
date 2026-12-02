@@ -5,12 +5,15 @@ import { dirname, resolve } from "node:path";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { config } from "../../config.ts";
 import { requireTenant } from "../../http/auth.ts";
-import type { AppEnv } from "../../http/env.ts";
+import type { AppEnv, Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import { defineRoute, json, z } from "../../http/openapi.ts";
-import { inTenant } from "../../db/tx.ts";
+import type { ObjectKey } from "../../../shared/permissions.ts";
+import { inTenant, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
+import { getRecord } from "../records/repo.ts";
+import { assertCanEdit, viewFilter } from "../records/scope.ts";
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
@@ -58,6 +61,39 @@ const download = defineRoute({
   responses: { 200: { description: "文件内容", content: { "application/octet-stream": { schema: z.any().openapi({ type: "string", format: "binary" }) } } } },
 });
 
+const RECORD_OBJECTS = new Set(["leads", "companies", "contacts", "opportunities", "tasks"]);
+
+/**
+ * 附件跟着它挂的记录走权限（公司内的角色范围，不只是公司隔离）：
+ * 记录附件——看得到记录才能下载，能改记录才能上传；评论附件——看得到评论所在记录才能下载，只能给自己的评论上传；
+ * 公司 Logo——管理员上传，本公司都能看。
+ */
+async function assertAccess(trx: Trx, auth: Auth & { tenantId: string }, object: string, recordId: string | null, mode: "read" | "write"): Promise<void> {
+  if (object === "tenant-logo") {
+    if (mode === "write" && (!auth.permissions.admin || recordId)) throw new AppError("FORBIDDEN");
+    return;
+  }
+  if (!recordId) throw new AppError("VALIDATION_FAILED", {}, [{ path: "recordId", message: "请指定附件所属的记录" }]);
+  if (RECORD_OBJECTS.has(object)) {
+    const row = await getRecord(trx, object as ObjectKey, recordId, viewFilter(auth, object as ObjectKey) as never);
+    if (mode === "write") assertCanEdit(auth, object as ObjectKey, row as { owner_id: string; created_by: string });
+    return;
+  }
+  if (object === "comments") {
+    const cm = await trx
+      .selectFrom("app.comments")
+      .select(["object", "record_id", "created_by"])
+      .where("id", "=", recordId)
+      .where("deleted_at", "is", null)
+      .executeTakeFirst();
+    if (!cm || !RECORD_OBJECTS.has(cm.object)) throw new AppError("NOT_FOUND");
+    await getRecord(trx, cm.object as ObjectKey, cm.record_id, viewFilter(auth, cm.object as ObjectKey) as never);
+    if (mode === "write" && cm.created_by !== auth.userId) throw new AppError("FORBIDDEN");
+    return;
+  }
+  throw new AppError("NOT_FOUND");
+}
+
 export function attachmentRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(upload, async (c) => {
     const auth = requireTenant(c);
@@ -68,6 +104,8 @@ export function attachmentRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     if (isLogo && !auth.permissions.admin) throw new AppError("FORBIDDEN");
     if (file.size > (isLogo ? LOGO_MAX_BYTES : MAX_BYTES)) throw new AppError("FILE_TOO_LARGE", { max: isLogo ? "2MB" : "20MB" });
     if (isLogo && !LOGO_TYPES.has(file.type)) throw new AppError("FILE_TYPE_NOT_ALLOWED");
+    // 写盘前先核对目标记录存在、看得到、能改
+    await inTenant(db, auth, (trx) => assertAccess(trx, auth, form.object, form.recordId ?? null, "write"));
     const now = new Date();
     const storageKey = `${auth.tenantId}/${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}`;
     const path = resolve(config.storageDir, storageKey);
@@ -115,9 +153,15 @@ export function attachmentRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(download, async (c) => {
     const auth = requireTenant(c);
     const { id } = c.req.valid("param");
-    const row = await inTenant(db, auth, (trx) =>
-      trx.selectFrom("app.attachments").select(["file_name", "mime", "storage_key"]).where("id", "=", id).executeTakeFirst(),
-    );
+    const row = await inTenant(db, auth, async (trx) => {
+      const r = await trx
+        .selectFrom("app.attachments")
+        .select(["object", "record_id", "file_name", "mime", "storage_key"])
+        .where("id", "=", id)
+        .executeTakeFirst();
+      if (r) await assertAccess(trx, auth, r.object, r.record_id, "read");
+      return r;
+    });
     if (!row || !row.storage_key.startsWith(`${auth.tenantId}/`)) throw new AppError("NOT_FOUND");
     const data = await readFile(resolve(config.storageDir, row.storage_key));
     return new Response(data, {
