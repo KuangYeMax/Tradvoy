@@ -72,7 +72,9 @@ function ApprovalCard({ tenant }: { tenant: Tenant }) {
     try {
       qc.setQueryData(["tenant"], await api.patch<Tenant>("/v1/tenant", { approvalsEnabled: on }));
       await qc.invalidateQueries({ queryKey: meKey });
-      toast(on ? "已启用审批。侧栏、商机和工作台的审批入口已出现。" : "已关闭审批。所有审批入口已隐藏，已有审批数据保留，重新启用后恢复。");
+      toast(
+        on ? "已启用审批。侧栏的审批入口已出现；商机、工作台上的入口随 M2 上线后生效。" : "已关闭审批。所有审批入口已隐藏，已有审批数据保留，重新启用后恢复。",
+      );
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "操作失败", "error");
     } finally {
@@ -86,6 +88,9 @@ function ApprovalCard({ tenant }: { tenant: Tenant }) {
           <div className="font-medium">启用审批</div>
           <p className="text-muted-foreground">
             默认关闭。打开后：侧栏出现「审批」，商机上可以发起审批，工作台出现「待提交」「待我审批」，设置里出现「审批流程」。关闭时这些入口全部隐藏，已有的审批数据保留，重新打开后恢复。只有公司管理员能切换，每次切换写入审计。
+          </p>
+          <p className="text-muted-foreground">
+            当前版本已生效：侧栏「审批」和设置里「审批流程」两个入口的显示 / 隐藏；审批页面本身、商机和工作台上的入口随 M2 交付后生效。
           </p>
         </div>
         <Switch checked={tenant.approvalsEnabled} label="启用审批" onChange={(v) => setConfirming(v)} />
@@ -106,7 +111,7 @@ function ApprovalCard({ tenant }: { tenant: Tenant }) {
         >
           <p className="text-sm leading-6">
             {confirming
-              ? "启用后，全公司成员都会看到审批入口：侧栏「审批」、商机上的「发起审批」、工作台的「待提交」「待我审批」。"
+              ? "启用后，全公司成员都会看到侧栏的「审批」入口；商机上的「发起审批」和工作台的「待提交」「待我审批」随 M2 上线后出现。"
               : "关闭后，所有审批入口立即隐藏；已有的审批记录保留，重新启用后恢复。"}
           </p>
         </Dialog>
