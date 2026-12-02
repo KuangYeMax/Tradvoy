@@ -1,12 +1,13 @@
 // 角色与权限（P-05–P-09、P-11）：三个内置角色 + 自定义角色；每类记录的查看 / 新建 / 编辑 / 删除及范围；四项销售能力；页面访问。
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { sql } from "kysely";
+import { effective, ruleKinds, type RuleOp } from "../../../shared/data-rules.ts";
 import { capabilities, objectKeys, objectPermission, hasCapability, type RolePermissions } from "../../../shared/permissions.ts";
 import { requireAdmin } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
-import { inTenant } from "../../db/tx.ts";
+import { inTenant, loadRules } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 
@@ -66,12 +67,18 @@ const check = defineRoute({
   method: "get",
   path: "/v1/roles/check",
   tags,
-  summary: "权限检查：某人对某类记录的某操作是允许、限范围还是禁止，来自哪个角色（P-11）",
+  summary: "权限检查：某人对某类记录的某操作是允许、限范围还是禁止，来自哪个角色和哪些数据规则（P-11）",
   request: { query: z.object({ userId: z.uuid(), object: z.enum(objectKeys), action: z.enum(["view", "create", "edit", "delete", ...capabilities]) }) },
   responses: {
     200: json(
       z
-        .object({ result: z.enum(["allow", "scoped", "deny"]), scope: z.string().nullable(), roleKey: z.string(), roleName: z.string() })
+        .object({
+          result: z.enum(["allow", "scoped", "deny"]),
+          scope: z.string().nullable(),
+          roleKey: z.string(),
+          roleName: z.string(),
+          rules: z.array(z.object({ key: z.string(), name: z.string(), kind: z.enum(ruleKinds) })).describe("参与判定的数据规则（P-10）"),
+        })
         .openapi("PermissionCheck"),
     ),
   },
@@ -150,15 +157,17 @@ export function roleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(check, async (c) => {
     const auth = requireAdmin(c);
     const { userId, object, action } = c.req.valid("query");
-    const role = await inTenant(db, auth, (trx) =>
-      trx
+    const { role, rules } = await inTenant(db, auth, async (trx) => {
+      const found = await trx
         .selectFrom("app.memberships as m")
         .innerJoin("app.roles as r", "r.id", "m.role_id")
-        .select(["r.key", "r.name", "r.permissions"])
+        .select(["r.id", "r.key", "r.name", "r.permissions"])
         .where("m.user_id", "=", userId)
-        .executeTakeFirst(),
-    );
-    if (!role) throw new AppError("NOT_FOUND");
+        .executeTakeFirst();
+      if (!found) throw new AppError("NOT_FOUND");
+      return { role: found, rules: await loadRules(trx, userId, found.id) };
+    });
+    let used: { key: string; name: string; kind: (typeof ruleKinds)[number] }[] = [];
     const p = role.permissions as RolePermissions;
     let result: "allow" | "scoped" | "deny";
     let scope: string | null = null;
@@ -169,10 +178,12 @@ export function roleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const v = op[action as "view" | "create" | "edit" | "delete"];
       if (typeof v === "boolean") result = v ? "allow" : "deny";
       else {
-        scope = v;
-        result = v === "all" ? "allow" : v === "none" ? "deny" : "scoped";
+        scope = v === "none" ? null : v;
+        const e = effective(p, rules, object, action as RuleOp);
+        used = [...e.grants, ...e.limits].map(({ rule }) => ({ key: rule.key, name: rule.name, kind: rule.kind }));
+        result = !e.allowed ? "deny" : v === "all" && !e.limits.length ? "allow" : "scoped";
       }
     }
-    return c.json({ result, scope, roleKey: role.key, roleName: role.name }, 200);
+    return c.json({ result, scope, roleKey: role.key, roleName: role.name, rules: used }, 200);
   });
 }

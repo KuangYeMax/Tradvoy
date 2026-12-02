@@ -50,6 +50,21 @@ export interface UsersTable {
   updated_at: Timestamp;
 }
 
+export interface DataRulesTable extends TenantScoped {
+  kind: string;
+  key: string;
+  name: string;
+  object: string;
+  user_ids: ColumnType<string[], string[] | undefined, string[]>;
+  role_ids: ColumnType<string[], string[] | undefined, string[]>;
+  ops: Json;
+  enabled: Generated<boolean>;
+  version: Generated<number>;
+  created_by: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 export interface RolesTable extends TenantScoped {
   key: string;
   name: string;
@@ -267,6 +282,7 @@ export interface DB {
   "app.tenants": TenantsTable;
   "app.users": UsersTable;
   "app.roles": RolesTable;
+  "app.data_rules": DataRulesTable;
   "app.memberships": MembershipsTable;
   "app.invitations": InvitationsTable;
   "app.api_keys": ApiKeysTable;

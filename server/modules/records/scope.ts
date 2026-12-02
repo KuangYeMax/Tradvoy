@@ -1,31 +1,91 @@
-// 记录范围（P-08/P-12）：权限在服务端生效，列表、详情、改、删都按当前人的角色裁剪。
-import type { ExpressionBuilder } from "kysely";
+// 记录范围（P-08/P-10/P-12）：权限在服务端生效，列表、详情、改、删都按当前人的角色和数据规则裁剪。
+// 最终范围 =（角色范围 ∪ 默认访问 ∪ 共享）∩ 每条限制规则，合成见 shared/data-rules.ts；这里把它变成 SQL 条件（列表）或逐行判定（改、删）。
+import { sql, type Expression, type ExpressionBuilder, type SqlBool } from "kysely";
+import { condColumn, effective, rowAllowed, type Cond, type DataRule, type RuleOp, type RuleScope } from "../../../shared/data-rules.ts";
+import { objects } from "../../../shared/objects.ts";
 import { objectPermission, type ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 
-type Row = { owner_id: string; created_by: string };
+type Row = Record<string, unknown> & { owner_id: string; created_by: string };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type EB = ExpressionBuilder<any, any>;
 
-/** 能看到哪些记录：all 不加条件；own 只看自己负责的；none 直接拒绝。 */
+const TEXTY = new Set(["text", "email", "url", "select", "country", "subdivision"]);
+
+/** 规则在 inTenant 开头按当前人加载；没加载就判定是程序错误，宁可拒绝也不放宽（限制规则不能被漏掉）。 */
+function rulesOf(auth: Auth): DataRule[] {
+  if (auth.permissions.admin) return [];
+  if (!auth.rules) throw new AppError("INTERNAL");
+  return auth.rules;
+}
+
+function condExpr(eb: EB, object: ObjectKey, c: Cond): Expression<SqlBool> {
+  if ("all" in c) return eb.and(c.all.map((x) => condExpr(eb, object, x)));
+  if ("any" in c) return eb.or(c.any.map((x) => condExpr(eb, object, x)));
+  const column = condColumn(object, c.field)!;
+  const col = sql.ref(column);
+  const texty = TEXTY.has(objects[object].fields.find((f) => f.column === column)?.type ?? "");
+  const empty = texty ? sql<SqlBool>`(${col} IS NULL OR ${col} = '')` : sql<SqlBool>`${col} IS NULL`;
+  switch (c.op) {
+    case "eq":
+      return sql<SqlBool>`${col} = ${String(c.value)}`;
+    case "neq":
+      return sql<SqlBool>`(${empty} OR ${col} <> ${String(c.value)})`;
+    case "in": {
+      const vals = (c.value as unknown[]).map(String);
+      return vals.length ? sql<SqlBool>`${col} IN (${sql.join(vals)})` : sql<SqlBool>`false`;
+    }
+    case "empty":
+      return empty;
+    case "notEmpty":
+      return sql<SqlBool>`NOT ${empty}`;
+  }
+}
+
+function scopeExpr(eb: EB, object: ObjectKey, s: RuleScope, userId: string): Expression<SqlBool> {
+  switch (s.type) {
+    case "all":
+      return sql<SqlBool>`true`;
+    case "own":
+      return eb("owner_id", "=", userId);
+    case "created":
+      return eb("created_by", "=", userId);
+    case "ids":
+      return s.ids.length ? eb("id", "in", s.ids) : sql<SqlBool>`false`;
+    case "filter":
+      return condExpr(eb, object, s.filter);
+  }
+}
+
+/** 某操作的 SQL 范围条件；完全不能做时直接拒绝。 */
+export function opFilter(auth: Auth, object: ObjectKey, op: RuleOp) {
+  const e = effective(auth.permissions, rulesOf(auth), object, op);
+  if (!e.allowed) throw new AppError("FORBIDDEN");
+  return (eb: EB) => {
+    const any = [...(e.base ? [e.base] : []), ...e.grants.map((g) => g.scope)].map((s) => scopeExpr(eb, object, s, auth.userId));
+    const limits = e.limits.map((l) => scopeExpr(eb, object, l.scope, auth.userId));
+    return eb.and([eb.or(any), ...limits]);
+  };
+}
+
+/** 能看到哪些记录。 */
 export function viewFilter(auth: Auth, object: ObjectKey) {
-  const scope = objectPermission(auth.permissions, object).view;
-  if (scope === "none") throw new AppError("FORBIDDEN");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return <EB extends ExpressionBuilder<any, any>>(eb: EB) => (scope === "own" ? eb("owner_id", "=", auth.userId) : eb.lit(true));
+  return opFilter(auth, object, "view");
 }
 
 export function assertCanCreate(auth: Auth, object: ObjectKey): void {
   if (!objectPermission(auth.permissions, object).create) throw new AppError("FORBIDDEN");
 }
 
+function assertRow(auth: Auth, object: ObjectKey, op: RuleOp, row: Row): void {
+  if (!rowAllowed(effective(auth.permissions, rulesOf(auth), object, op), object, row, auth.userId)) throw new AppError("FORBIDDEN");
+}
+
 export function assertCanEdit(auth: Auth, object: ObjectKey, row: Row): void {
-  const s = objectPermission(auth.permissions, object).edit;
-  if (s === "all" || (s === "own" && row.owner_id === auth.userId)) return;
-  throw new AppError("FORBIDDEN");
+  assertRow(auth, object, "edit", row);
 }
 
 export function assertCanDelete(auth: Auth, object: ObjectKey, row: Row): void {
-  const s = objectPermission(auth.permissions, object).delete;
-  if (s === "all" || (s === "own" && row.owner_id === auth.userId) || (s === "created" && row.created_by === auth.userId)) return;
-  throw new AppError("FORBIDDEN");
+  assertRow(auth, object, "delete", row);
 }
