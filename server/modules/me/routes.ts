@@ -11,7 +11,7 @@ import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 
 const tags = ["个人设置"];
-const ApiKey = z
+export const ApiKey = z
   .object({ id: z.string(), name: z.string(), last4: z.string(), createdAt: z.string(), lastUsedAt: z.string().nullable(), expiresAt: z.string().nullable() })
   .openapi("ApiKey");
 

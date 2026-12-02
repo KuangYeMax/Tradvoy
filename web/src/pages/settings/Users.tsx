@@ -1,0 +1,174 @@
+// 用户管理（原版 1:1）+ 邀请成员与待接受的邀请（新增，按公司）。
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useSearchParams } from "react-router";
+import { roleLabel } from "../../lib/roles";
+import { api, ApiError } from "../../lib/api";
+import { useMe } from "../../lib/session";
+import type { Invitation, Member, Role } from "../../lib/types";
+import { usePage } from "../../shell/AppShell";
+import { Menu, useMenu } from "../../shell/Menu";
+import { useToast } from "../../ui/feedback";
+import { N } from "../../ui/noco.gen";
+import { Page } from "../../ui/page";
+import { Badge, Button, Card, IconButton } from "../../ui/primitives";
+import { DataTable, RowMenuButton } from "../../ui/table";
+import { CreateUserDialog, InviteDialog, ResetPasswordDialog, RoleDialog } from "./UserDialogs";
+
+type Dialog = { kind: "invite" } | { kind: "create" } | { kind: "role"; member: Member } | { kind: "reset"; member: Member } | undefined;
+
+function RowActions({ member, onDialog }: { member: Member; onDialog: (d: Dialog) => void }) {
+  const menu = useMenu();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    try {
+      await fn();
+      toast(ok);
+      await qc.invalidateQueries({ queryKey: ["members"] });
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "操作失败", "error");
+    }
+  };
+  const disabled = member.status === "disabled";
+  return (
+    <div className="relative flex justify-end" ref={menu.ref}>
+      <RowMenuButton label={`${member.name} 的操作`} onClick={() => menu.setOpen(!menu.open)} />
+      {menu.open && (
+        <Menu
+          onClose={() => menu.setOpen(false)}
+          entries={[
+            { text: "修改角色", icon: "shield", onSelect: () => onDialog({ kind: "role", member }) },
+            { text: "重置密码", icon: "key-round", onSelect: () => onDialog({ kind: "reset", member }) },
+            {
+              text: "退出所有登录",
+              icon: "log-out",
+              onSelect: () => run(() => api.post(`/v1/members/${member.userId}/revoke-sessions`), `已让 ${member.name} 的登录全部失效`),
+            },
+            {
+              text: disabled ? "启用" : "停用",
+              icon: disabled ? "check" : "x",
+              onSelect: () =>
+                run(() => api.patch(`/v1/members/${member.userId}`, { status: disabled ? "active" : "disabled" }), disabled ? "已启用" : "已停用"),
+            },
+            "-",
+            {
+              text: "移出本公司",
+              icon: "x",
+              danger: true,
+              onSelect: () => confirm(`把 ${member.name} 移出本公司？`) && run(() => api.del(`/v1/members/${member.userId}`), `已移出 ${member.name}`),
+            },
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
+function PendingInvitations({ roles, tenantName }: { roles: Role[]; tenantName: string }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { data } = useQuery({ queryKey: ["invitations"], queryFn: () => api.get<{ data: Invitation[] }>("/v1/invitations") });
+  const act = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: "resend" | "revoke" }) => api.post<{ link?: string }>(`/v1/invitations/${id}/${action}`),
+    onSuccess: async (res, v) => {
+      if (v.action === "resend" && res?.link) await navigator.clipboard?.writeText(res.link).catch(() => {});
+      toast(v.action === "resend" ? "已重新生成邀请链接，并复制到剪贴板" : "已撤销邀请");
+      await qc.invalidateQueries({ queryKey: ["invitations"] });
+    },
+    onError: (e) => toast(e instanceof ApiError ? e.message : "操作失败", "error"),
+  });
+  const rows = data?.data ?? [];
+  if (!rows.length) return null;
+  const roleName = (id: string) => {
+    const r = roles.find((x) => x.id === id);
+    return r ? roleLabel(r) : "";
+  };
+  const fmt = (s: string) => new Date(s).toLocaleString("zh-CN", { hour12: false }).slice(0, 16);
+  return (
+    <Card title="待接受的邀请" desc={`邀请只对「${tenantName}」有效。`} className="max-w-none">
+      <DataTable
+        footer={false}
+        rowKey={(r) => r.id}
+        rows={rows}
+        columns={[
+          { key: "email", title: "邮箱", render: (r) => r.email },
+          { key: "role", title: "角色", render: (r) => roleName(r.roleId) },
+          { key: "at", title: "发出时间", render: (r) => <span className="tabular-nums">{fmt(r.createdAt)}</span> },
+          {
+            key: "exp",
+            title: "过期时间",
+            render: (r) =>
+              new Date(r.expiresAt) < new Date() ? <span className="text-destructive">已过期</span> : <span className="tabular-nums">{fmt(r.expiresAt)}</span>,
+          },
+          {
+            key: "ops",
+            title: "",
+            align: "right",
+            render: (r) => (
+              <div className="flex justify-end gap-1">
+                <Button variant="outline" small onClick={() => act.mutate({ id: r.id, action: "resend" })}>
+                  重发并复制链接
+                </Button>
+                <Button variant="outline" small onClick={() => act.mutate({ id: r.id, action: "revoke" })}>
+                  撤销
+                </Button>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </Card>
+  );
+}
+
+export function Users() {
+  usePage([{ label: "系统设置", to: "/settings" }, { label: "用户管理" }]);
+  const { data: me } = useMe();
+  const [params, setParams] = useSearchParams();
+  const [dialog, setDialog] = useState<Dialog>(params.get("invite") ? { kind: "invite" } : undefined);
+  const members = useQuery({ queryKey: ["members"], queryFn: () => api.get<{ data: Member[] }>("/v1/members") });
+  const roles = useQuery({ queryKey: ["roles"], queryFn: () => api.get<{ data: Role[] }>("/v1/roles") });
+  const rows = [...(members.data?.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const close = () => {
+    setDialog(undefined);
+    if (params.get("invite")) setParams({});
+  };
+  const roleList = roles.data?.data ?? [];
+  return (
+    <Page
+      title="用户管理"
+      desc="管理账户、角色及登录会话。新账户默认选中成员角色，可替换或移除；没有角色的账户仅保留账户基础功能。"
+      actions={
+        <>
+          <IconButton icon="funnel" label="筛选" className={N.filterButton} />
+          <Button variant="outline" icon="mail" onClick={() => setDialog({ kind: "invite" })}>
+            邀请用户
+          </Button>
+          <Button icon="plus" onClick={() => setDialog({ kind: "create" })}>
+            新建用户
+          </Button>
+        </>
+      }
+    >
+      <DataTable
+        rowKey={(r) => r.userId}
+        rows={rows}
+        empty={members.isLoading ? "加载中…" : "暂无用户"}
+        columns={[
+          { key: "name", title: "姓名", render: (r) => r.name, sort: (r) => r.name },
+          { key: "email", title: "邮箱", render: (r) => r.email },
+          { key: "status", title: "状态", render: (r) => (r.status === "active" ? <Badge variant="success">启用</Badge> : <Badge>停用</Badge>) },
+          { key: "role", title: "已分配角色", render: (r) => roleLabel({ key: r.roleKey, name: r.roleName }) },
+          { key: "ops", title: <span className="sr-only">操作</span>, render: (r) => <RowActions member={r} onDialog={setDialog} /> },
+        ]}
+      />
+      <PendingInvitations roles={roleList} tenantName={me?.tenant?.name ?? ""} />
+      <p className={N.pageNote}>共 {rows.length} 位用户</p>
+      {dialog?.kind === "invite" && <InviteDialog roles={roleList} tenantName={me?.tenant?.name ?? ""} onClose={close} />}
+      {dialog?.kind === "create" && <CreateUserDialog roles={roleList} onClose={close} />}
+      {dialog?.kind === "role" && <RoleDialog roles={roleList} member={dialog.member} onClose={close} />}
+      {dialog?.kind === "reset" && <ResetPasswordDialog member={dialog.member} onClose={close} />}
+    </Page>
+  );
+}

@@ -10,7 +10,7 @@ import type { Deps } from "../deps.ts";
 import { inviteLink } from "../invitations/routes.ts";
 
 const tags = ["平台"];
-const PlatformTenant = z
+export const PlatformTenant = z
   .object({
     id: z.string(),
     no: z.number(),

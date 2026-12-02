@@ -19,17 +19,18 @@
     "lint": "oxlint --deny-warnings server shared web/src scripts perf tests",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "test": "vitest run",
     "check:lines": "tsx scripts/check-lines.ts",
     "check:rls": "tsx scripts/check-rls.ts",
     "check:contract": "tsx scripts/gen-contract.ts --check",
     "gen:contract": "tsx scripts/gen-contract.ts",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm check:lines && pnpm check:contract && pnpm check:rls && pnpm test",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm check:lines && pnpm check:classes && pnpm check:contract && pnpm check:rls && pnpm test",
     "perf:seed": "tsx perf/seed-scale.ts",
     "perf:load": "tsx perf/load.ts",
     "screenshots": "tsx scripts/screenshots.ts",
-    "perf:explain": "tsx perf/explain.ts"
+    "perf:explain": "tsx perf/explain.ts",
+    "check:classes": "python3 scripts/design/missing_classes.py"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

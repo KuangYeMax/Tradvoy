@@ -15,7 +15,7 @@ import { assertPassword, defaultPolicy } from "../auth/password-policy.ts";
 import type { Deps } from "../deps.ts";
 
 const tags = ["用户与角色"];
-const Invitation = z
+export const Invitation = z
   .object({
     id: z.string(),
     email: z.string(),

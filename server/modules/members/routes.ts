@@ -12,7 +12,7 @@ import { assertPassword, policyOf } from "../auth/password-policy.ts";
 import type { Deps } from "../deps.ts";
 
 const tags = ["用户与角色"];
-const Member = z
+export const Member = z
   .object({
     userId: z.string(),
     name: z.string(),

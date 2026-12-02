@@ -14,8 +14,7 @@
     "noEmit": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "types": ["node", "vite/client"],
-    "paths": { "@/*": ["./web/src/*"] }
+    "types": ["node"]
   },
-  "include": ["server", "shared", "web/src", "scripts", "perf", "tests", "vite.config.ts", "vitest.config.ts"]
+  "include": ["server", "shared", "scripts", "perf", "tests", "vite.config.ts", "vitest.config.ts"]
 }

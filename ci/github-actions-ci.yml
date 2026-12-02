@@ -40,7 +40,7 @@ jobs:
       - name: 代码风格与类型
         run: pnpm lint && pnpm format:check && pnpm typecheck
       - name: 单文件不超过 500 行
-        run: pnpm check:lines
+        run: pnpm check:lines && pnpm check:classes
       - name: 接口契约没有漂移
         run: pnpm check:contract
       - name: 建库并迁移

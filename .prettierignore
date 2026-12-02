@@ -9,3 +9,6 @@ storage
 .pgrun
 web/src/locales
 docs/error-codes.md
+web/src/styles/noco.css
+web/src/styles/extra.css
+web/src/ui/noco.gen.ts
