@@ -1,4 +1,5 @@
 // 组装 Hono 应用：请求编号 → 语言 → 日志 → 鉴权 → /v1 路由；错误只在这里统一捕获。
+import { routePath } from "hono/route";
 import { randomUUID } from "node:crypto";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { Kysely } from "kysely";
@@ -34,7 +35,10 @@ export function buildApp(db: Kysely<DB>, opts: { logger?: Logger } = {}): OpenAP
     await next();
     c.header("x-request-id", requestId);
     if (c.req.path.startsWith("/v1/")) {
-      c.var.log.info({ method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(performance.now() - started) }, "request");
+      // 只记路由模板（如 /v1/records/:object/:id），不记原始路径：路径里可能有令牌等敏感值（§2.4.3）。
+      const tpl = routePath(c, -1);
+      const route = tpl.endsWith("*") ? "(未匹配)" : tpl;
+      c.var.log.info({ method: c.req.method, route, status: c.res.status, ms: Math.round(performance.now() - started) }, "request");
     }
   });
   app.use("/v1/*", authMiddleware(db));

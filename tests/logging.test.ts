@@ -27,11 +27,31 @@ describe("结构化日志", () => {
     const token = cookie.split("=")[1];
     await app.request("/v1/records/leads", { headers: { cookie, "x-request-id": "req-list-1" } });
     await app.request("/v1/records/leads/00000000-0000-0000-0000-000000000000", { headers: { cookie } });
+    const boss = await app.request("/v1/invitations", {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({
+        email: `log.${Date.now()}@example.com`,
+        roleId: (await (await app.request("/v1/roles", { headers: { cookie } })).json()).data[0].id,
+      }),
+    });
+    const invite = ((await boss.json()) as { link: string }).link.split("#")[1];
+    await app.request("/v1/public/invitations/peek", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: invite }),
+    });
+    await app.request(`/v1/public/invitations/${invite}`, { method: "GET" }); // 旧式路径：即使有人这样请求，日志也不留令牌
     const all = lines.join("");
+    expect(invite.length).toBeGreaterThan(20);
+    expect(all).not.toContain(invite);
+    const routes = lines.map((l) => JSON.parse(l)).filter((l) => l.msg === "request").map((l) => l.route);
+    expect(routes).toContain("/v1/public/invitations/peek");
+    expect(routes).toContain("(未匹配)");
     expect(all).not.toContain(DEMO_PASSWORD);
     expect(all).not.toContain(token);
     const list = lines.map((l) => JSON.parse(l)).find((l) => l.requestId === "req-list-1" && l.msg === "request");
-    expect(list).toMatchObject({ msg: "request", status: 200, tenantId: f.tenants.a.id, userId: f.tenants.a.users.admin.id });
+    expect(list).toMatchObject({ msg: "request", route: "/v1/records/leads", status: 200, tenantId: f.tenants.a.id, userId: f.tenants.a.users.admin.id });
     expect(lines.map((l) => JSON.parse(l)).find((l) => l.requestId === "req-login-1" && l.msg === "request")).toMatchObject({ status: 200 });
   });
 

@@ -78,7 +78,7 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `POST /v1/auth/login`、`/logout`、`/switch-tenant`、`/password`、`GET /v1/auth/me` | 登录、退出、切换公司、改密码、当前身份（含可切换的公司）                        |
 | `GET/PATCH /v1/tenant`                                                             | 公司资料、审批开关                                                              |
-| `/v1/members`、`/v1/invitations`、`/v1/public/invitations/{token}`                 | 用户管理（改角色、停用、踢下线、重置密码）与邀请                                |
+| `/v1/members`、`/v1/invitations`、`/v1/public/invitations/peek                     | accept`                                                                         | 用户管理（改角色、停用、踢下线、重置密码）与邀请 |
 | `/v1/roles`、`/v1/roles/check`                                                     | 角色与权限、权限检查                                                            |
 | `/v1/platform/tenants`                                                             | 平台管理员开通 / 停用公司                                                       |
 | `GET /v1/options?set=…`                                                            | 选项字典（M0 只读）                                                             |

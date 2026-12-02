@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { admin, as, client, fixtures, j, login } from "./helpers.ts";
 
-const tokenOf = (link: string) => link.split("/invite/")[1];
+const tokenOf = (link: string) => link.split("/invite#")[1];
 
 describe("邀请加入（A-03）", () => {
   it("邀请 → 查看 → 新账号设姓名密码接受 → 已登录进该公司；链接一次有效", async () => {
@@ -13,13 +13,13 @@ describe("邀请加入（A-03）", () => {
       await boss.post("/v1/invitations", { email: "new.hire@example.com", roleId: repRole.id }),
     );
     const token = tokenOf(inv.link);
-    const peek = await j<{ tenantName: string; hasAccount: boolean }>(await client().get(`/v1/public/invitations/${token}`));
+    const peek = await j<{ tenantName: string; hasAccount: boolean }>(await client().post("/v1/public/invitations/peek", { token: token }));
     expect(peek).toMatchObject({ tenantName: "宁波远航贸易有限公司", hasAccount: false });
-    const res = await client().post(`/v1/public/invitations/${token}/accept`, { name: "新同事", password: "Welcome#2026" });
+    const res = await client().post("/v1/public/invitations/accept", { token: token, name: "新同事", password: "Welcome#2026" });
     expect(res.status).toBe(200);
     const me = await j<{ role: { key: string } }>(await client(res.headers.get("set-cookie")!.split(";")[0]).get("/v1/auth/me"));
     expect(me.role.key).toBe("sales-representative");
-    expect((await client().post(`/v1/public/invitations/${token}/accept`, { name: "x", password: "Welcome#2026" })).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/accept", { token: token, name: "x", password: "Welcome#2026" })).status).toBe(410);
     expect((await boss.post("/v1/invitations", { email: "new.hire@example.com", roleId: repRole.id })).status).toBe(409);
   });
 
@@ -29,13 +29,13 @@ describe("邀请加入（A-03）", () => {
     const roleId = roles.data.find((r) => r.key === "sales-manager")!.id;
     const first = await j<{ link: string; invitation: { id: string } }>(await boss.post("/v1/invitations", { email: "resend@example.com", roleId }));
     const second = await j<{ link: string; invitation: { id: string } }>(await boss.post(`/v1/invitations/${first.invitation.id}/resend`));
-    expect((await client().get(`/v1/public/invitations/${tokenOf(first.link)}`)).status).toBe(410);
-    expect((await client().get(`/v1/public/invitations/${tokenOf(second.link)}`)).status).toBe(200);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(first.link) })).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(second.link) })).status).toBe(200);
     expect((await boss.post(`/v1/invitations/${second.invitation.id}/revoke`)).status).toBe(200);
-    expect((await client().get(`/v1/public/invitations/${tokenOf(second.link)}`)).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(second.link) })).status).toBe(410);
     const third = await j<{ link: string; invitation: { id: string } }>(await boss.post("/v1/invitations", { email: "late@example.com", roleId }));
     await admin((c) => c.query("UPDATE app.invitations SET expires_at = now() - interval '1 second' WHERE id = $1", [third.invitation.id]));
-    expect((await client().get(`/v1/public/invitations/${tokenOf(third.link)}`)).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(third.link) })).status).toBe(410);
   });
 
   it("已是别家公司成员的人也能被邀请，但须先登录本人账号再接受", async () => {
@@ -48,10 +48,10 @@ describe("邀请加入（A-03）", () => {
         roleId: roles.data.find((r) => r.key === "sales-representative")!.id,
       }),
     );
-    const anon = await client().post(`/v1/public/invitations/${tokenOf(inv.link)}/accept`, {});
+    const anon = await client().post("/v1/public/invitations/accept", { token: tokenOf(inv.link) });
     expect((await j<{ error: { code: string } }>(anon)).error.code).toBe("INVITATION_LOGIN_FIRST");
     const bMgr = await login(f.tenants.b.users["sales-manager"].email);
-    expect((await bMgr.post(`/v1/public/invitations/${tokenOf(inv.link)}/accept`, {})).status).toBe(200);
+    expect((await bMgr.post("/v1/public/invitations/accept", { token: tokenOf(inv.link) })).status).toBe(200);
     const me = await j<{ tenants: { id: string; roleKey: string }[]; tenant: { id: string } }>(await bMgr.get("/v1/auth/me"));
     expect(me.tenants.map((t) => t.roleKey).sort()).toEqual(["sales-manager", "sales-representative"]);
     expect(me.tenant.id).toBe(f.tenants.a.id);

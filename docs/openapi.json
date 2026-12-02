@@ -5536,25 +5536,33 @@
         }
       }
     },
-    "/v1/public/invitations/{token}": {
-      "get": {
+    "/v1/public/invitations/peek": {
+      "post": {
         "tags": [
           "用户与角色"
         ],
         "summary": "凭链接查看邀请",
         "security": [],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 20,
-              "maxLength": 100
-            },
-            "required": true,
-            "name": "token",
-            "in": "path"
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": "成功",
@@ -5629,25 +5637,13 @@
         }
       }
     },
-    "/v1/public/invitations/{token}/accept": {
+    "/v1/public/invitations/accept": {
       "post": {
         "tags": [
           "用户与角色"
         ],
         "summary": "接受邀请",
         "security": [],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 20,
-              "maxLength": 100
-            },
-            "required": true,
-            "name": "token",
-            "in": "path"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5655,6 +5651,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 100
+                  },
                   "name": {
                     "type": "string",
                     "maxLength": 80
@@ -5663,7 +5664,10 @@
                     "type": "string",
                     "maxLength": 200
                   }
-                }
+                },
+                "required": [
+                  "token"
+                ]
               }
             }
           }

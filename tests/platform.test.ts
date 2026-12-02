@@ -11,7 +11,7 @@ describe("平台开通公司（MT-01/MT-06）", () => {
     const { link } = await j<{ link: string }>(res);
     const listed = await j<{ data: { name: string; pendingAdminEmail: string | null }[] }>(await platform.get("/v1/platform/tenants"));
     expect(listed.data.find((t) => t.name === "深圳新开贸易")?.pendingAdminEmail).toBe("boss@newco.example");
-    const accepted = await client().post(`/v1/public/invitations/${link.split("/invite/")[1]}/accept`, { name: "新公司老板", password: "Boss#20260" });
+    const accepted = await client().post("/v1/public/invitations/accept", { token: link.split("/invite#")[1], name: "新公司老板", password: "Boss#20260" });
     const boss = client(accepted.headers.get("set-cookie")!.split(";")[0]);
     const tenant = await j<{ approvalsEnabled: boolean; currency: string }>(await boss.get("/v1/tenant"));
     expect(tenant).toMatchObject({ approvalsEnabled: false, currency: "USD" });
@@ -44,7 +44,7 @@ describe("平台开通公司（MT-01/MT-06）", () => {
     const created = await j<{ id: string; link: string }>(
       await platform.post("/v1/platform/tenants", { name: "将被停用的公司", adminEmail: "x@stop.example" }),
     );
-    const acc = await client().post(`/v1/public/invitations/${created.link.split("/invite/")[1]}/accept`, { name: "将停", password: "Stop#202600" });
+    const acc = await client().post("/v1/public/invitations/accept", { token: created.link.split("/invite#")[1], name: "将停", password: "Stop#202600" });
     const member = client(acc.headers.get("set-cookie")!.split(";")[0]);
     expect((await member.get("/v1/auth/me")).status).toBe(200);
     expect((await platform.post(`/v1/platform/tenants/${created.id}/status`, { status: "disabled" })).status).toBe(200);
