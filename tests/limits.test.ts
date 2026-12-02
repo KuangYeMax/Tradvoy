@@ -1,19 +1,15 @@
 // 资源上限（PR #2 审查 5）：登录失败限流在算摘要之前拦截；请求体上限在解析之前；闸门内存有界。
-import { describe, expect, it } from "vitest";
-import { Gate, RateLimiter } from "../server/http/limits.ts";
-import { app, as, client, fixtures, j } from "./helpers.ts";
+import { randomUUID } from "node:crypto";
+import { sql } from "kysely";
+import { afterAll, describe, expect, it } from "vitest";
+import { Gate } from "../server/http/limits.ts";
+import { admin, app, as, client, db, j } from "./helpers.ts";
 
-describe("限流与闸门（单元）", () => {
-  it("失败到上限后拒绝，窗口过去恢复；键数有上限", () => {
-    const r = new RateLimiter(2, 1000, 3);
-    r.fail("a", 0);
-    r.fail("a", 0);
-    expect(() => r.check("a", 10)).toThrow(/RATE_LIMITED/);
-    expect(() => r.check("a", 1001)).not.toThrow();
-    for (const k of ["b", "c", "d", "e"]) r.fail(k, 0);
-    expect((r as unknown as { hits: Map<string, unknown> }).hits.size).toBeLessThanOrEqual(3);
-  });
+afterAll(async () => {
+  await admin((c) => c.query("DELETE FROM app.login_attempts")); // 计数在共享库里，别影响后面的测试文件
+});
 
+describe("闸门（单元）", () => {
   it("闸门同时最多 N 个，排队满了直接拒绝", async () => {
     const g = new Gate(1, 1);
     let release!: () => void;
@@ -26,14 +22,47 @@ describe("限流与闸门（单元）", () => {
   });
 });
 
-describe("登录限流（接口）", () => {
+/** 新建一个只给本文件用的账号（计数是共享的，不碰夹具账号）。 */
+async function freshAccount(): Promise<string> {
+  const boss = await as("b", "admin");
+  const roles = await j<{ data: { id: string; key: string }[] }>(await boss.get("/v1/roles"));
+  const email = `limit.${randomUUID().slice(0, 8)}@example.com`;
+  await boss.post("/v1/members", { name: "限流", email, password: "Tradvoy#2026", roleId: roles.data.find((r) => r.key === "sales-representative")!.id });
+  return email;
+}
+
+describe("登录额度（数据库共享计数）", () => {
   it("同一账号连续输错 10 次后，第 11 次即使密码对也先被拒（不再算摘要）", async () => {
-    const f = await fixtures();
-    const email = f.tenants.b.users["sales-manager"].email;
+    const email = await freshAccount();
     for (let i = 0; i < 10; i++) expect((await client().post("/v1/auth/login", { identifier: email, password: "wrong-password" })).status).toBe(401);
     const res = await client().post("/v1/auth/login", { identifier: email.toUpperCase(), password: "Tradvoy#2026" });
     expect(res.status).toBe(429);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("RATE_LIMITED");
+  });
+
+  it("并发 15 个错误登录：恰好 10 个进入密码校验（401），5 个被额度拒绝（429）——额度和摘要并发闸门分开", async () => {
+    const email = await freshAccount();
+    const res = await Promise.all(Array.from({ length: 15 }, () => client().post("/v1/auth/login", { identifier: email, password: "wrong-password" })));
+    const codes = res.map((r) => r.status).sort();
+    expect(codes.filter((x) => x === 401)).toHaveLength(10);
+    expect(codes.filter((x) => x === 429)).toHaveLength(5);
+  });
+
+  it("占额度是原子的：并发 20 次只放行上限那么多；登录成功退回额度", async () => {
+    const key = `test:${randomUUID()}`;
+    const waits = await Promise.all(
+      Array.from(
+        { length: 20 },
+        async () => (await sql<{ w: number }>`SELECT app.login_attempt_reserve(${[key]}::text[], ${[3]}::int[], ${[60]}::int[]) AS w`.execute(db)).rows[0]!.w,
+      ),
+    );
+    expect(waits.filter((w) => w === 0)).toHaveLength(3);
+    expect(waits.filter((w) => w > 0 && w <= 60)).toHaveLength(17);
+    // 成功登录不占账号额度：连续 12 次正确登录都成功
+    const email = await freshAccount();
+    for (let i = 0; i < 12; i++) expect((await client().post("/v1/auth/login", { identifier: email, password: "Tradvoy#2026" })).status).toBe(200);
+    // 应用账号直接读写计数表被拒
+    await expect(sql`SELECT * FROM app.login_attempts`.execute(db)).rejects.toThrow();
   });
 });
 
