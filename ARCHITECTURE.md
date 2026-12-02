@@ -85,7 +85,7 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 | `/v1/custom-fields`                                                                | 自定义字段                                                                      |
 | `/v1/records/{leads,companies,contacts,opportunities,tasks}`                       | 列表（分页、搜索、筛选、排序、团队 / 我的）、详情、新建、修改、删除、动态时间线 |
 | `/v1/attachments`                                                                  | 上传、下载                                                                      |
-| `/v1/me`、`/v1/me/api-keys`                                                        | 个人资料 / 语言 / 外观、个人 API 密钥                                           |
+| `/v1/me`、`/v1/me/api-keys`                                                        | 个人资料 / 语言 / 外观、个人 API 密钥（列表按页，仅本人、当前公司）             |
 
 **内部路径约定**：对外一律 `/v1/...`；记录类统一为 `/v1/records/{object}`，不沿用 NocoCRM 的 `/main/api/...` 写法。破坏性变更开 `/v2`。
 

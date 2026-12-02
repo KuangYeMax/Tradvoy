@@ -1,10 +1,11 @@
 // 个人资料、外观与语言（A-04/A-05/I18N-02）和个人 API 密钥（A-07：明文只在生成时显示一次）。
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { sql } from "kysely";
 import { requireTenant } from "../../http/auth.ts";
 import { API_KEY_PREFIX } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
-import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
+import { body, defineRoute, json, Ok, pageOf, Paging, z } from "../../http/openapi.ts";
 import { newToken } from "../../http/secrets.ts";
 import { inTenant } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
@@ -33,8 +34,9 @@ const listKeys = defineRoute({
   method: "get",
   path: "/v1/me/api-keys",
   tags,
-  summary: "我的 API 密钥",
-  responses: { 200: json(z.object({ data: z.array(ApiKey) })) },
+  summary: "我的未吊销 API 密钥（按页）",
+  request: { query: Paging.extend({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }) },
+  responses: { 200: json(pageOf(ApiKey, "ApiKeyPage")) },
 });
 const createKey = defineRoute({
   method: "post",
@@ -76,17 +78,18 @@ export function meRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
 
   app.openapi(listKeys, async (c) => {
     const auth = requireTenant(c);
-    const rows = await inTenant(db, auth, (trx) =>
-      trx
-        .selectFrom("app.api_keys")
+    const { page, pageSize } = c.req.valid("query");
+    const result = await inTenant(db, auth, async (trx) => {
+      const ownKeys = trx.selectFrom("app.api_keys").where("tenant_id", "=", auth.tenantId).where("user_id", "=", auth.userId).where("revoked_at", "is", null);
+      const rows = await ownKeys
         .select(["id", "name", "last4", "created_at", "last_used_at", "expires_at"])
-        .where("user_id", "=", auth.userId)
-        .where("revoked_at", "is", null)
         .orderBy("created_at", "desc")
-        .execute(),
-    );
-    return c.json(
-      {
+        .orderBy("id", "desc")
+        .offset((page - 1) * pageSize)
+        .limit(pageSize)
+        .execute();
+      const { total } = await ownKeys.select(sql<string>`count(*)`.as("total")).executeTakeFirstOrThrow();
+      return {
         data: rows.map((r) => ({
           id: r.id,
           name: r.name,
@@ -95,9 +98,10 @@ export function meRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
           lastUsedAt: iso(r.last_used_at),
           expiresAt: iso(r.expires_at),
         })),
-      },
-      200,
-    );
+        meta: { page, pageSize, total: Number(total) },
+      };
+    });
+    return c.json(result, 200);
   });
 
   app.openapi(createKey, async (c) => {
