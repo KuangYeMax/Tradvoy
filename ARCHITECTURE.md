@@ -70,6 +70,8 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 | 邮件到达 → 按发件 / 收件地址、域名走索引找线索 / 联系人 / 公司 / 商机 → 归集（事件驱动，不轮询全量） | M3                       | `mail/`（规划）                       |
 | AI 助手：销售专家对话、后台岗位、确认单                                                              | M4–M5                    | `ai/`（规划）                         |
 
+接受邀请与创建或切换网页会话在同一数据库事务内；只有事务提交后才发新的会话 Cookie。
+
 ## 关键接口（/v1）
 
 完整清单见 `docs/openapi.json`（运行时 `GET /v1/openapi.json`），错误码见 `docs/error-codes.md`。
