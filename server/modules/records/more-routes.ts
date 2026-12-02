@@ -201,6 +201,8 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     const auth = requireTenant(c);
     const { id, commentId } = c.req.valid("param");
     await inTenant(db, auth, async (trx) => {
+      // 和读取、新建评论同样先校验主记录；锁定到事务结束，避免期间换负责人或删除。
+      await getRecord(trx, object, id, viewFilter(auth, object) as never, true);
       const r = await trx
         .updateTable("app.comments")
         .set({ deleted_at: new Date() })
