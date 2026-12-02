@@ -51,6 +51,7 @@
                   "FORBIDDEN",
                   "NOT_FOUND",
                   "RECORD_DELETE_BLOCKED",
+                  "RECORD_READONLY",
                   "CONFLICT",
                   "REFERENCE_INVALID",
                   "STILL_REFERENCED",

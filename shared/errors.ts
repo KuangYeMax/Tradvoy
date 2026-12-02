@@ -41,6 +41,12 @@ export const errorCatalog = {
     en: "Cannot delete: {{reason}}",
     when: "删除规则不允许（如已转化线索、有审批的商机、公司下还有联系人 / 商机）",
   },
+  RECORD_READONLY: {
+    status: 409,
+    zh: "这条记录只读：{{reason}}",
+    en: "This record is read-only: {{reason}}",
+    when: "已转化的线索等只读记录被修改",
+  },
   CONFLICT: { status: 409, zh: "已有相同的{{field}}，请换一个", en: "{{field}} already exists", when: "违反唯一约束" },
   REFERENCE_INVALID: {
     status: 400,
