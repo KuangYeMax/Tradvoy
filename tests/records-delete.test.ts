@@ -166,7 +166,51 @@ describe("删除规则", () => {
         [rid],
       ),
     );
-    expect(head.rows[0]!.changes).toEqual({ batchSize: 2, deletedTasks: 5000, detachedTasks: 1000, clearedLeads: 0 });
+    const { batchId, ...summary } = head.rows[0]!.changes as { batchId: string };
+    expect(summary).toEqual({ batchSize: 2, deletedTasks: 5000, detachedTasks: 1000, clearedLeads: 0 });
+    expect(batchId).toMatch(/^[0-9a-f-]{36}$/);
     expect(await count("SELECT count(*) AS n FROM app.tasks WHERE company_id = $1 AND opportunity_id IS NULL AND deleted_at IS NULL", [co.data.id])).toBe(1000);
+  });
+
+  it("恢复批次用服务端生成的 batchId：两次删除即使带同一个请求号，主记录和连带审计也各归各批（DQ-02）", async () => {
+    const boss = await as("a", "admin");
+    const co = await j<Created>(await boss.post("/v1/records/companies", { name: "批次公司", source: "website" }));
+    const mk = async (name: string) =>
+      (await j<Created>(await boss.post("/v1/records/opportunities", { name, companyId: co.data.id, source: "website" }))).data.id;
+    const [o1, o2] = [await mk("批次一"), await mk("批次二")];
+    const t1 = await j<Created>(await boss.post("/v1/records/tasks", { name: "批次一任务", status: "open", opportunityId: o1 }));
+    const t2 = await j<Created>(await boss.post("/v1/records/tasks", { name: "批次二任务", status: "open", opportunityId: o2 }));
+    const rid = `same-${Date.now()}`; // 调用方可以传请求号，两次业务操作撞号
+    const del = (id: string) =>
+      counted.request("/v1/records/opportunities/bulk", {
+        method: "POST",
+        headers: { ...boss.auth, "content-type": "application/json", "x-request-id": rid },
+        body: JSON.stringify({ ids: [id], action: "delete" }),
+      });
+    expect((await del(o1)).status).toBe(200);
+    expect((await del(o2)).status).toBe(200);
+    const rows = (
+      await admin((c) =>
+        c.query<{ action: string; record_id: string; batch: string }>(
+          "SELECT action, record_id, changes->>'batchId' AS batch FROM app.audit_log WHERE request_id = $1 ORDER BY id",
+          [rid],
+        ),
+      )
+    ).rows;
+    const batchOf = (id: string) => rows.find((r) => r.record_id === id)!.batch;
+    expect(batchOf(o1)).toBeTruthy();
+    expect(batchOf(o1)).not.toBe(batchOf(o2));
+    expect(batchOf(t1.data.id)).toBe(batchOf(o1));
+    expect(batchOf(t2.data.id)).toBe(batchOf(o2));
+    // 按批次取回：每批只有自己的主记录和连带任务
+    const group = (b: string) =>
+      rows
+        .filter((r) => r.batch === b)
+        .map((r) => `${r.action}:${r.record_id}`)
+        .sort();
+    expect(group(batchOf(o1))).toEqual([`record.delete:${o1}`, `task.cascadeDelete:${t1.data.id}`].sort());
+    expect(group(batchOf(o2))).toEqual([`record.delete:${o2}`, `task.cascadeDelete:${t2.data.id}`].sort());
+    // 这次请求号下的每条审计都带批次标识
+    expect(rows.every((r) => r.batch)).toBe(true);
   });
 });

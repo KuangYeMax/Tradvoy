@@ -1,6 +1,7 @@
 // 批量修改 / 删除（以及单条删除）：整批用集合式查询——一次加锁读、一次校验、一次写、一次写审计，
 // SQL 往返次数和条数无关（§2.3）；整批一个事务，任一条不合法全部不改。
-// 删除照各对象规则（L-12 / C-15 / K-05 / O-14 / AP-12，DQ-02）：限制照旧，连带的任务一起进回收站，被解除的关联逐条写进审计（同一 request_id）以便日后恢复。
+// 删除照各对象规则（L-12 / C-15 / K-05 / O-14 / AP-12，DQ-02）：限制照旧，连带的任务一起进回收站，被解除的关联逐条写进审计（同一个服务端 batchId）以便日后恢复。
+import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
 import { objects } from "../../../shared/objects.ts";
 import { hasCapability, type ObjectKey } from "../../../shared/permissions.ts";
@@ -32,7 +33,9 @@ const blocked = (reason: string) => new AppError("RECORD_DELETE_BLOCKED", { reas
 
 // 连带明细全在数据库里一条语句做完：改数据 + 每条受影响记录写一条审计（DQ-02 同批恢复按 request_id 找回），
 // 应用只拿回条数——连带的任务 / 线索 / 联系人关系再多，内存和往返都不随之增长（§2.3）。
-type Ctx = { auth: TenantAuth; object: ObjectKey; requestId: string };
+// 恢复批次（DQ-02）：每次删除在事务里由服务端生成一个 batchId，主记录和连带审计都存它；同批恢复只认 batchId。
+// request_id 只用于日志排查（它可由调用方传入，不保证每次业务操作唯一）。
+type Ctx = { auth: TenantAuth; object: ObjectKey; requestId: string; batchId: string };
 const auditRow = (c: Ctx, action: string, object: string) => sql`${c.auth.tenantId}::uuid, ${c.auth.userId}::uuid, ${action}, ${object}`;
 
 /** 任务挂在被删记录上：只挂这一条的一起进回收站；还挂着别的（线索 / 公司 / 商机）的保留并解除这条关联。 */
@@ -50,9 +53,9 @@ async function cascadeTasks(trx: Trx, c: Ctx, col: "lead_id" | "company_id" | "o
       WHERE t.id = o.id RETURNING t.id, o.old),
     a AS (
       INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
-      SELECT ${auditRow(c, "task.cascadeDelete", "tasks")}, id, jsonb_build_object('via', ${c.object}::text, 'from', parent), ${c.requestId} FROM del
+      SELECT ${auditRow(c, "task.cascadeDelete", "tasks")}, id, jsonb_build_object('batchId', ${c.batchId}::text, 'via', ${c.object}::text, 'from', parent), ${c.requestId} FROM del
       UNION ALL
-      SELECT ${auditRow(c, "task.detached", "tasks")}, id, jsonb_build_object('via', ${c.object}::text, 'column', ${col}::text, 'from', old), ${c.requestId} FROM det)
+      SELECT ${auditRow(c, "task.detached", "tasks")}, id, jsonb_build_object('batchId', ${c.batchId}::text, 'via', ${c.object}::text, 'column', ${col}::text, 'from', old), ${c.requestId} FROM det)
     SELECT (SELECT count(*) FROM del) AS deleted, (SELECT count(*) FROM det) AS detached`.execute(trx);
   return { deletedTasks: Number(r.rows[0]!.deleted), detachedTasks: Number(r.rows[0]!.detached) };
 }
@@ -66,7 +69,7 @@ async function clearLeadLinks(trx: Trx, c: Ctx, col: "converted_company_id" | "c
       WHERE l.id = o.id RETURNING l.id, o.old),
     a AS (
       INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
-      SELECT ${auditRow(c, "lead.linkCleared", "leads")}, id, jsonb_build_object('via', ${c.object}::text, 'column', ${col}::text, 'from', old), ${c.requestId} FROM cl)
+      SELECT ${auditRow(c, "lead.linkCleared", "leads")}, id, jsonb_build_object('batchId', ${c.batchId}::text, 'via', ${c.object}::text, 'column', ${col}::text, 'from', old), ${c.requestId} FROM cl)
     SELECT count(*) AS n FROM cl`.execute(trx);
   return { clearedLeads: Number(r.rows[0]!.n) };
 }
@@ -77,7 +80,7 @@ async function removeContactLinks(trx: Trx, c: Ctx, ids: string[]) {
     WITH rm AS (DELETE FROM app.opportunity_contacts WHERE contact_id = ANY(${ids}::uuid[]) RETURNING opportunity_id, contact_id, role_id),
     a AS (
       INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
-      SELECT ${auditRow(c, "opportunity.contactRemoved", "opportunities")}, opportunity_id, jsonb_build_object('contactId', contact_id, 'roleId', role_id), ${c.requestId} FROM rm)
+      SELECT ${auditRow(c, "opportunity.contactRemoved", "opportunities")}, opportunity_id, jsonb_build_object('batchId', ${c.batchId}::text, 'contactId', contact_id, 'roleId', role_id), ${c.requestId} FROM rm)
     SELECT count(*) AS n FROM rm`.execute(trx);
   return { removedContactLinks: Number(r.rows[0]!.n) };
 }
@@ -85,7 +88,7 @@ async function removeContactLinks(trx: Trx, c: Ctx, ids: string[]) {
 export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: string[], requestId: string): Promise<number> {
   const rows = await lockAll(trx, auth, object, ids);
   for (const r of rows) assertCanDelete(auth, object, r);
-  const c: Ctx = { auth, object, requestId };
+  const c: Ctx = { auth, object, requestId, batchId: randomUUID() };
   const effects: Record<string, number> = {};
   if (object === "leads") {
     if (rows.some((r) => r.converted_at)) throw blocked("已转化的线索不能删");
@@ -115,11 +118,16 @@ export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKe
     .set({ deleted_at: sql`now()`, deleted_by: auth.userId })
     .where("id", "in", ids)
     .execute();
-  // 每条主记录一条删除审计；连带效果只记条数（明细是上面按 request_id 写的逐条审计，同批恢复据此还原，DQ-02）
+  // 每条主记录一条删除审计，都带 batchId；连带效果只记条数（明细是上面逐条写的、带同一 batchId 的审计，同批恢复据此还原，DQ-02）
   await auditMany(
     trx,
     auth,
-    ids.map((id, i): AuditEntry => ({ action: "record.delete", object, recordId: id, changes: { batchSize: ids.length, ...(i === 0 ? effects : {}) } })),
+    ids.map((id, i): AuditEntry => ({
+      action: "record.delete",
+      object,
+      recordId: id,
+      changes: { batchId: c.batchId, batchSize: ids.length, ...(i === 0 ? effects : {}) },
+    })),
     requestId,
   );
   return ids.length;
