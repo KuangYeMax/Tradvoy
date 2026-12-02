@@ -14,7 +14,15 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const STORAGE = mkdtempSync(join(tmpdir(), "tv-limits-")); // 实测上传写到临时目录，结束删掉
 const server = spawn("taskset", ["-c", "0,1", process.execPath, "--max-old-space-size=384", "--import", "tsx", "server/main.ts"], {
   cwd: config.root,
-  env: { ...process.env, TV_DB: "tradvoy_perf", TV_PORT: String(PORT), TV_LOG_LEVEL: "warn", TV_PUBLIC_ORIGIN: BASE, TV_STORAGE_DIR: STORAGE },
+  env: {
+    ...process.env,
+    TV_DB: "tradvoy_perf",
+    TV_PORT: String(PORT),
+    TV_LOG_LEVEL: "warn",
+    TV_PUBLIC_ORIGIN: BASE,
+    TV_STORAGE_DIR: STORAGE,
+    TV_TRUST_PROXY: "1",
+  },
   stdio: ["ignore", "inherit", "inherit"],
 });
 const status = (k: string) => Number(new RegExp(`${k}:\\s+(\\d+) kB`).exec(readFileSync(`/proc/${server.pid}/status`, "utf8"))?.[1] ?? 0) / 1024;
@@ -101,6 +109,18 @@ try {
   );
   await su.query("ANALYZE app.login_attempts");
   await su.end();
+  // 默认规划参数下的清理计划（不关顺扫）
+  const planClient = adminClient("tradvoy_perf");
+  await planClient.connect();
+  const plan = (
+    await planClient.query(
+      "EXPLAIN SELECT key FROM app.login_attempts WHERE window_start < now() - interval '1 hour' ORDER BY window_start LIMIT 1000 FOR UPDATE SKIP LOCKED",
+    )
+  ).rows
+    .map((r) => String(Object.values(r)[0]).trim())
+    .join(" → ");
+  await planClient.end();
+  if (!plan.includes("login_attempts_window")) problems.push(`清理没走时间索引：${plan}`);
   const pool = appPool("tradvoy_perf", 4);
   const batches: number[] = [];
   let swept = 0;
@@ -113,27 +133,49 @@ try {
       if (n === 0) return;
     }
   };
-  const loginMs: number[] = [];
+  // 清理期间三路登录同时跑（服务开了 TV_TRUST_PROXY，用 X-Forwarded-For 模拟不同来源）：
+  // 正常登录（正确密码、各自 IP）、错误密码（各自 IP 和账号，401）、同一 IP 连续错误（很快触发 429）。按结果分别记耗时。
+  const byStatus: Record<string, number[]> = {};
   const state = { sweeping: true };
-  const logins = (async () => {
-    for (let i = 0; state.sweeping || i < 50; i++) {
+  const loop = async (kind: "ok" | "wrong" | "limited") => {
+    for (let i = 0; state.sweeping || i < 60; i++) {
+      const ip = kind === "limited" ? "10.9.9.9" : `10.${kind === "ok" ? 1 : 2}.${(i >> 8) & 255}.${i & 255}`;
+      const body =
+        kind === "ok"
+          ? { identifier: "representative.a@tradvoy.local", password: "Tradvoy#2026" }
+          : { identifier: kind === "wrong" ? `sweep${i}@example.com` : "limited@example.com", password: "x" };
       const t0 = performance.now();
-      await fetch(`${BASE}/v1/auth/login`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ identifier: `sweep${i % 50}@example.com`, password: "x" }),
-      });
-      loginMs.push(performance.now() - t0);
+      let key: string;
+      try {
+        const r = await fetch(`${BASE}/v1/auth/login`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-forwarded-for": ip },
+          body: JSON.stringify(body),
+        });
+        await r.arrayBuffer();
+        key = String(r.status);
+      } catch {
+        key = "异常";
+      }
+      (byStatus[key] ??= []).push(performance.now() - t0);
     }
-  })();
+  };
+  const logins = Promise.all([loop("ok"), loop("wrong"), loop("limited")]);
   await Promise.all([sweeper(), sweeper()]);
   state.sweeping = false;
   await logins;
   await pool.end();
   const p = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * q))]!;
-  md += `| 登录计数清理（20 万条积压，2 个清理者并发，每批 ≤1000） | 删 ${swept} 条，${batches.length} 批，单批 p95 ${p(batches, 0.95).toFixed(1)}ms / 最长 ${Math.max(...batches).toFixed(1)}ms |\n| 清理期间登录（${loginMs.length} 次） | p95 ${p(loginMs, 0.95).toFixed(0)}ms |\n`;
+  const label: Record<string, string> = { "200": "正常登录 200", "401": "密码错误 401", "429": "限流 429" };
+  md += `| 登录计数清理（20 万条积压，2 个清理者并发，每批 ≤1000） | 删 ${swept} 条，${batches.length} 批，单批 p95 ${p(batches, 0.95).toFixed(1)}ms / 最长 ${Math.max(...batches).toFixed(1)}ms |\n`;
+  for (const [k, xs] of Object.entries(byStatus).sort())
+    md += `| 清理期间 ${label[k] ?? `其他 ${k}`}（${xs.length} 次） | p50 ${p(xs, 0.5).toFixed(0)}ms / p95 ${p(xs, 0.95).toFixed(0)}ms / 最长 ${Math.max(...xs).toFixed(0)}ms |\n`;
+  md += `\n清理查询的计划（默认规划参数，20 万行、已 ANALYZE）：\`${plan}\`\n`;
   if (swept < 200000) problems.push(`清理只删了 ${swept} 条`);
   if (Math.max(...batches) > 200) problems.push(`清理单批最长 ${Math.max(...batches).toFixed(0)}ms 超过 200ms`);
+  if (!byStatus["200"]?.length) problems.push("清理期间没有成功的正常登录");
+  if (Object.keys(byStatus).some((k) => !["200", "401", "429"].includes(k))) problems.push(`清理期间登录出现异常结果：${Object.keys(byStatus).join(",")}`);
+  if (byStatus["200"] && p(byStatus["200"], 0.95) > 1000) problems.push(`清理期间正常登录 p95 ${p(byStatus["200"], 0.95).toFixed(0)}ms`);
 } finally {
   server.kill("SIGTERM");
   rmSync(STORAGE, { recursive: true, force: true });

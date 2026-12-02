@@ -11,7 +11,7 @@ export class ApiError extends Error {
 }
 
 // 本标签页界面所示的公司。业务请求都带 X-Tenant-Id，服务端核对它等于会话当前公司（别的标签页切了公司，这里的读写会被拒绝而不是落错公司）。
-// /v1/auth/* 不带：取身份、切公司、退出要在任何状态下都能用。
+// 只有下面这几个身份入口不带（登录、取身份、切公司、退出、忘记密码：要在任何公司状态下都能用）；其余一律带，包括改密码（用的是公司的密码策略）。
 let boundTenant: string | null = null;
 export const bindTenant = (id: string | null) => void (boundTenant = id);
 export const boundTenantId = () => boundTenant;
@@ -23,9 +23,11 @@ export const beginSwitch = () => void (switching = true);
 export const endSwitch = () => void (switching = false);
 const STALE = () => new ApiError(409, "TENANT_SWITCHED", "已切换公司，旧请求已丢弃");
 
+const IDENTITY_PATHS = new Set(["/v1/auth/login", "/v1/auth/logout", "/v1/auth/me", "/v1/auth/switch-tenant", "/v1/auth/forgot-password"]);
+
 /** 发请求时就定下这次请求属于哪家公司（之后绑定变了也不影响它的请求头）。 */
 function tenantOf(path: string): string | null {
-  if (path.startsWith("/v1/auth/")) return null;
+  if (IDENTITY_PATHS.has(path.split("?")[0]!)) return null;
   if (switching) throw STALE();
   return boundTenant;
 }
@@ -76,4 +78,17 @@ export async function upload(file: File, object: string): Promise<{ id: string }
     throw new ApiError(res.status, data?.error?.code ?? "INTERNAL", data?.error?.message ?? "上传失败");
   }
   return data.data;
+}
+
+/** 取附件内容（带公司绑定的受控请求，供图片预览等用），返回 blob。浏览器直接用 <img src> 不带绑定，会被拒。 */
+export async function fetchBlob(path: string): Promise<Blob> {
+  const tenant = tenantOf(path);
+  const res = await fetch(path, { credentials: "same-origin", headers: tenantHeader(tenant) });
+  if (isStale(tenant)) throw STALE();
+  if (!res.ok) {
+    const data = await res.json().catch(() => undefined);
+    if (data?.error?.code === "TENANT_MISMATCH" || data?.error?.code === "TENANT_UNBOUND") window.dispatchEvent(new Event(TENANT_MISMATCH_EVENT));
+    throw new ApiError(res.status, data?.error?.code ?? "INTERNAL", data?.error?.message ?? "文件读取失败");
+  }
+  return res.blob();
 }

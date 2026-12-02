@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, upload } from "../../lib/api";
+import { useAttachmentUrl } from "../../lib/attachment";
 import { refreshMe } from "../../lib/session";
 import type { Invitation, Member, Tenant } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
@@ -29,6 +30,7 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
     logoAttachmentId: tenant.logoAttachmentId,
   };
   const [form, setForm] = useState<Form>(initial);
+  const logoUrl = useAttachmentUrl(form.logoAttachmentId);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
   const set = (k: keyof Form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
   const save = async () => {
@@ -78,12 +80,8 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
         </Field>
         <Field label="公司 Logo" hint="生成报价单 PDF 时用在抬头。产品界面左上角的 Logo 仍是占位，等定稿后统一替换。">
           <div className="flex items-center gap-3">
-            {form.logoAttachmentId ? (
-              <img
-                alt="公司 Logo"
-                src={`/v1/attachments/${form.logoAttachmentId}/download`}
-                style={{ width: 96, height: 32, objectFit: "contain", borderRadius: 6 }}
-              />
+            {logoUrl ? (
+              <img alt="公司 Logo" src={logoUrl} style={{ width: 96, height: 32, objectFit: "contain", borderRadius: 6 }} />
             ) : (
               <div
                 style={{ width: 96, height: 32, background: "var(--muted)", borderRadius: 6 }}
