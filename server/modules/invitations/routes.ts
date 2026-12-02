@@ -1,5 +1,6 @@
 // 邀请加入（A-03）：管理员按邮箱发邀请并选角色；链接一次有效、7 天过期；可重发、撤销、复制链接。
 // 公开接口：凭令牌查看邀请、接受邀请（新账号设姓名和密码；已有账号须先登录）。
+import { clientMeta } from "../../http/client.ts";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { setCookie } from "hono/cookie";
 import { sql } from "kysely";
@@ -201,7 +202,8 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     if (!userId) {
       // 新账号接受后直接登录进这家公司
       const s = newToken();
-      await sql`SELECT * FROM app.session_open(${r.user_id}, ${s.hash}, ${config.session.ttlSeconds})`.execute(db);
+      const meta = clientMeta(c);
+      await sql`SELECT * FROM app.session_open(${r.user_id}, ${s.hash}, ${config.session.ttlSeconds}, ${meta.userAgent}, ${meta.ip}::inet)`.execute(db);
       setCookie(c, config.session.cookie, s.token, {
         httpOnly: true,
         sameSite: "Lax",

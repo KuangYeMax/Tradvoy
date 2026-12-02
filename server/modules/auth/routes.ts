@@ -1,4 +1,5 @@
 // 登录、退出、我、切换公司、改密码、忘记密码（A-01/A-02/A-04/MT-05）。
+import { clientMeta } from "../../http/client.ts";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { sql } from "kysely";
@@ -59,9 +60,12 @@ export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const ok = await verifyPassword(password, found?.password_hash ?? null);
     if (!found || !ok) throw new AppError("AUTH_INVALID_CREDENTIALS");
     const { token, hash } = newToken();
-    await sql`SELECT * FROM app.session_open(${found.user_id}, ${hash}, ${config.session.ttlSeconds})`.execute(db).catch((e: unknown) => {
-      throw fromDatabase(e);
-    });
+    const meta = clientMeta(c);
+    await sql`SELECT * FROM app.session_open(${found.user_id}, ${hash}, ${config.session.ttlSeconds}, ${meta.userAgent}, ${meta.ip}::inet)`
+      .execute(db)
+      .catch((e: unknown) => {
+        throw fromDatabase(e);
+      });
     setCookie(c, config.session.cookie, token, {
       httpOnly: true,
       sameSite: "Lax",

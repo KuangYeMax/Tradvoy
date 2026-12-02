@@ -9,35 +9,11 @@ import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
 import { getRecord, labelsFor, listRecords, toApi } from "./repo.ts";
 import { schemas } from "./schemas.ts";
+import { registerMore } from "./more-routes.ts";
+import { IdParam, Labels, ListQuery } from "./query.ts";
 import { viewFilter } from "./scope.ts";
 import { createRecord, deleteRecord, updateRecord } from "./service.ts";
 
-const jsonParam = (what: string) =>
-  z
-    .string()
-    .max(4000)
-    .optional()
-    .transform((s, ctx) => {
-      if (!s) return undefined;
-      try {
-        const v: unknown = JSON.parse(s);
-        if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
-      } catch {
-        /* 落到下面统一报错 */
-      }
-      ctx.addIssue({ code: "custom", message: `${what}必须是 JSON 对象` });
-      return z.NEVER;
-    });
-
-const ListQuery = Paging.extend({
-  sort: z.string().max(40).optional().describe("字段名，降序前加 -；默认 -updatedAt"),
-  q: z.string().trim().max(100).optional().describe("按名称模糊搜"),
-  scope: z.enum(["team", "mine"]).default("team").describe("团队 / 我负责的（R-01）"),
-  filter: jsonParam("filter").describe('内置字段条件，JSON：{"statusId":"…","source":["website","ai"]}'),
-  custom: jsonParam("custom").describe('自定义字段等值条件，JSON：{"cf_xxx":"值"}'),
-});
-const Labels = z.record(z.string(), z.record(z.string(), z.string()));
-const IdParam = z.object({ id: z.uuid() });
 const TimelineEntry = z
   .object({
     id: z.number(),
@@ -170,6 +146,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
 export function recordRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   for (const object of objectKeys) {
     if (object === "approvals") continue; // 审批在 M2 做，且公司开关默认关（AP-14）：此前不暴露接口
+    registerMore(app, db, object); // /groups、/bulk 要在 /{id} 之前注册
     register(app, db, object);
   }
 }

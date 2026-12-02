@@ -48,7 +48,10 @@ export function toApi(object: ObjectKey, r: RawRow): Record<string, unknown> {
   return out;
 }
 
-export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, q: ListQuery) {
+type Filters = Pick<ListQuery, "q" | "mine" | "filter" | "custom">;
+
+/** 列表、分组计数共用的「可见 + 筛选」条件。 */
+function filtered(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, q: Filters) {
   const def = objects[object];
   const fields = fieldsOf(object);
   let base = loose(trx)
@@ -64,6 +67,12 @@ export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never
   }
   // 自定义字段等值筛选走 GIN（custom @> {...}）
   if (q.custom && Object.keys(q.custom).length) base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
+  return base;
+}
+
+export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, q: ListQuery) {
+  const fields = fieldsOf(object);
+  const base = filtered(trx, object, scope, ownerId, q);
   const desc = q.sort ? q.sort.startsWith("-") : true;
   const key = q.sort?.replace(/^-/, "") || "updatedAt";
   const col = SORTABLE_SYSTEM.has(key) ? key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) : fields.get(key)?.column;
@@ -83,6 +92,21 @@ export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never
       ? offset + rows.length
       : Number(((await base.select(sql<string>`count(*)`.as("n")).executeTakeFirst()) as { n: string }).n);
   return { rows, total };
+}
+
+const GROUPABLE = new Set(["option", "select", "user", "boolean", "country", "relation"]);
+
+/** 按字段分组计数（看板列头、列表分组）：一条 GROUP BY，走 (tenant_id, 分组列) 索引；商机顺带合计金额。 */
+export async function groupRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, by: string, q: Filters) {
+  const f = fieldsOf(object).get(by);
+  if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
+  const hasAmount = fieldsOf(object).has("amount");
+  const rows = (await filtered(trx, object, scope, ownerId, q)
+    .select([sql<string | null>`${sql.ref(f.column)}::text`.as("value"), sql<string>`count(*)`.as("count")])
+    .$if(hasAmount, (qb) => qb.select(sql<string | null>`sum(amount)`.as("amount")))
+    .groupBy(f.column)
+    .execute()) as { value: string | null; count: string; amount?: string | null }[];
+  return rows.map((r) => ({ value: r.value, count: Number(r.count), ...(hasAmount ? { amount: r.amount ?? "0" } : {}) }));
 }
 
 export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: (eb: never) => unknown, lock = false): Promise<RawRow> {
