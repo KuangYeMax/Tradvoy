@@ -66,6 +66,41 @@ describe("登录额度（数据库共享计数）", () => {
   });
 });
 
+describe("登录计数后台清理（不在请求路径）", () => {
+  it("按 window_start 索引分批删（每批有上限），并发清理不重复不阻塞，没过期的不动；登录时不再清理", async () => {
+    await admin(async (c) => {
+      await c.query("DELETE FROM app.login_attempts");
+      await c.query("INSERT INTO app.login_attempts (key, window_start, n) SELECT 'old:' || g, now() - interval '2 hours', 1 FROM generate_series(1, 2500) g");
+      await c.query("INSERT INTO app.login_attempts (key, window_start, n) SELECT 'new:' || g, now(), 1 FROM generate_series(1, 10) g");
+      await c.query("ANALYZE app.login_attempts");
+    });
+    const sweep = async () => (await sql<{ n: number }>`SELECT app.login_attempts_sweep(${3600}, ${1000}) AS n`.execute(db)).rows[0]!.n;
+    const [a, b] = await Promise.all([sweep(), sweep()]); // 两个实例同时清
+    expect(a).toBeLessThanOrEqual(1000);
+    expect(b).toBeLessThanOrEqual(1000);
+    let total = a + b;
+    for (let n = await sweep(); n > 0; n = await sweep()) total += n;
+    expect(total).toBe(2500);
+    const left = await admin((c) => c.query<{ k: string }>("SELECT left(key, 4) AS k FROM app.login_attempts"));
+    expect(left.rows.every((r) => r.k === "new:")).toBe(true);
+    expect(left.rows).toHaveLength(10);
+    // 计划走时间索引，不扫全表
+    const plan = await admin(async (c) => {
+      await c.query("SET enable_seqscan = off");
+      return (await c.query("EXPLAIN SELECT key FROM app.login_attempts WHERE window_start < now() - interval '1 hour' ORDER BY window_start LIMIT 1000")).rows
+        .map((r) => Object.values(r)[0])
+        .join("\n");
+    });
+    expect(plan).toMatch(/login_attempts_window/);
+    // 请求路径里的占额度函数不再含清理语句
+    const src = await admin((c) => c.query<{ s: string }>("SELECT prosrc AS s FROM pg_proc WHERE proname = 'login_attempt_reserve'"));
+    expect(src.rows[0]!.s).not.toMatch(/DELETE/i);
+    // 参数越界拒绝（不允许一次删太多、也不允许删还在窗口里的）
+    await expect(sql`SELECT app.login_attempts_sweep(${60}, ${1000})`.execute(db)).rejects.toThrow();
+    await expect(sql`SELECT app.login_attempts_sweep(${3600}, ${100000})`.execute(db)).rejects.toThrow();
+  });
+});
+
 describe("请求体上限", () => {
   it("普通接口超过 1MB、上传超过 20MB 都在解析前拒绝（只看 Content-Length 就够）", async () => {
     const boss = await as("a", "admin");
