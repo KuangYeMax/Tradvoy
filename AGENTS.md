@@ -58,5 +58,5 @@ pnpm check                        # 提交前：lint、format、typecheck、行�
 
 ## 前端样式
 
-- 只用原版类名：结构类从 `web/src/ui/noco.gen.ts` 取；手写类名提交前跑 `pnpm check:classes`，原版样式表里没有的补到 `web/src/styles/tv.css`。
+- 只用原版类名：结构类从 `web/src/ui/noco.gen.ts` 取；手写类名提交前跑 `pnpm check:classes`（Tailwind 生成不了、自有样式里也没有的会报错）；不引入原版的编译样式表，主题变量在 `web/src/styles/theme.css`。
 - 原版页面改动要附并排对照截图（`pnpm screenshots` + `scripts/design/side_by_side.py`）。

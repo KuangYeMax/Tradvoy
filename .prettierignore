@@ -9,7 +9,6 @@ storage
 .pgrun
 web/src/locales
 docs/error-codes.md
-web/src/styles/noco.css
 web/src/styles/extra.css
 web/src/ui/noco.gen.ts
 # 只跳过 main 合进来的需求 / 设计文档（况野 2026-12-03 同意；作者维护格式，本仓不改内容）：

@@ -1,7 +1,4 @@
-/* 原版编译样式里没有、Tradvoy 页面要用的少量工具类（scripts/design/missing_classes.py 查出来的补在这里）。 */
-.grid-cols-\[100px_1fr\] {
-  grid-template-columns: 100px 1fr;
-}
+/* Tradvoy 自己补的少量样式（工具类由 Tailwind 按需生成，不用写在这里）。 */
 /* 原生下拉框套原版触发器样式：去掉系统箭头（用 chevron 图标），去掉上下内边距以免文字被 h-8 截断 */
 select[data-slot="select-trigger"] {
   appearance: none;

@@ -30,7 +30,7 @@
     "perf:load": "tsx perf/load.ts",
     "screenshots": "tsx scripts/screenshots.ts",
     "perf:explain": "tsx perf/explain.ts",
-    "check:classes": "python3 scripts/design/missing_classes.py",
+    "check:classes": "tsx scripts/check-classes.ts",
     "perf:limits": "tsx perf/limits.ts"
   },
   "dependencies": {

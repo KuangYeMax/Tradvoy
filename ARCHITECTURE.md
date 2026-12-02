@@ -48,9 +48,9 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 
 界面要和原版 1:1，所以不是自己用 Tailwind 重新写一套样式，而是：
 
-- `web/src/styles/noco.css`：原版演示站的编译样式表（Tailwind 4 产物）原样引入；`extra.css` 是原型补充的样式（弹层、菜单、提示条等 `tv-*` 类）；`tv.css` 补极少数原版没有的工具类。
+- 样式：Tailwind 4 按源码里的类名编译工具类；`theme.css` 是自有主题（设计变量取值对照原版：颜色、圆角、阴影、紧凑主题间距，含深色）；`components.css` 按 `data-slot` 统一表格、徽标、弹窗、焦点环、滚动条等外观；`extra.css` 是原型补充的样式（弹层、菜单、提示条等 `tv-*` 类）；`tv.css` 补极少数自有样式。不引入原版的编译样式表（况野 2026-12-03 决定）。
 - `web/src/ui/noco.gen.ts`：从原版页面快照里按选择器抽出来的完整类名串（`N.sidebar`、`N.c_btnPrimary`…），JSX 只用这些常量拼结构。由 `scripts/design/extract_noco_classes.py` 生成，不手改。
-- 手写的类名必须在上面三个样式表里存在，`pnpm check:classes` 把关（编译产物只含原版用到的类，写了不存在的类不会报错但不生效）。
+- 手写的类名必须能生成样式（Tailwind 工具类或自有样式里定义的类），`pnpm check:classes`（`scripts/check-classes.ts`）把关，拼错的类名会报出来。
 - 原版默认是紧凑主题：`<html data-theme="compact">`（`--spacing: .225rem`）。个人设置里「密度：宽松」切到 `data-theme="default"`。
 - 字体：Inter + 苹方 / 微软雅黑，兜底自托管 Noto Sans SC（@fontsource 按 unicode-range 分片），不连 Google Fonts。
 
