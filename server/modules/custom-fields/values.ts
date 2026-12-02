@@ -73,11 +73,13 @@ export function mergeCustom(
       continue;
     }
     if (v === null) {
+      if (!creating && def.required) issues.push({ path: `custom.${k}`, message: `${def.name}：必填` });
       delete out[k];
       continue;
     }
     const r = schemaFor(def).safeParse(v);
     if (!r.success) issues.push({ path: `custom.${k}`, message: `${def.name}：${r.error.issues[0]?.message ?? "格式不对"}` });
+    else if (!creating && def.required && r.data === "") issues.push({ path: `custom.${k}`, message: `${def.name}：必填` });
     else out[k] = r.data;
   }
   if (creating) {

@@ -101,6 +101,24 @@ describe("自定义字段", () => {
     ).toBe(201);
   });
 
+  it("不能清空已填写的必填字段，其他编辑仍可提交", async () => {
+    const boss = await as("a", "admin");
+    const required = await j<Def>(await boss.post("/v1/custom-fields", { object: "tasks", name: "确认事项", type: "text", required: true }));
+    const key = required.data.key;
+    const created = await boss.post("/v1/records/tasks", { name: "必填回归任务", status: "open", custom: { [key]: "有回访记录" } });
+    expect(created.status).toBe(201);
+    const {
+      data: { id },
+    } = await j<{ data: { id: string } }>(created);
+    for (const value of [null, ""]) {
+      const invalid = await boss.patch(`/v1/records/tasks/${id}`, { custom: { [key]: value } });
+      expect(invalid.status).toBe(400);
+      expect(await j(invalid)).toMatchObject({ error: { code: "VALIDATION_FAILED", details: [{ path: `custom.${key}` }] } });
+    }
+    expect((await boss.patch(`/v1/records/tasks/${id}`, { name: "正常改任务名" })).status).toBe(200);
+    expect(await j(await boss.get(`/v1/records/tasks/${id}`))).toMatchObject({ data: { custom: { [key]: "有回访记录" } } });
+  });
+
   it("每类记录最多 50 个自定义字段", async () => {
     const boss = await as("b", "admin");
     for (let i = 0; i < 50; i++) expect((await boss.post("/v1/custom-fields", { object: "tasks", name: `字段${i}`, type: "text" })).status).toBe(201);

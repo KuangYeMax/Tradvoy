@@ -106,7 +106,8 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   if (input.custom) {
     const defs = await fieldDefs(trx, object);
     const custom = mergeCustom(defs, before.custom, input.custom, false);
-    await assertUnique(trx, auth, object, defs, input.custom, id);
+    const touched = Object.fromEntries(Object.keys(input.custom).map((key) => [key, custom[key]]));
+    await assertUnique(trx, auth, object, defs, touched, id);
     values.custom = JSON.stringify(custom);
   }
   if (!Object.keys(values).length) return toApi(object, before);
