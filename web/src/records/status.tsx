@@ -14,6 +14,12 @@ type Ask = { to: string; reasonKey: string; resolve: (p: Patch | null) => void }
 
 export const statusFieldOf = (object: RecordObject) => objects[object].statusField;
 
+/** 选了某个状态 / 阶段后要一起填的字段键：原因（必填），暂停再加恢复日期（选填）。 */
+export function reasonKeysFor(object: RecordObject, kind: string | undefined): { reason?: string; extra: string[] } {
+  const reason = STATUS_REASONS[object]?.[kind ?? ""];
+  return { reason, extra: reason === "pauseReasonId" ? ["resumeAt"] : [] };
+}
+
 /** 已转化的线索只读（服务端同样拒绝）。 */
 export function useLocked(object: RecordObject, row: Record<string, unknown>): boolean {
   const d = useDict();
@@ -83,7 +89,7 @@ export function useStatusChange(object: RecordObject): { request: (to: string) =
       toast(t("records.statusChange.converted"), "error");
       return Promise.resolve(null);
     }
-    const reasonKey = STATUS_REASONS[object]?.[kind];
+    const reasonKey = reasonKeysFor(object, kind).reason;
     if (!key || !reasonKey) return Promise.resolve(key ? { [key]: to } : null);
     return new Promise((resolve) => setAsk({ to, reasonKey, resolve }));
   };

@@ -126,5 +126,46 @@ await page.getByText("已处理 1 条").waitFor();
 if (!(await get(`/v1/records/companies/${co.data.id}`)).data.churnReasonId) throw new Error("流失原因没保存");
 ok("批量改流失，选原因后生效");
 
+// 新建商机选暂停：表单出现「暂停原因」（必填）和「恢复跟进日期」；不填原因提交被拦，填了才建成（#4 复审 7356351289）
+await page.goto(`${base}/opportunities?q=${encodeURIComponent(tag)}`);
+await page.getByRole("button", { name: "新建商机" }).click();
+await dialog.getByRole("textbox", { name: "名称", exact: true }).fill(`${tag} 新建暂停`);
+await dialog.getByRole("combobox", { name: "公司名" }).click();
+await page.getByPlaceholder("搜索").last().fill(tag);
+await page.getByRole("option", { name: `${tag} 公司` }).click();
+await dialog.getByRole("combobox", { name: "来源" }).click();
+await page.getByRole("option", { name: "官网" }).click();
+await dialog.getByRole("combobox", { name: "币种" }).click();
+await page.getByRole("option", { name: /USD/ }).first().click();
+await dialog.getByRole("combobox", { name: "阶段" }).click();
+await page.getByRole("option", { name: "暂停" }).click();
+await dialog.getByText("暂停原因 *").waitFor();
+await dialog.getByLabel("恢复跟进日期").waitFor();
+await dialog.getByRole("button", { name: "创建" }).click();
+await dialog.locator("label", { hasText: "暂停原因" }).getByText("必填").waitFor();
+if ((await dialog.getByText("必填").count()) !== 1) throw new Error("除暂停原因外还有别的必填没填");
+await page.waitForTimeout(250);
+await page.screenshot({ path: `${shots}/状态-新建商机选暂停.png` });
+await dialog.getByRole("combobox", { name: "暂停原因" }).click();
+await page.getByRole("option").first().click();
+await dialog.getByLabel("恢复跟进日期").fill("2027-02-01");
+await dialog.getByRole("button", { name: "创建" }).click();
+await page.waitForURL(/\/opportunities\/[0-9a-f-]{36}$/);
+const created = (await get(`/v1/records/opportunities/${page.url().split("/").pop()}`)).data;
+if (!created.pauseReasonId || created.resumeAt !== "2027-02-01") throw new Error(`新建暂停不对：${JSON.stringify(created)}`);
+ok("新建商机选暂停：出现暂停原因（必填）和恢复日期，填了才建成");
+
+// 新建公司选流失客户：出现流失原因
+await page.goto(`${base}/companies`);
+await page.getByRole("button", { name: "新建公司" }).click();
+await dialog.getByRole("combobox", { name: "状态" }).click();
+await page.getByRole("option", { name: "流失客户" }).click();
+await dialog.getByText("流失原因 *").waitFor();
+await dialog.getByRole("combobox", { name: "状态" }).click();
+await page.getByRole("option", { name: "潜在客户" }).click();
+if (await dialog.getByText("流失原因 *").count()) throw new Error("改回潜在客户后流失原因还在");
+ok("新建公司选流失客户出现流失原因，改回就消失");
+await page.keyboard.press("Escape");
+
 if (errors.length) throw new Error(`页面报错：${errors.join("; ")}`);
 await browser.close();

@@ -11,6 +11,8 @@ import { fieldOf, ui, type RecordObject } from "./config";
 import { useRecordMutations } from "./data";
 import { Tabs } from "./header";
 import { FieldInput, toApi } from "./editors";
+import { reasonKeysFor, statusFieldOf } from "./status";
+import type { FieldDef } from "../../../shared/objects";
 
 export function NewRecordDialog({ object, onClose, preset = {} }: { object: RecordObject; onClose: () => void; preset?: Record<string, string> }) {
   const { t } = useTranslation();
@@ -22,9 +24,16 @@ export function NewRecordDialog({ object, onClose, preset = {} }: { object: Reco
   const [tab, setTab] = useState<"ai" | "form">("form");
   const [vals, setVals] = useState<Record<string, string>>({ ownerId: me?.user.id ?? "", ...preset });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const fields = ui[object].form.map((k) => fieldOf(object, k));
-  // 必填的状态 / 阶段默认第一项（新线索、初步接触…）。
-  const valueOf = (f: (typeof fields)[number]) => vals[f.key] ?? (f.type === "option" && f.required ? (d.optionsOf(f.optionSet!)[0]?.id ?? "") : "");
+  const statusKey = statusFieldOf(object);
+  // 状态 / 阶段默认第一项（初步接触、潜在客户…）；原因不给默认值，必须自己选。
+  const valueOf = (f: FieldDef) => vals[f.key] ?? (f.type === "option" && f.key === statusKey ? (d.optionsOf(f.optionSet!)[0]?.id ?? "") : "");
+  // 选了流失 / 输单 / 暂停：紧跟状态字段显示对应原因（必填），暂停再加恢复日期（C-05/O-06/O-07）
+  const base = ui[object].form.map((k) => fieldOf(object, k));
+  const statusField = base.find((f) => f.key === statusKey);
+  const { reason, extra } = reasonKeysFor(object, statusField ? d.option(valueOf(statusField))?.kind : undefined);
+  const fields = base.flatMap((f) =>
+    f.key === statusKey && reason ? [f, { ...fieldOf(object, reason), required: true }, ...extra.map((k) => fieldOf(object, k))] : [f],
+  );
 
   const submit = async () => {
     const body: Record<string, unknown> = {};

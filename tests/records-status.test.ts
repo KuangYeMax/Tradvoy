@@ -190,3 +190,25 @@ describe("复审 7355971455：赢单回写只在真正进入赢单时、集合�
     }
   });
 });
+
+describe("新建时按所选状态填原因（#4 复审 7356351289）", () => {
+  it("新建公司选流失、商机选输单 / 暂停：没原因 400，带原因建成，输单记关闭时间、暂停留恢复日期", async () => {
+    const a = await as("a", "admin");
+    const cs = await opts(a, "companyStatus");
+    const sg = await opts(a, "stage");
+    const churn = Object.values(await opts(a, "churnReason"))[0]!;
+    const lost = Object.values(await opts(a, "lostReason"))[0]!;
+    const pause = Object.values(await opts(a, "pauseReason"))[0]!;
+    expect((await a.post("/v1/records/companies", { name: "新建即流失", source: "website", statusId: cs.churned })).status).toBe(400);
+    const co = await j<Rec>(await a.post("/v1/records/companies", { name: "新建即流失", source: "website", statusId: cs.churned, churnReasonId: churn }));
+    expect(co.data.statusId).toBe(cs.churned);
+    const base = { companyId: co.data.id, source: "website", currency: "USD" };
+    expect((await a.post("/v1/records/opportunities", { ...base, name: "新建即输单", stageId: sg.lost })).status).toBe(400);
+    const l = await j<Rec>(await a.post("/v1/records/opportunities", { ...base, name: "新建即输单", stageId: sg.lost, lostReasonId: lost }));
+    expect(await col("opportunities", "closed_at", l.data.id)).not.toBeNull();
+    const p = await j<Rec>(
+      await a.post("/v1/records/opportunities", { ...base, name: "新建即暂停", stageId: sg.paused, pauseReasonId: pause, resumeAt: "2027-03-01" }),
+    );
+    expect(p.data).toMatchObject({ pauseReasonId: pause, resumeAt: "2027-03-01" });
+  });
+});
