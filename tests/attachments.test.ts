@@ -22,9 +22,9 @@ async function ownOnly(boss: Client): Promise<{ who: Client; id: string }> {
 type Created = { data: { id: string } };
 const upload = (who: Client, object: string, recordId?: string, size = 16) => {
   const fd = new FormData();
-  fd.set("file", new File([new Uint8Array(size)], "报价单.pdf", { type: "application/pdf" }));
   fd.set("object", object);
   if (recordId) fd.set("recordId", recordId);
+  fd.set("file", new File([new Uint8Array(size)], "报价单.pdf", { type: "application/pdf" }));
   return app.request("/v1/attachments", { method: "POST", headers: { cookie: who.cookie }, body: fd });
 };
 
@@ -71,5 +71,22 @@ describe("关联名称按目标对象的可见范围", () => {
     expect(mine.labels.records[co.data.id]).toBeUndefined();
     const all = await j<Labeled>(await boss.get(`/v1/records/opportunities/${opp.data.id}`));
     expect(all.labels.records[co.data.id]).toBe("老板的大客户");
+  });
+});
+
+describe("附件流式上传", () => {
+  it("字段排在文件后面直接拒绝；Logo 超过 2MB 边收边拒，不留半截文件", async () => {
+    const boss = await as("a", "admin");
+    const lead = await j<Created>(await boss.post("/v1/records/leads", { name: "流式上传", source: "exhibition" }));
+    const late = new FormData();
+    late.set("file", new File([new Uint8Array(8)], "a.txt"));
+    late.set("object", "leads");
+    late.set("recordId", lead.data.id);
+    expect((await app.request("/v1/attachments", { method: "POST", headers: { cookie: boss.cookie }, body: late })).status).toBe(400);
+    const logo = new FormData();
+    logo.set("object", "tenant-logo");
+    logo.set("file", new File([new Uint8Array(3 * 1024 * 1024)], "logo.png", { type: "image/png" }));
+    const r = await app.request("/v1/attachments", { method: "POST", headers: { cookie: boss.cookie }, body: logo });
+    expect(r.status).toBe(413);
   });
 });

@@ -67,5 +67,5 @@ export const loginByIp = new RateLimiter(30, 5 * 60_000);
 export const loginById = new RateLimiter(10, 15 * 60_000);
 /** 密码摘要（scrypt 每次约 16MB 内存、几十毫秒 CPU）：同时最多 4 个。 */
 export const hashGate = new Gate(4, 200);
-/** 上传：同时最多 4 个在解析 / 写盘，单个请求体有上限，所以上传占用的内存有界。 */
-export const uploadGate = new Gate(4, 20);
+/** 上传：同时最多 2 个在解析 / 写盘（multipart 解析会把单个请求体读进内存，约 3 倍文件大小），单个请求体有上限，所以上传占用的内存有界。 */
+export const uploadGate = new Gate(2, 20);

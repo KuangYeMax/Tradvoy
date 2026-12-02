@@ -11462,7 +11462,7 @@
         "tags": [
           "附件"
         ],
-        "summary": "上传附件（单个文件最大 20MB；公司 Logo 只收图片、最大 2MB）",
+        "summary": "上传附件（单个文件最大 20MB；公司 Logo 只收图片、最大 2MB）。表单字段 object、recordId 须排在 file 前面",
         "security": [
           {
             "session": []

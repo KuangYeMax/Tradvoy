@@ -29,11 +29,13 @@
     "perf:seed": "tsx perf/seed-scale.ts",
     "perf:load": "tsx perf/load.ts",
     "screenshots": "tsx scripts/screenshots.ts",
-    "perf:explain": "tsx perf/explain.ts"
+    "perf:explain": "tsx perf/explain.ts",
+    "perf:limits": "tsx perf/limits.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@hono/zod-openapi": "^1.6.3",
+    "busboy": "^1.6.0",
     "hono": "^4.13.23",
     "kysely": "^0.29.9",
     "pg": "^8.23.1",
@@ -47,6 +49,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.4",
     "@types/autocannon": "^7.12.7",
+    "@types/busboy": "^1.5.5",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
