@@ -95,6 +95,12 @@ export const errorCatalog = {
     en: "Disable the field before deleting it",
     when: "彻底删除未停用的自定义字段（CF-06）",
   },
+  TENANT_UNBOUND: {
+    status: 409,
+    zh: "页面没有绑定公司，请刷新后再试",
+    en: "This page is not bound to a company, please reload",
+    when: "网页会话调公司业务接口没带 X-Tenant-Id",
+  },
   TENANT_MISMATCH: {
     status: 409,
     zh: "当前公司已在其他标签页切换，请刷新页面",

@@ -27,7 +27,7 @@ const upload = (who: Client, object: string, recordId?: string, size = 16) => {
   fd.set("object", object);
   if (recordId) fd.set("recordId", recordId);
   fd.set("file", new File([new Uint8Array(size)], "报价单.pdf", { type: "application/pdf" }));
-  return app.request("/v1/attachments", { method: "POST", headers: { cookie: who.cookie }, body: fd });
+  return app.request("/v1/attachments", { method: "POST", headers: who.auth, body: fd });
 };
 
 describe("附件权限", () => {
@@ -84,11 +84,11 @@ describe("附件流式上传", () => {
     late.set("file", new File([new Uint8Array(8)], "a.txt"));
     late.set("object", "leads");
     late.set("recordId", lead.data.id);
-    expect((await app.request("/v1/attachments", { method: "POST", headers: { cookie: boss.cookie }, body: late })).status).toBe(400);
+    expect((await app.request("/v1/attachments", { method: "POST", headers: boss.auth, body: late })).status).toBe(400);
     const logo = new FormData();
     logo.set("object", "tenant-logo");
     logo.set("file", new File([new Uint8Array(3 * 1024 * 1024)], "logo.png", { type: "image/png" }));
-    const r = await app.request("/v1/attachments", { method: "POST", headers: { cookie: boss.cookie }, body: logo });
+    const r = await app.request("/v1/attachments", { method: "POST", headers: boss.auth, body: logo });
     expect(r.status).toBe(413);
   });
 });
@@ -108,7 +108,7 @@ describe("附件接收边界（PR #2 复审 1）", () => {
   const send = (who: Client, chunks: Buffer[], failAfter?: number) =>
     app.request("/v1/attachments", {
       method: "POST",
-      headers: { cookie: who.cookie, "content-type": `multipart/form-data; boundary=${B}` },
+      headers: { ...who.auth, "content-type": `multipart/form-data; boundary=${B}` },
       body: new ReadableStream({
         start(ctl) {
           chunks.forEach((c, i) => (failAfter !== undefined && i >= failAfter ? undefined : ctl.enqueue(new Uint8Array(c))));

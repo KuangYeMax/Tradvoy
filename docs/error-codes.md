@@ -31,6 +31,7 @@
 | `BUILTIN_PROTECTED` | 409 | 内置项不能删除，只能改名或调整 | 删除内置角色 / 选项 / 字段 |
 | `FIELD_LIMIT_REACHED` | 409 | 每个对象最多 {{limit}} 个自定义字段 | 自定义字段超过上限（CF-09） |
 | `FIELD_NOT_DISABLED` | 409 | 请先停用这个字段，再彻底删除 | 彻底删除未停用的自定义字段（CF-06） |
+| `TENANT_UNBOUND` | 409 | 页面没有绑定公司，请刷新后再试 | 网页会话调公司业务接口没带 X-Tenant-Id |
 | `TENANT_MISMATCH` | 409 | 当前公司已在其他标签页切换，请刷新页面 | 请求头 X-Tenant-Id（界面所示公司）和会话当前公司不一致 |
 | `FILE_TOO_LARGE` | 413 | 文件太大，最大 {{max}} | 上传超过大小限制 |
 | `PAYLOAD_TOO_LARGE` | 413 | 提交的内容太大，最大 {{max}} | 请求体超过上限（普通接口 1MB） |

@@ -29,9 +29,10 @@ const login = await app.request("/v1/auth/login", {
   body: JSON.stringify({ identifier: "manager.a@tradvoy.local", password: DEMO_PASSWORD }),
 });
 const cookie = login.headers.get("set-cookie")!.split(";")[0];
-const call = async (name: string, path: string) => {
+const bound = { cookie, "x-tenant-id": ((await login.json()) as { tenant: { id: string } }).tenant.id };
+const call = async (name: string, path: string, headers: Record<string, string> = bound) => {
   label = name;
-  const res = await app.request(path, { headers: { cookie } });
+  const res = await app.request(path, { headers });
   if (res.status !== 200) throw new Error(`${name} ${res.status} ${await res.text()}`);
   return (await res.json()) as { data: { id: string; stageId?: string }[] };
 };
@@ -49,9 +50,35 @@ await call("商机按阶段筛选", `/v1/records/opportunities?filter=${enc(JSON
 await call("公司列表", "/v1/records/companies");
 await call("线索详情", `/v1/records/leads/${first.data[0].id}`);
 await call("线索动态", `/v1/records/leads/${first.data[0].id}/timeline`);
+
+// 成员列表（系统设置 → 用户管理，管理员才能看）：公司里补到 300 个成员（§2.3 的在线规模），看常用筛选、排序和末页
+{
+  const pre = adminClient("tradvoy_perf");
+  await pre.connect();
+  await pre.query(`
+    WITH t AS (SELECT m.tenant_id, m.role_id FROM app.memberships m JOIN app.users u ON u.id = m.user_id WHERE u.email = 'manager.a@tradvoy.local'),
+    need AS (SELECT g FROM generate_series(1, 300) g WHERE (SELECT count(*) FROM app.memberships WHERE tenant_id = (SELECT tenant_id FROM t)) < 300),
+    u AS (INSERT INTO app.users (email, name) SELECT 'perf.member.' || g || '@example.com', '压测成员 ' || g FROM need ON CONFLICT DO NOTHING RETURNING id)
+    INSERT INTO app.memberships (tenant_id, user_id, role_id, status)
+    SELECT t.tenant_id, u.id, t.role_id, CASE WHEN random() < 0.1 THEN 'disabled' ELSE 'active' END FROM u, t`);
+  await pre.end();
+  const adminLogin = await app.request("/v1/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ identifier: "admin.a@tradvoy.local", password: DEMO_PASSWORD }),
+  });
+  const adminHeaders = {
+    cookie: adminLogin.headers.get("set-cookie")!.split(";")[0],
+    "x-tenant-id": ((await adminLogin.json()) as { tenant: { id: string } }).tenant.id,
+  };
+  await call("成员列表第 1 页（加入时间倒序）", "/v1/members?pageSize=20", adminHeaders);
+  await call("成员列表按状态筛选", "/v1/members?pageSize=20&status=active", adminHeaders);
+  await call("成员列表按姓名排序 + 搜索", "/v1/members?pageSize=20&sort=name&q=%E6%88%90%E5%91%98", adminHeaders);
+  await call("成员列表末页", "/v1/members?pageSize=20&page=16", adminHeaders);
+}
 label = "";
 
-const me = (await (await app.request("/v1/auth/me", { headers: { cookie } })).json()) as { user: { id: string }; tenant: { id: string } };
+const me = (await (await app.request("/v1/auth/me", { headers: bound })).json()) as { user: { id: string }; tenant: { id: string } };
 const [tenantId, userId] = [me.tenant.id, me.user.id];
 const c = await pool.connect();
 const problems: string[] = [];

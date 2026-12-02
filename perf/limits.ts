@@ -39,7 +39,9 @@ try {
     body: JSON.stringify({ identifier: "manager.a@tradvoy.local", password: "Tradvoy#2026" }),
   });
   const cookie = login.headers.get("set-cookie")!.split(";")[0];
-  const lead = ((await (await fetch(`${BASE}/v1/records/leads?pageSize=1&scope=mine`, { headers: { cookie } })).json()) as { data: { id: string }[] }).data[0];
+  // 和网页一样带绑定公司（X-Tenant-Id），否则公司业务接口拒绝
+  const auth = { cookie, "x-tenant-id": ((await login.json()) as { tenant: { id: string } }).tenant.id };
+  const lead = ((await (await fetch(`${BASE}/v1/records/leads?pageSize=1&scope=mine`, { headers: auth })).json()) as { data: { id: string }[] }).data[0];
   await new Promise((r) => setTimeout(r, 1000));
   const idle = status("VmRSS");
 
@@ -49,7 +51,7 @@ try {
     fd.set("object", "leads");
     fd.set("recordId", lead.id);
     fd.set("file", new Blob([bytes as BlobPart], { type: "application/octet-stream" }), "big.bin");
-    return (await fetch(`${BASE}/v1/attachments`, { method: "POST", headers: { cookie }, body: fd })).status;
+    return (await fetch(`${BASE}/v1/attachments`, { method: "POST", headers: auth, body: fd })).status;
   };
   const started = performance.now();
   const uploads = await Promise.all(Array.from({ length: 20 }, () => up(payload)));

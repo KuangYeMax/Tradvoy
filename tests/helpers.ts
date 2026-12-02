@@ -27,6 +27,8 @@ export async function fixtures(): Promise<Fixture> {
 
 export type Client = {
   cookie: string;
+  /** 身份相关请求头（Cookie + 绑定公司），自己拼 multipart 请求时用 */
+  auth: Record<string, string>;
   get: (path: string) => Promise<Response>;
   post: (path: string, body?: unknown) => Promise<Response>;
   patch: (path: string, body?: unknown) => Promise<Response>;
@@ -42,14 +44,23 @@ export function client(cookie = "", extra: Record<string, string> = {}): Client 
         headers: { cookie, "content-type": "application/json", "accept-language": "zh-CN", ...extra },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-  return { cookie, get: (p) => call("GET")(p), post: call("POST"), patch: call("PATCH"), del: (p) => call("DELETE")(p) };
+  const auth: Record<string, string> = { cookie, ...(extra["x-tenant-id"] ? { "x-tenant-id": extra["x-tenant-id"] } : {}) };
+  return { cookie, auth, get: (p) => call("GET")(p), post: call("POST"), patch: call("PATCH"), del: (p) => call("DELETE")(p) };
+}
+
+/** 拿到 Cookie 后像网页一样绑定当前公司（接受邀请等场景）。 */
+export async function bound(cookie: string): Promise<Client> {
+  const me = (await (await client(cookie).get("/v1/auth/me")).json()) as { tenant: { id: string } | null };
+  return client(cookie, me.tenant ? { "x-tenant-id": me.tenant.id } : {});
 }
 
 export async function login(identifier: string, password = DEMO_PASSWORD): Promise<Client> {
   const res = await client().post("/v1/auth/login", { identifier, password });
   if (res.status !== 200) throw new Error(`登录失败 ${identifier}: ${res.status} ${await res.text()}`);
   const cookie = res.headers.get("set-cookie")!.split(";")[0];
-  return client(cookie);
+  // 和网页一样带上绑定公司（X-Tenant-Id = 登录后的当前公司）
+  const me = (await res.json()) as { tenant: { id: string } | null };
+  return client(cookie, me.tenant ? { "x-tenant-id": me.tenant.id } : {});
 }
 
 export async function as(tenant: "a" | "b", role: "admin" | "sales-manager" | "sales-representative"): Promise<Client> {

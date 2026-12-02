@@ -11,6 +11,8 @@ export type Auth = {
   isPlatformAdmin: boolean;
   via: "session" | "apiKey";
   sessionHash?: string;
+  /** 网页请求头 X-Tenant-Id：页面所示的公司（已核对等于会话当前公司） */
+  boundTenant?: string;
 };
 
 export type AppEnv = {

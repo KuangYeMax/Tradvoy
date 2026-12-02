@@ -44,7 +44,9 @@ try {
     body: JSON.stringify({ identifier: "manager.a@tradvoy.local", password: "Tradvoy#2026" }),
   });
   const cookie = login.headers.get("set-cookie")!.split(";")[0];
-  const get = async <T>(path: string) => (await (await fetch(BASE + path, { headers: { cookie } })).json()) as T;
+  // 和网页一样带绑定公司（X-Tenant-Id），否则公司业务接口拒绝
+  const auth = { cookie, "x-tenant-id": ((await login.json()) as { tenant: { id: string } }).tenant.id };
+  const get = async <T>(path: string) => (await (await fetch(BASE + path, { headers: auth })).json()) as T;
   const leads = await get<{ data: { id: string }[]; meta: { total: number } }>("/v1/records/leads?pageSize=50");
   const opp = await get<{ data: { id: string; stageId: string }[] }>("/v1/records/opportunities?pageSize=1");
   const lastPage = Math.ceil(leads.meta.total / 20);
@@ -76,7 +78,7 @@ try {
         await new Promise((r) => setTimeout(r, -Math.log(1 - Math.random()) * 1000));
         const t0 = performance.now();
         try {
-          const res = await fetch(BASE + paths[i % paths.length], { headers: { cookie } });
+          const res = await fetch(BASE + paths[i % paths.length], { headers: auth });
           await res.arrayBuffer();
           if (res.status >= 300) non2xx++;
           lat.push(performance.now() - t0);
@@ -110,7 +112,7 @@ try {
         url: BASE,
         connections: CONNECTIONS,
         duration: DURATION,
-        headers: { cookie },
+        headers: auth,
         requests: paths.map((path) => ({ method: "GET", path })),
       });
       const p95 = (r.latency as unknown as Record<string, number>).p95 ?? r.latency.p97_5;

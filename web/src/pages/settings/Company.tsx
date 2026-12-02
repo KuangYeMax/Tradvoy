@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, upload } from "../../lib/api";
-import { meKey } from "../../lib/session";
+import { refreshMe } from "../../lib/session";
 import type { Invitation, Member, Tenant } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
@@ -33,7 +33,7 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
   const save = async () => {
     try {
       qc.setQueryData(["tenant"], await api.patch<Tenant>("/v1/tenant", form));
-      await qc.invalidateQueries({ queryKey: meKey });
+      await refreshMe();
       toast("已保存公司信息");
     } catch (e) {
       toast(e instanceof ApiError ? [e.message, ...e.details.map((d) => d.message)].join("；") : "保存失败", "error");

@@ -1,7 +1,6 @@
 // 个人设置 → 偏好设置：界面语言、外观（浅色 / 深色 / 跟随系统）、密度。
-import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../../lib/api";
-import { meKey, useMe } from "../../lib/session";
+import { refreshMe, useMe } from "../../lib/session";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
 import { Page } from "../../ui/page";
@@ -11,14 +10,13 @@ import { localeOptions } from "../settings/options";
 export function Preferences() {
   usePage([{ label: "个人设置", to: "/profile" }, { label: "偏好设置" }]);
   const { data: me } = useMe();
-  const qc = useQueryClient();
   const toast = useToast();
   if (!me) return null;
   const appearance = me.user.appearance as { mode?: string; density?: string };
   const save = async (patch: object) => {
     try {
       await api.patch("/v1/me", patch);
-      await qc.invalidateQueries({ queryKey: meKey });
+      await refreshMe();
       toast("已保存");
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "保存失败", "error");
