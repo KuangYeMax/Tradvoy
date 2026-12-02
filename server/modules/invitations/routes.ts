@@ -11,7 +11,7 @@ import { body, defineRoute, json, Ok, pageOf, Paging, z } from "../../http/opena
 import { hashPassword, newToken, tokenHash } from "../../http/secrets.ts";
 import { asUser, inTenant, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
-import { assertPassword, defaultPolicy } from "../auth/password-policy.ts";
+import { assertPassword, policyOf } from "../auth/password-policy.ts";
 import type { Deps } from "../deps.ts";
 
 const tags = ["用户与角色"];
@@ -197,14 +197,21 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
 
   app.openapi(accept, async (c) => {
     const { token, name, password } = c.req.valid("json");
-    if (password) assertPassword(password, defaultPolicy);
-    const hash = password ? await hashPassword(password) : null;
+    const digest = tokenHash(token);
     const auth = c.var.auth;
     const userId = auth?.userId ?? null;
     const session = userId ? null : newToken();
     const r = await asUser(db, userId, async (trx) => {
+      let hash: string | null = null;
+      if (password) {
+        const registration = (await sql<{ policy: unknown }>`SELECT policy FROM app.invitation_registration_policy(${digest})`.execute(trx)).rows[0];
+        if (registration) {
+          assertPassword(password, policyOf({ passwordPolicy: registration.policy }));
+          hash = await hashPassword(password);
+        }
+      }
       const accepted = (
-        await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(${tokenHash(token)}, ${name ?? null}, ${hash})`.execute(trx)
+        await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(${digest}, ${name ?? null}, ${hash})`.execute(trx)
       ).rows[0];
       // 与接受邀请共用事务：公司状态锁覆盖会话写入；任一步失败都不消耗邀请。
       if (session) {
