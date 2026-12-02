@@ -33,7 +33,7 @@ const call = async (name: string, path: string) => {
   label = name;
   const res = await app.request(path, { headers: { cookie } });
   if (res.status !== 200) throw new Error(`${name} ${res.status} ${await res.text()}`);
-  return (await res.json()) as { data: { id: string; stageId?: string }[] };
+  return (await res.json()) as { data: { id: string; stageId?: string; statusId?: string }[] };
 };
 const enc = encodeURIComponent;
 const first = await call("线索列表第 1 页", "/v1/records/leads");
@@ -43,7 +43,10 @@ await call("线索按自定义字段筛选", `/v1/records/leads?custom=${enc(JSO
 await call("线索按来源筛选 + 名称排序", `/v1/records/leads?filter=${enc(JSON.stringify({ source: ["website", "ai"] }))}&sort=name`);
 await call("我负责的线索", "/v1/records/leads?scope=mine");
 await call("线索列表按状态分组（按状态排序，每页 50）", "/v1/records/leads?sort=statusId&pageSize=50");
-await call("看板一列：某状态的线索（每列 50）", `/v1/records/leads?filter=${enc(JSON.stringify({ statusId: first.data[0].statusId }))}&sort=-updatedAt&pageSize=50`);
+await call(
+  "看板一列：某状态的线索（每列 50）",
+  `/v1/records/leads?filter=${enc(JSON.stringify({ statusId: first.data[0].statusId }))}&sort=-updatedAt&pageSize=50`,
+);
 await call("关联候选：公司按名称前 200", "/v1/records/companies?pageSize=200&sort=name");
 const opp = await call("商机列表", "/v1/records/opportunities?pageSize=1");
 await call("商机按阶段筛选", `/v1/records/opportunities?filter=${enc(JSON.stringify({ stageId: opp.data[0].stageId }))}`);
