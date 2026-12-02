@@ -52,4 +52,27 @@ describe("接口契约", () => {
     expect(failed.status).toBe(500);
     expect(await j(failed)).toMatchObject({ error: { code: "INTERNAL" } });
   });
+  it.each(["text/plain", "application/jason", undefined])("JSON 接口不接受错误媒体类型 %s，返回统一 400", async (contentType) => {
+    const logs: string[] = [];
+    const sink = new Writable({
+      write(chunk, _encoding, done) {
+        logs.push(String(chunk));
+        done();
+      },
+    });
+    const app = buildApp(db, { logger: pino(sink) });
+    const headers = new Headers({ "accept-language": "en-US", "x-request-id": "media-type-test" });
+    if (contentType) headers.set("content-type", contentType);
+    // 二进制请求体不会被 Fetch 自动加上 text/plain，保留真正缺少头部的用例。
+    const res = await app.request("/v1/auth/login", {
+      method: "POST",
+      headers,
+      body: new TextEncoder().encode('{"identifier":"synthetic-marker"}'),
+    });
+    expect(res.status).toBe(400);
+    expect(res.headers.get("x-request-id")).toBe("media-type-test");
+    expect(await j(res)).toEqual({ error: { code: "VALIDATION_FAILED", message: "Some fields are invalid", requestId: "media-type-test" } });
+    expect(logs.map((line) => JSON.parse(line))).toEqual([expect.objectContaining({ msg: "request", status: 400, requestId: "media-type-test" })]);
+    expect(logs.join("")).not.toContain("synthetic-marker");
+  });
 });
