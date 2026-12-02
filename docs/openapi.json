@@ -68,6 +68,7 @@
                   "TENANT_UNBOUND",
                   "TENANT_MISMATCH",
                   "FILE_TOO_LARGE",
+                  "UPLOAD_TIMEOUT",
                   "PAYLOAD_TOO_LARGE",
                   "FILE_TYPE_NOT_ALLOWED",
                   "MAIL_NOT_CONFIGURED",

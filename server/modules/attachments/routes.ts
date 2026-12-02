@@ -15,7 +15,7 @@ import { inTenant, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { getRecord } from "../records/repo.ts";
-import { receiveUpload } from "./receive.ts";
+import { receiveUpload, UPLOAD_TIMEOUT_MS } from "./receive.ts";
 import { assertCanEdit, viewFilter } from "../records/scope.ts";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -73,14 +73,36 @@ const RECORD_OBJECTS = new Set(["leads", "companies", "contacts", "opportunities
  * 记录附件——看得到记录才能下载，能改记录才能上传；评论附件——看得到评论所在记录才能下载，只能给自己的评论上传；
  * 公司 Logo——管理员上传，本公司都能看。
  */
-async function assertAccess(trx: Trx, auth: Auth & { tenantId: string }, object: string, recordId: string | null, mode: "read" | "write"): Promise<void> {
+/** 登记附件时重新取当前成员身份和角色权限（上传可能持续几分钟，期间可能被停用或改了角色）。 */
+async function freshAuth(trx: Trx, auth: Auth & { tenantId: string }): Promise<Auth & { tenantId: string }> {
+  const r = await trx
+    .selectFrom("app.memberships as m")
+    .innerJoin("app.roles as r", (j) => j.onRef("r.tenant_id", "=", "m.tenant_id").onRef("r.id", "=", "m.role_id"))
+    .innerJoin("app.tenants as t", "t.id", "m.tenant_id")
+    .select(["r.permissions"])
+    .where("m.user_id", "=", auth.userId)
+    .where("m.status", "=", "active")
+    .where("t.status", "=", "active")
+    .executeTakeFirst();
+  if (!r) throw new AppError("FORBIDDEN");
+  return { ...auth, permissions: (r.permissions ?? {}) as Auth["permissions"] };
+}
+
+async function assertAccess(
+  trx: Trx,
+  auth: Auth & { tenantId: string },
+  object: string,
+  recordId: string | null,
+  mode: "read" | "write",
+  lock = false,
+): Promise<void> {
   if (object === "tenant-logo") {
     if (mode === "write" && (!auth.permissions.admin || recordId)) throw new AppError("FORBIDDEN");
     return;
   }
   if (!recordId) throw new AppError("VALIDATION_FAILED", {}, [{ path: "recordId", message: "请指定附件所属的记录" }]);
   if (RECORD_OBJECTS.has(object)) {
-    const row = await getRecord(trx, object as ObjectKey, recordId, viewFilter(auth, object as ObjectKey) as never);
+    const row = await getRecord(trx, object as ObjectKey, recordId, viewFilter(auth, object as ObjectKey) as never, lock);
     if (mode === "write") assertCanEdit(auth, object as ObjectKey, row as { owner_id: string; created_by: string });
     return;
   }
@@ -90,6 +112,7 @@ async function assertAccess(trx: Trx, auth: Auth & { tenantId: string }, object:
       .select(["object", "record_id", "created_by"])
       .where("id", "=", recordId)
       .where("deleted_at", "is", null)
+      .$if(lock, (qb) => qb.forUpdate())
       .executeTakeFirst();
     if (!cm || !RECORD_OBJECTS.has(cm.object)) throw new AppError("NOT_FOUND");
     await getRecord(trx, cm.object as ObjectKey, cm.record_id, viewFilter(auth, cm.object as ObjectKey) as never);
@@ -107,22 +130,30 @@ export function attachmentRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireTenant(c);
     let target: { object: z.infer<typeof UploadObject>; recordId: string | null } | null = null;
     // 收到文件时先核对字段和目标记录（存在、看得到、能改），再开始写临时文件
-    const r = await receiveUpload(c.req.raw, MAX_BYTES + 64 * 1024, async (fields, mime) => {
-      const parsed = Fields.safeParse(fields);
-      if (!parsed.success)
-        throw new AppError(
-          "VALIDATION_FAILED",
-          {},
-          parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
-        );
-      const { object, recordId } = parsed.data;
-      const isLogo = object === "tenant-logo";
-      if (isLogo && !auth.permissions.admin) throw new AppError("FORBIDDEN");
-      if (isLogo && !LOGO_TYPES.has(mime)) throw new AppError("FILE_TYPE_NOT_ALLOWED");
-      await inTenant(db, auth, (trx) => assertAccess(trx, auth, object, recordId ?? null, "write"));
-      target = { object, recordId: recordId ?? null };
-      return isLogo ? { maxBytes: LOGO_MAX_BYTES, maxLabel: "2MB" } : { maxBytes: MAX_BYTES, maxLabel: "20MB" };
-    });
+    const r = await receiveUpload(
+      c.req.raw,
+      MAX_BYTES + 64 * 1024,
+      async (fields, mime) => {
+        const parsed = Fields.safeParse(fields);
+        if (!parsed.success)
+          throw new AppError(
+            "VALIDATION_FAILED",
+            {},
+            parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+          );
+        const { object, recordId } = parsed.data;
+        const isLogo = object === "tenant-logo";
+        if (isLogo && !auth.permissions.admin) throw new AppError("FORBIDDEN");
+        if (isLogo && !LOGO_TYPES.has(mime)) throw new AppError("FILE_TYPE_NOT_ALLOWED");
+        await inTenant(db, auth, (trx) => assertAccess(trx, auth, object, recordId ?? null, "write"));
+        target = { object, recordId: recordId ?? null };
+        return isLogo ? { maxBytes: LOGO_MAX_BYTES, maxLabel: "2MB" } : { maxBytes: MAX_BYTES, maxLabel: "20MB" };
+      },
+      {
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+        onAbort: (reason, bytes) => c.var.log.warn({ event: "upload.aborted", reason, bytes }, "上传中止，连接已释放、临时文件已删"),
+      },
+    );
     const t = target as { object: z.infer<typeof UploadObject>; recordId: string | null } | null;
     if (!t) {
       await rm(r.tmpPath, { force: true });
@@ -133,6 +164,10 @@ export function attachmentRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const storageKey = `${auth.tenantId}/${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}`;
     const finalPath = resolve(config.storageDir, storageKey);
     const row = await inTenant(db, auth, async (trx) => {
+      // 登记前在同一事务里复核：成员仍有效、角色权限按最新的算、目标记录仍在且能改（锁住到提交，期间删不掉）
+      const current = await freshAuth(trx, auth);
+      if (t.object === "tenant-logo" && !current.permissions.admin) throw new AppError("FORBIDDEN");
+      await assertAccess(trx, current, t.object, t.recordId, "write", true);
       const x = await trx
         .insertInto("app.attachments")
         .values({

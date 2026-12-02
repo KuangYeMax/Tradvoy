@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { config } from "../server/config.ts";
+import { receiveUpload } from "../server/modules/attachments/receive.ts";
 import { admin, app, as, j, login, type Client } from "./helpers.ts";
 
 /** 只看自己负责记录的成员（自定义角色，不动共享夹具）。 */
@@ -143,5 +144,64 @@ describe("附件接收边界（PR #2 复审 1）", () => {
     expect([await files(), await rows()]).toEqual([f0 + 1, r0 + 1]);
     const tmp = await readdir(`${config.storageDir}/.tmp`).catch(() => []);
     expect(tmp).toEqual([]);
+  });
+
+  // 先发字段和一截文件（服务端此时已核对过目标），停一下做手脚，再发剩下的
+  const sendWithPause = (who: Client, head: Buffer[], tail: Buffer[], meanwhile: () => Promise<unknown>) =>
+    app.request("/v1/attachments", {
+      method: "POST",
+      headers: { ...who.auth, "content-type": `multipart/form-data; boundary=${B}` },
+      body: new ReadableStream({
+        async start(ctl) {
+          for (const c of head) ctl.enqueue(new Uint8Array(c));
+          await new Promise((r) => setTimeout(r, 300));
+          await meanwhile();
+          for (const c of tail) ctl.enqueue(new Uint8Array(c));
+          ctl.close();
+        },
+      }),
+      duplex: "half",
+    } as RequestInit);
+  const fileHead = (name: string) =>
+    Buffer.from(`--${B}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: text/plain\r\n\r\nfirst-half `);
+  const fileTail = [Buffer.from("second-half\r\n"), end];
+
+  it("上传过程中目标记录被删、成员被停用：登记时复核失败，不留文件和记录", async () => {
+    const boss = await as("a", "admin");
+    const { who: rep, id: repId } = await ownOnly(boss);
+    const lead = await j<{ data: { id: string } }>(await rep.post("/v1/records/leads", { name: "上传中被删", source: "exhibition" }));
+    const [f0, r0] = [await files(), await rows()];
+    const gone = await sendWithPause(rep, [part("object", "leads"), part("recordId", lead.data.id), fileHead("a.txt")], fileTail, () =>
+      admin((c) => c.query("UPDATE app.leads SET deleted_at = now() WHERE id = $1", [lead.data.id])),
+    );
+    expect(gone.status).toBe(404);
+    const lead2 = await j<{ data: { id: string } }>(await rep.post("/v1/records/leads", { name: "上传中被停用", source: "exhibition" }));
+    const disabled = await sendWithPause(rep, [part("object", "leads"), part("recordId", lead2.data.id), fileHead("b.txt")], fileTail, () =>
+      admin((c) => c.query("UPDATE app.memberships SET status = 'disabled' WHERE user_id = $1", [repId])),
+    );
+    expect(disabled.status).toBe(403);
+    expect([await files(), await rows()]).toEqual([f0, r0]);
+    expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
+  });
+
+  it("上传时限：卡住的连接到点中止，记一条中止原因，临时文件删掉", async () => {
+    const aborted: string[] = [];
+    const req = new Request("http://local/v1/attachments", {
+      method: "POST",
+      headers: { "content-type": `multipart/form-data; boundary=${B}` },
+      body: new ReadableStream({ start: (ctl) => ctl.enqueue(new Uint8Array(Buffer.concat([part("object", "leads"), fileHead("slow.txt")]))) }), // 之后再不发
+      duplex: "half",
+    } as RequestInit);
+    const started = Date.now();
+    await expect(
+      receiveUpload(req, 1024 * 1024, async () => ({ maxBytes: 1024, maxLabel: "1KB" }), {
+        timeoutMs: 300,
+        onAbort: (r, bytes) => aborted.push(`${r}:${bytes}`),
+      }),
+    ).rejects.toMatchObject({ code: "UPLOAD_TIMEOUT" });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(aborted).toHaveLength(1);
+    expect(aborted[0]).toMatch(/^UPLOAD_TIMEOUT:\d+$/);
+    expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
   });
 });

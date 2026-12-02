@@ -47,6 +47,25 @@ export async function reserveLogin(db: Kysely<DB>, ip: string, account: string):
   return { ipKey, idKey };
 }
 
+/** 后台清理过期的登录计数：每分钟一批，最多 1000 行（不在登录请求里做）。返回停止函数。 */
+export function startLoginSweeper(db: Kysely<DB>, log: { warn: (o: object, m: string) => void }, everyMs = 60_000): () => void {
+  const older = Math.max(LOGIN_LIMITS.ip.windowSecs, LOGIN_LIMITS.account.windowSecs) + 15 * 60;
+  const tick = async () => {
+    try {
+      // 一次最多删 1000 行；删满了说明积压，接着删下一批（每批独立事务，不长时间占锁）
+      for (let i = 0; i < 10; i++) {
+        const n = (await sql<{ n: number }>`SELECT app.login_attempts_sweep(${older}, 1000) AS n`.execute(db)).rows[0]!.n;
+        if (n < 1000) break;
+      }
+    } catch (e) {
+      log.warn({ event: "login.sweep_failed", err: String(e) }, "清理登录计数失败，下一轮再试");
+    }
+  };
+  const h = setInterval(() => void tick(), everyMs);
+  h.unref();
+  return () => clearInterval(h);
+}
+
 export async function releaseLogin(db: Kysely<DB>, keys: { ipKey: string; idKey: string }): Promise<void> {
   await sql`SELECT app.login_attempt_release(${keys.ipKey}, ${keys.idKey})`.execute(db);
 }
