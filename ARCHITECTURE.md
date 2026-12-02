@@ -26,7 +26,7 @@ server/
     auth/            登录、退出、切换公司、忘记 / 重置密码
     me/              个人设置：资料、语言、外观、API 密钥
     tenant/          当前公司资料（地址、Logo、税号、币种、时区、审批开关）
-    members/ invitations/ roles/   用户管理、邀请、角色与权限、权限检查
+    members/ invitations/ roles/   用户管理、邀请、角色与权限（角色列表按页）、权限检查
     platform/        平台管理员开通 / 停用公司
     options/         选项字典（状态、阶段、原因等）；M0 只读，增改 / 合并 / 归档随选项配置页交付
     custom-fields/   自定义字段定义与取值校验
@@ -81,7 +81,7 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 | `POST /v1/auth/login`、`/logout`、`/switch-tenant`、`/password`、`GET /v1/auth/me` | 登录、退出、切换公司、改密码、当前身份（含可切换的公司）                        |
 | `GET/PATCH /v1/tenant`                                                             | 公司资料、审批开关                                                              |
 | `/v1/members`、`/v1/invitations`、`/v1/public/invitations/peek                     | accept`                                                                         | 用户管理（改角色、停用、踢下线、重置密码）与邀请 |
-| `/v1/roles`、`/v1/roles/check`                                                     | 角色与权限、权限检查                                                            |
+| `/v1/roles`、`/v1/roles/check`                                                     | 角色与权限（角色列表按页）、权限检查                                            |
 | `/v1/platform/tenants`                                                             | 平台管理员开通 / 停用公司                                                       |
 | `GET /v1/options?set=…`                                                            | 选项字典（M0 只读）                                                             |
 | `/v1/custom-fields`                                                                | 自定义字段                                                                      |

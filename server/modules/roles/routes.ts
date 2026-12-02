@@ -5,7 +5,7 @@ import { capabilities, objectKeys, objectPermission, hasCapability, type RolePer
 import { requireAdmin } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
-import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
+import { body, defineRoute, json, Ok, pageOf, Paging, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
@@ -37,7 +37,14 @@ const Role = z
   .openapi("Role");
 const IdParam = z.object({ id: z.uuid() });
 
-const list = defineRoute({ method: "get", path: "/v1/roles", tags, summary: "角色列表", responses: { 200: json(z.object({ data: z.array(Role) })) } });
+const list = defineRoute({
+  method: "get",
+  path: "/v1/roles",
+  tags,
+  summary: "角色列表（按页）",
+  request: { query: Paging.extend({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }) },
+  responses: { 200: json(pageOf(Role, "RolePage")) },
+});
 const create = defineRoute({
   method: "post",
   path: "/v1/roles",
@@ -80,22 +87,46 @@ const check = defineRoute({
 export function roleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireAdmin(c);
-    const rows = await inTenant(db, auth, (trx) =>
-      trx
-        .selectFrom("app.roles as r")
-        .select(["r.id", "r.key", "r.name", "r.builtin", "r.permissions"])
-        .select((eb) =>
-          eb
-            .selectFrom("app.memberships as m")
-            .whereRef("m.role_id", "=", "r.id")
-            .select(sql<number>`count(*)::int`.as("n"))
-            .as("memberCount"),
+    const { page, pageSize } = c.req.valid("query");
+    const result = await inTenant(db, auth, async (trx) => {
+      const rows = await trx
+        .with("role_page", (q) =>
+          q
+            .selectFrom("app.roles")
+            .select(["id", "key", "name", "builtin", "permissions", "created_at"])
+            .where("tenant_id", "=", auth.tenantId)
+            .orderBy("builtin", "desc")
+            .orderBy("created_at")
+            .orderBy("id")
+            .offset((page - 1) * pageSize)
+            .limit(pageSize),
         )
+        .with("member_counts", (q) =>
+          q
+            .selectFrom("app.memberships as m")
+            .innerJoin("role_page as r", "r.id", "m.role_id")
+            .where("m.tenant_id", "=", auth.tenantId)
+            .select(["m.role_id", sql<number>`count(*)::int`.as("n")])
+            .groupBy("m.role_id"),
+        )
+        .selectFrom("role_page as r")
+        .leftJoin("member_counts as m", "m.role_id", "r.id")
+        .select(["r.id", "r.key", "r.name", "r.builtin", "r.permissions", "m.n as memberCount"])
         .orderBy("r.builtin", "desc")
         .orderBy("r.created_at")
-        .execute(),
-    );
-    return c.json({ data: rows.map((r) => ({ ...r, permissions: r.permissions as RolePermissions, memberCount: r.memberCount ?? 0 })) }, 200);
+        .orderBy("r.id")
+        .execute();
+      const { total } = await trx
+        .selectFrom("app.roles")
+        .where("tenant_id", "=", auth.tenantId)
+        .select(sql<string>`count(*)`.as("total"))
+        .executeTakeFirstOrThrow();
+      return {
+        data: rows.map((r) => ({ ...r, permissions: r.permissions as RolePermissions, memberCount: r.memberCount ?? 0 })),
+        meta: { page, pageSize, total: Number(total) },
+      };
+    });
+    return c.json(result, 200);
   });
 
   app.openapi(create, async (c) => {
