@@ -12,6 +12,7 @@ import { fmtDateTime, money, recordTitle, useTimeZone } from "./cells";
 import { fieldOf, ui, type RecordObject } from "./config";
 import { LoadMore } from "./activity";
 import { useInfiniteList, useRecordMutations, type Group, type Labels, type ListParams, type Row } from "./data";
+import { useStatusChange } from "./status";
 
 const COLUMN_SIZE = 50;
 
@@ -120,13 +121,16 @@ export function Kanban({ object, params, groups }: { object: RecordObject; param
   const toast = useToast();
   const board = ui[object].board!;
   const { patch } = useRecordMutations(object);
+  const status = useStatusChange(object);
   const [dragging, setDragging] = useState(false);
   const field = fieldOf(object, board);
   const columns = d.optionsOf(field.optionSet!);
   const move = async (id: string, to: string) => {
     setDragging(false);
+    const body = await status.request(to);
+    if (!body) return;
     try {
-      await patch.mutateAsync({ id, patch: { [board]: to } });
+      await patch.mutateAsync({ id, patch: body });
       toast(t("records.kanban.moved", { to: d.optionLabel(d.option(to)) }));
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
@@ -146,6 +150,7 @@ export function Kanban({ object, params, groups }: { object: RecordObject; param
           onDragStart={() => setDragging(true)}
         />
       ))}
+      {status.node}
     </div>
   );
 }

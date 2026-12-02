@@ -170,7 +170,14 @@
    "updatedField": "updated {{field}}",
    "personal": "Personal"
   },
-  "companyOf": "Company"
+  "companyOf": "Company",
+  "statusChange": {
+   "title": "Move to “{{to}}”",
+   "needReason": "Choose a {{field}}",
+   "resumeHint": "We'll remind you to follow up on this day (optional)",
+   "converted": "“Converted” can only be set by converting the lead",
+   "readonly": "Converted leads are read-only"
+  }
  },
  "fields": {
   "name": "Name",

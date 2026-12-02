@@ -9,6 +9,7 @@ import { Popover } from "../ui/popover";
 import { fieldOf, ui, type RecordObject } from "./config";
 import { useRecordMutations } from "./data";
 import { useFieldChoices } from "./editors";
+import { useStatusChange } from "./status";
 
 function PickMenu({
   object,
@@ -52,6 +53,7 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
   const confirm = useConfirm();
   const { bulk } = useRecordMutations(object);
   const statusKey = ui[object].board;
+  const status = useStatusChange(object);
   const run = async (action: "update" | "delete", patch?: Record<string, unknown>) => {
     if (!ids.length) return;
     try {
@@ -82,7 +84,7 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
           fieldKey={statusKey}
           icon="circle-dot"
           label={t("records.bulkBar.setStatus", { field: d.field(statusKey) })}
-          onPick={(v) => run("update", { [statusKey]: v })}
+          onPick={(v) => void status.request(v).then((body) => body && run("update", body))}
         />
       )}
       <button type="button" onClick={del}>
@@ -93,6 +95,7 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
       <button type="button" aria-label={t("records.bulkBar.exit")} title={t("records.bulkBar.exit")} onClick={onExit}>
         <Icon name="x" />
       </button>
+      {status.node}
     </div>
   );
 }

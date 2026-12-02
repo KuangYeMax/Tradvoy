@@ -170,7 +170,14 @@
    "updatedField": "更新{{field}}",
    "personal": "个人信息"
   },
-  "companyOf": "所属公司"
+  "companyOf": "所属公司",
+  "statusChange": {
+   "title": "改成「{{to}}」",
+   "needReason": "请选择{{field}}",
+   "resumeHint": "到这一天提醒你回来跟进（可不填）",
+   "converted": "「已转化」只能通过「转化」完成",
+   "readonly": "已转化的线索只读"
+  }
  },
  "fields": {
   "name": "名称",

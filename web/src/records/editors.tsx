@@ -57,7 +57,11 @@ export function useFieldChoices(field: FieldDef): [string, string][] | undefined
   const rel = useRelationChoices(field.type === "relation" ? field.relation : undefined).data?.data;
   switch (field.type) {
     case "option":
-      return d.optionsOf(field.optionSet!).map((o) => [o.id, d.optionLabel(o)]);
+      // 「已转化」只能通过转化完成，编辑时不给选（L-09）
+      return d
+        .optionsOf(field.optionSet!)
+        .filter((o) => o.kind !== "converted")
+        .map((o) => [o.id, d.optionLabel(o)]);
     case "select":
       return (field.values ?? []).map((v) => [v, d.value(field, v)]);
     case "user":
