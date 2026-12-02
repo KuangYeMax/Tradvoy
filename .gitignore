@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+.pgdata/
+.pgrun/
+storage/
+*.log
+.cache/
+test-results/
+perf/reports/*.raw.json
