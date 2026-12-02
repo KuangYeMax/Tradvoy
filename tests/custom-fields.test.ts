@@ -1,8 +1,26 @@
 // 自定义字段数据层（CF-01/02/06/09/10）+ 唯一值（DQ-07 底层）。
 import { describe, expect, it } from "vitest";
+import { mergeCustom, type FieldDefRow } from "../server/modules/custom-fields/values.ts";
 import { as, j } from "./helpers.ts";
 
 type Def = { data: { id: string; key: string } };
+
+it("写记录时校验数据库已有的旧默认值", () => {
+  const field: FieldDefRow = {
+    key: "cf_legacy",
+    name: "旧采购量",
+    type: "number",
+    config: {},
+    required: false,
+    disabled_at: null,
+    default_value: 12,
+    unique_value: false,
+  };
+  expect(mergeCustom([field], {}, undefined, true)).toEqual({ cf_legacy: 12 });
+  expect(() => mergeCustom([{ ...field, default_value: "错的类型" }], {}, undefined, true)).toThrowError(
+    expect.objectContaining({ code: "VALIDATION_FAILED", details: [expect.objectContaining({ path: "custom.cf_legacy" })] }),
+  );
+});
 
 describe("自定义字段", () => {
   it("12 种类型都能建、写、读；类型不对给中文字段级提示", async () => {
@@ -55,6 +73,43 @@ describe("自定义字段", () => {
     expect(bad.status).toBe(400);
     const body = await j<{ error: { details: { path: string; message: string }[] } }>(bad);
     expect(body.error.details.map((d) => d.message).join("|")).toMatch(/评分.*\|样品状态：不是可选的选项|样品状态：不是可选的选项\|评分/);
+  });
+
+  it("拒绝类型不合的默认值，修改选项不能留下失效的默认值", async () => {
+    const boss = await as("a", "admin");
+    const definition = (type: string, extra: Record<string, unknown>) =>
+      boss.post("/v1/custom-fields", { object: "leads", name: "默认值校验", type, ...extra });
+    const badNumber = await definition("number", { defaultValue: "12" });
+    expect(badNumber.status).toBe(400);
+    expect((await j<{ error: { details: { path: string }[] } }>(badNumber)).error.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: "defaultValue" })]),
+    );
+
+    const first = { key: "first", label: "首选" };
+    const second = { key: "second", label: "备用" };
+    expect((await definition("select", { config: { options: [first, { ...first, label: "重名编号" }] } })).status).toBe(400);
+    const response = await definition("select", { config: { options: [first, second] }, defaultValue: first.key });
+    expect(response.status).toBe(201);
+    const field = (await j<Def>(response)).data;
+    const href = `/v1/custom-fields/${field.id}`;
+    const createLead = async (name: string) => {
+      const r = await boss.post("/v1/records/leads", { name, source: "exhibition" });
+      expect(r.status).toBe(201);
+      return (await j<{ data: { custom: Record<string, unknown> } }>(r)).data.custom;
+    };
+    expect((await createLead("使用有效默认值"))[field.key]).toBe(first.key);
+
+    const config = { options: [{ ...first, archived: true }, second] };
+    expect((await boss.patch(href, { defaultValue: true })).status).toBe(400);
+    expect((await boss.patch(href, { config })).status).toBe(400);
+    expect((await createLead("校验失败不改旧默认值"))[field.key]).toBe(first.key);
+    expect((await boss.patch(href, { config, defaultValue: second.key })).status).toBe(200);
+    expect((await createLead("默认值随有效选项更新"))[field.key]).toBe(second.key);
+
+    expect((await boss.patch(href, { defaultValue: null })).status).toBe(200);
+    expect((await createLead("清空后不填默认值"))[field.key]).toBeUndefined();
+    const bool = (await j<Def>(await definition("boolean", { defaultValue: false }))).data;
+    expect((await createLead("保留布尔默认值"))[bool.key]).toBe(false);
   });
 
   it("按自定义字段筛选；停用后接口仍读到值但不能再录入；彻底删除要先停用", async () => {
