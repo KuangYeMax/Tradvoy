@@ -74,7 +74,7 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     const auth = requireTenant(c);
     const { by, ...q } = c.req.valid("query");
     const data = await inTenant(db, auth, async (trx) => {
-      let rows = await groupRecords(trx, object, viewFilter(auth, object) as never, auth.userId, by, { ...q, mine: q.scope === "mine" });
+      let rows = await groupRecords(trx, auth, object, by, { ...q, mine: q.scope === "mine" });
       const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
       const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
       const rel = objects[object].fields.find((f) => f.key === by && f.type === "relation")?.relation;

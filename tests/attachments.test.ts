@@ -1,4 +1,5 @@
 // 附件和关联名称继承目标记录的权限（PR #2 审查 3）：RLS 只管公司隔离，公司内按角色范围再裁剪。
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { readdir } from "node:fs/promises";
 import { config } from "../server/config.ts";
@@ -181,6 +182,28 @@ describe("附件接收边界（PR #2 复审 1）", () => {
       admin((c) => c.query("UPDATE app.memberships SET status = 'disabled' WHERE user_id = $1", [repId])),
     );
     expect(disabled.status).toBe(403);
+    expect([await files(), await rows()]).toEqual([f0, r0]);
+    expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
+  });
+
+  it("上传期间公司更新数据规则，登记按更新后的规则决定是否保留附件", async () => {
+    const boss = await as("a", "admin");
+    const { who: rep, id } = await ownOnly(boss);
+    const lead = await j<{ data: { id: string } }>(await rep.post("/v1/records/leads", { name: "权限复核", source: "exhibition" }));
+    const [f0, r0] = [await files(), await rows()];
+    const result = await sendWithPause(rep, [part("object", "leads"), part("recordId", lead.data.id), fileHead("rule.txt")], fileTail, async () => {
+      const response = await boss.post("/v1/data-rules", {
+        key: `upload-${randomUUID().slice(0, 12)}`,
+        name: "上传期间更新编辑范围",
+        object: "leads",
+        kind: "restrict",
+        userIds: [id],
+        roleIds: [],
+        ops: { edit: { type: "filter", filter: { field: "source", op: "eq", value: "website" } } },
+      });
+      expect(response.status).toBe(201);
+    });
+    expect(result.status).toBe(403);
     expect([await files(), await rows()]).toEqual([f0, r0]);
     expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
   });

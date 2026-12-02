@@ -4,6 +4,7 @@ import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import type { Trx } from "../../db/tx.ts";
 import { refColumns, visibleNames } from "./repo.ts";
+import { AppError } from "../../http/errors.ts";
 import { objects } from "../../../shared/objects.ts";
 
 type Ids = Map<ObjectKey, Set<string>>;
@@ -26,6 +27,23 @@ export async function projectRecord(trx: Trx, auth: Auth, object: ObjectKey, dat
   const out = { ...data };
   for (const r of refs) out[r.key] = keep(seen, out[r.key]);
   return out;
+}
+
+/** 只准新选当前人看得见的关联；编辑其他字段时可以保留原有、已隐藏的引用。 */
+export async function assertVisibleRefs(
+  trx: Trx,
+  auth: Auth,
+  object: ObjectKey,
+  columns: Record<string, unknown>,
+  before: readonly Record<string, unknown>[] = [],
+): Promise<void> {
+  const refs = refColumns(object).filter(
+    (r) => typeof columns[r.column] === "string" && (!before.length || before.some((row) => columns[r.column] !== row[r.column])),
+  );
+  const ids: Ids = new Map();
+  for (const r of refs) want(ids, r.target, String(columns[r.column]).toLowerCase());
+  const seen = await resolve(trx, auth, ids);
+  for (const r of refs) if (!seen.has(String(columns[r.column]).toLowerCase())) throw new AppError("REFERENCE_INVALID", { field: r.key });
 }
 
 type Entry = { action: string; changes: unknown };

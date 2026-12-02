@@ -86,10 +86,13 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const auth = requireTenant(c);
     const q = c.req.valid("query");
     const out = await inTenant(db, auth, async (trx) => {
-      const { rows, total } = await listRecords(trx, object, viewFilter(auth, object) as never, auth.userId, { ...q, mine: q.scope === "mine" });
+      const { rows, total } = await listRecords(trx, auth, object, { ...q, mine: q.scope === "mine" });
       const labels = await labelsFor(trx, auth, object, rows);
-      const data = hideInvisibleRefs(object, rows, labels.records!).map((r) => toApi(object, r));
-      return { data, labels, meta: { page: q.page, pageSize: q.pageSize, total } };
+      return {
+        data: hideInvisibleRefs(object, rows, labels.records!).map((r) => toApi(object, r)),
+        labels,
+        meta: { page: q.page, pageSize: q.pageSize, total },
+      };
     });
     return c.json(out, 200);
   });

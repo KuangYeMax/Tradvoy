@@ -13,6 +13,7 @@ import { assertCanDelete, assertCanEdit, viewFilter } from "./scope.ts";
 import { loose, toApi, type RawRow } from "./repo.ts";
 import { resolveOptions, toColumns } from "./service.ts";
 import { applyStatusRules } from "./rules.ts";
+import { assertVisibleRefs } from "./project.ts";
 
 type TenantAuth = Auth & { tenantId: string };
 
@@ -144,6 +145,7 @@ export async function bulkUpdate(trx: Trx, auth: TenantAuth, object: ObjectKey, 
   for (const f of objects[object].fields)
     if (f.required && values[f.column] === null) throw new AppError("VALIDATION_FAILED", {}, [{ path: f.key, message: "必填" }]);
   await resolveOptions(trx, object, values, {} as RawRow); // 同一组值，校验一次
+  await assertVisibleRefs(trx, auth, object, values, rows);
   await applyStatusRules(trx, auth, object, values, rows, requestId);
   if (!Object.keys(values).length) return ids.length;
   const after = (await loose(trx).updateTable(objects[object].table).set(values).where("id", "in", ids).returningAll().execute()) as RawRow[];
