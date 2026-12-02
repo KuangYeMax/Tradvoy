@@ -1,7 +1,8 @@
 // 通用记录读写：表名和列名都来自字段登记表（不拼接用户输入）；列表服务端分页、走索引；关联名一次取回（不做 N+1）。
 import { sql, type Kysely } from "kysely";
 import { objects, type FieldDef } from "../../../shared/objects.ts";
-import type { ObjectKey } from "../../../shared/permissions.ts";
+import { objectPermission, type ObjectKey } from "../../../shared/permissions.ts";
+import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 
@@ -98,8 +99,8 @@ export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: 
   return row;
 }
 
-/** 列表里要显示的关联名称：负责人、选项、关联记录，一次 IN 查询各取一遍。 */
-export async function labelsFor(trx: Trx, object: ObjectKey, rows: RawRow[]): Promise<Record<string, Record<string, string>>> {
+/** 列表里要显示的关联名称：负责人、选项、关联记录，一次 IN 查询各取一遍。关联记录的名字按看的人对目标对象的可见范围裁剪。 */
+export async function labelsFor(trx: Trx, auth: Auth, object: ObjectKey, rows: RawRow[]): Promise<Record<string, Record<string, string>>> {
   const out: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
   const ids = (cols: string[]) => [...new Set(rows.flatMap((r) => cols.map((c) => r[c] as string | null)).filter((x): x is string => Boolean(x)))];
   const fields = objects[object].fields;
@@ -115,8 +116,11 @@ export async function labelsFor(trx: Trx, object: ObjectKey, rows: RawRow[]): Pr
   }
   for (const f of fields.filter((x) => x.type === "relation" && x.relation)) {
     const rel = ids([f.column]);
-    if (!rel.length) continue;
-    const found = await loose(trx).selectFrom(objects[f.relation!].table).select(["id", "name"]).where("id", "in", rel).execute();
+    const scope = objectPermission(auth.permissions, f.relation!).view;
+    if (!rel.length || scope === "none") continue;
+    let qb = loose(trx).selectFrom(objects[f.relation!].table).select(["id", "name"]).where("id", "in", rel).where("deleted_at", "is", null);
+    if (scope === "own") qb = qb.where("owner_id", "=", auth.userId);
+    const found = await qb.execute();
     for (const r of found as { id: string; name: string }[]) out.records[r.id] = r.name;
   }
   return out;

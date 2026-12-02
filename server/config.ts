@@ -26,6 +26,8 @@ export const config = {
   port: Number(env("TV_PORT", "8817")),
   publicOrigin: env("TV_PUBLIC_ORIGIN", "http://localhost:8817"),
   logLevel: env("TV_LOG_LEVEL", "info"),
+  /** 前面有反向代理时设 1：登录设备的 IP 取 X-Forwarded-For 第一个 */
+  trustProxy: process.env.TV_TRUST_PROXY === "1",
   storageDir: resolve(root, env("TV_STORAGE_DIR", "./storage")),
   pg: {
     host: env("TV_PGHOST", resolve(root, ".pgrun")),

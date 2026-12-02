@@ -27,9 +27,10 @@ export const Invitation = z
   .openapi("Invitation");
 const WithLink = z.object({ invitation: Invitation, link: z.string() }).openapi("InvitationWithLink");
 const IdParam = z.object({ id: z.uuid() });
-const TokenParam = z.object({ token: z.string().min(20).max(100) });
+// 令牌只放请求体和链接的 # 片段：路径、查询串都会进应用和接入层日志（§2.4.3），# 片段浏览器不发给服务器。
+const Token = z.string().min(20).max(100);
 
-export const inviteLink = (token: string) => `${config.publicOrigin}/invite/${token}`;
+export const inviteLink = (token: string) => `${config.publicOrigin}/invite#${token}`;
 
 const list = defineRoute({
   method: "get",
@@ -63,21 +64,21 @@ const revoke = defineRoute({
   responses: { 200: json(Ok) },
 });
 const peek = defineRoute({
-  method: "get",
-  path: "/v1/public/invitations/{token}",
+  method: "post",
+  path: "/v1/public/invitations/peek",
   tags,
   public: true,
   summary: "凭链接查看邀请",
-  request: { params: TokenParam },
+  request: body(z.object({ token: Token })),
   responses: { 200: json(z.object({ tenantName: z.string(), email: z.string(), roleKey: z.string(), hasAccount: z.boolean() }).openapi("InvitationPeek")) },
 });
 const accept = defineRoute({
   method: "post",
-  path: "/v1/public/invitations/{token}/accept",
+  path: "/v1/public/invitations/accept",
   tags,
   public: true,
   summary: "接受邀请",
-  request: { params: TokenParam, ...body(z.object({ name: z.string().trim().max(80).optional(), password: z.string().max(200).optional() })) },
+  request: body(z.object({ token: Token, name: z.string().trim().max(80).optional(), password: z.string().max(200).optional() })),
   responses: { 200: json(z.object({ tenantId: z.string() })) },
 });
 
@@ -175,7 +176,7 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   });
 
   app.openapi(peek, async (c) => {
-    const { token } = c.req.valid("param");
+    const { token } = c.req.valid("json");
     const r = (
       await sql<{ tenant_name: string; email: string; role_key: string; has_account: boolean }>`SELECT * FROM app.invitation_peek(${tokenHash(token)})`.execute(
         db,
@@ -186,8 +187,7 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   });
 
   app.openapi(accept, async (c) => {
-    const { token } = c.req.valid("param");
-    const { name, password } = c.req.valid("json");
+    const { token, name, password } = c.req.valid("json");
     if (password) assertPassword(password, defaultPolicy);
     const hash = password ? await hashPassword(password) : null;
     const userId = c.var.auth?.userId ?? null;

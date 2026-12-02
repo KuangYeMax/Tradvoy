@@ -14,7 +14,7 @@ import { AppShell } from "./shell/AppShell";
 
 export const router = createBrowserRouter([
   { path: "/login", element: <Login /> },
-  { path: "/invite/:token", element: <Invite /> },
+  { path: "/invite", element: <Invite /> },
   {
     element: <AppShell mode="settings" />,
     children: [

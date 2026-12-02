@@ -41,8 +41,29 @@ const options = defineRoute({
   method: "get",
   path: "/v1/members/options",
   tags,
-  summary: "成员下拉（选负责人、参与人用）",
-  responses: { 200: json(z.object({ data: z.array(z.object({ id: z.string(), name: z.string(), status: z.string() })) }).openapi("MemberOptions")) },
+  summary: "成员下拉（选负责人、参与人用）：按姓名 / 用户名 / 邮箱搜，最多取 limit 个；ids 指定的（已选中的）总会带上",
+  request: {
+    query: z.object({
+      q: z.string().trim().max(100).optional(),
+      status: z.enum(["active", "disabled"]).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(50),
+      ids: z
+        .string()
+        .max(50 * 37)
+        .optional()
+        .describe("逗号分隔的成员编号"),
+    }),
+  },
+  responses: {
+    200: json(
+      z
+        .object({
+          data: z.array(z.object({ id: z.string(), name: z.string(), status: z.string() })),
+          hasMore: z.boolean().describe("还有更多匹配，需继续输入搜索"),
+        })
+        .openapi("MemberOptions"),
+    ),
+  },
 });
 const create = defineRoute({
   method: "post",
@@ -135,15 +156,36 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
 
   app.openapi(options, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) =>
-      trx
-        .selectFrom("app.memberships as m")
-        .innerJoin("app.users as u", "u.id", "m.user_id")
-        .select(["u.id", "u.name", "m.status"])
+    const { q, status, limit, ids } = c.req.valid("query");
+    const wanted = (ids ?? "")
+      .split(",")
+      .filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+      .slice(0, 50);
+    const out = await inTenant(db, auth, async (trx) => {
+      let qb = trx.selectFrom("app.memberships as m").innerJoin("app.users as u", "u.id", "m.user_id").select(["u.id", "u.name", "m.status"]);
+      if (status) qb = qb.where("m.status", "=", status);
+      if (q) {
+        const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+        qb = qb.where((eb) => eb.or([eb("u.name", "ilike", like), eb("u.username", "ilike", like), eb("u.email", "ilike", like)]));
+      }
+      const rows = await qb
         .orderBy("u.name")
-        .execute(),
-    );
-    return c.json({ data }, 200);
+        .orderBy("u.id")
+        .limit(limit + 1)
+        .execute();
+      const picked = wanted.length
+        ? await trx
+            .selectFrom("app.memberships as m")
+            .innerJoin("app.users as u", "u.id", "m.user_id")
+            .select(["u.id", "u.name", "m.status"])
+            .where("m.user_id", "in", wanted)
+            .execute()
+        : [];
+      const page = rows.slice(0, limit);
+      const seen = new Set(page.map((r) => r.id));
+      return { data: [...page, ...picked.filter((r) => !seen.has(r.id))], hasMore: rows.length > limit };
+    });
+    return c.json(out, 200);
   });
 
   app.openapi(create, async (c) => {
@@ -197,7 +239,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireAdmin(c);
     const { userId } = c.req.valid("param");
     const revoked = await inTenant(db, auth, async (trx) => {
-      const n = (await sql<{ n: number }>`SELECT app.sessions_revoke_user(${userId}) AS n`.execute(trx)).rows[0].n;
+      const n = (await sql<{ n: number }>`SELECT app.sessions_revoke_member(${userId}) AS n`.execute(trx)).rows[0].n;
       await audit(trx, auth, { action: "member.revokeSessions", object: "members", recordId: userId, changes: { revoked: n } }, c.var.requestId);
       return n;
     });
@@ -212,7 +254,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const t = await trx.selectFrom("app.tenants").select("settings").executeTakeFirstOrThrow();
       assertPassword(newPassword, policyOf(t.settings));
       await sql`SELECT app.auth_set_password(${userId}, ${await hashPassword(newPassword)})`.execute(trx);
-      await sql`SELECT app.sessions_revoke_user(${userId})`.execute(trx);
+      await sql`SELECT app.sessions_revoke_member(${userId})`.execute(trx);
       await audit(trx, auth, { action: "member.resetPassword", object: "members", recordId: userId }, c.var.requestId);
     });
     return c.json({ ok: true as const }, 200);

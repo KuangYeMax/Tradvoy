@@ -11,7 +11,7 @@ describe("平台开通公司（MT-01/MT-06）", () => {
     const { link } = await j<{ link: string }>(res);
     const listed = await j<{ data: { name: string; pendingAdminEmail: string | null }[] }>(await platform.get("/v1/platform/tenants"));
     expect(listed.data.find((t) => t.name === "深圳新开贸易")?.pendingAdminEmail).toBe("boss@newco.example");
-    const accepted = await client().post(`/v1/public/invitations/${link.split("/invite/")[1]}/accept`, { name: "新公司老板", password: "Boss#20260" });
+    const accepted = await client().post("/v1/public/invitations/accept", { token: link.split("/invite#")[1], name: "新公司老板", password: "Boss#20260" });
     const boss = client(accepted.headers.get("set-cookie")!.split(";")[0]);
     const tenant = await j<{ approvalsEnabled: boolean; currency: string }>(await boss.get("/v1/tenant"));
     expect(tenant).toMatchObject({ approvalsEnabled: false, currency: "USD" });
@@ -44,7 +44,7 @@ describe("平台开通公司（MT-01/MT-06）", () => {
     const created = await j<{ id: string; link: string }>(
       await platform.post("/v1/platform/tenants", { name: "将被停用的公司", adminEmail: "x@stop.example" }),
     );
-    const acc = await client().post(`/v1/public/invitations/${created.link.split("/invite/")[1]}/accept`, { name: "将停", password: "Stop#202600" });
+    const acc = await client().post("/v1/public/invitations/accept", { token: created.link.split("/invite#")[1], name: "将停", password: "Stop#202600" });
     const member = client(acc.headers.get("set-cookie")!.split(";")[0]);
     expect((await member.get("/v1/auth/me")).status).toBe(200);
     expect((await platform.post(`/v1/platform/tenants/${created.id}/status`, { status: "disabled" })).status).toBe(200);
@@ -62,5 +62,20 @@ describe("公司信息与审批开关（MT-01、AP-14）", () => {
     expect(t).toMatchObject({ address: "宁波市鄞州区", taxId: "91330200MA2XXXXX", approvalsEnabled: true });
     expect((await j<{ approvalsEnabled: boolean }>(await boss.patch("/v1/tenant", { approvalsEnabled: false }))).approvalsEnabled).toBe(false);
     expect((await boss.patch("/v1/tenant", { timeZone: "Mars/Base" })).status).toBe(400);
+  });
+
+  it("公司列表服务端分页：总数是聚合出来的，翻页拿到不同的公司；按名称搜索", async () => {
+    const f = await fixtures();
+    const plat = await login(f.platformAdmin.email);
+    type Page = { data: { id: string; name: string; memberCount: number }[]; meta: { total: number; page: number; pageSize: number } };
+    const p1 = await j<Page>(await plat.get("/v1/platform/tenants?pageSize=1&page=1"));
+    const p2 = await j<Page>(await plat.get("/v1/platform/tenants?pageSize=1&page=2"));
+    expect(p1.data).toHaveLength(1);
+    expect(p1.meta.total).toBeGreaterThanOrEqual(2);
+    expect(p2.data[0].id).not.toBe(p1.data[0].id);
+    const found = await j<Page>(await plat.get(`/v1/platform/tenants?q=${encodeURIComponent(p1.data[0].name)}`));
+    expect(found.data.map((t) => t.id)).toContain(p1.data[0].id);
+    expect(found.meta.total).toBeLessThanOrEqual(p1.meta.total);
+    expect((await plat.get("/v1/platform/tenants?pageSize=500")).status).toBe(400);
   });
 });

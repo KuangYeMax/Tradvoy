@@ -66,6 +66,7 @@
                   "FIELD_LIMIT_REACHED",
                   "FIELD_NOT_DISABLED",
                   "FILE_TOO_LARGE",
+                  "PAYLOAD_TOO_LARGE",
                   "FILE_TYPE_NOT_ALLOWED",
                   "MAIL_NOT_CONFIGURED",
                   "RATE_LIMITED",
@@ -485,10 +486,15 @@
                 "status"
               ]
             }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "还有更多匹配，需继续输入搜索"
           }
         },
         "required": [
-          "data"
+          "data",
+          "hasMore"
         ]
       },
       "Invitation": {
@@ -887,6 +893,40 @@
           "scope",
           "roleKey",
           "roleName"
+        ]
+      },
+      "PlatformTenantPage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformTenant"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "number"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ]
       },
       "PlatformTenant": {
@@ -4601,13 +4641,58 @@
         "tags": [
           "用户与角色"
         ],
-        "summary": "成员下拉（选负责人、参与人用）",
+        "summary": "成员下拉（选负责人、参与人用）：按姓名 / 用户名 / 邮箱搜，最多取 limit 个；ids 指定的（已选中的）总会带上",
         "security": [
           {
             "session": []
           },
           {
             "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 1850,
+              "description": "逗号分隔的成员编号"
+            },
+            "required": false,
+            "description": "逗号分隔的成员编号",
+            "name": "ids",
+            "in": "query"
           }
         ],
         "responses": {
@@ -5536,25 +5621,33 @@
         }
       }
     },
-    "/v1/public/invitations/{token}": {
-      "get": {
+    "/v1/public/invitations/peek": {
+      "post": {
         "tags": [
           "用户与角色"
         ],
         "summary": "凭链接查看邀请",
         "security": [],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 20,
-              "maxLength": 100
-            },
-            "required": true,
-            "name": "token",
-            "in": "path"
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": "成功",
@@ -5629,25 +5722,13 @@
         }
       }
     },
-    "/v1/public/invitations/{token}/accept": {
+    "/v1/public/invitations/accept": {
       "post": {
         "tags": [
           "用户与角色"
         ],
         "summary": "接受邀请",
         "security": [],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 20,
-              "maxLength": 100
-            },
-            "required": true,
-            "name": "token",
-            "in": "path"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5655,6 +5736,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 100
+                  },
                   "name": {
                     "type": "string",
                     "maxLength": 80
@@ -5663,7 +5749,10 @@
                     "type": "string",
                     "maxLength": 200
                   }
-                }
+                },
+                "required": [
+                  "token"
+                ]
               }
             }
           }
@@ -6326,7 +6415,7 @@
         "tags": [
           "平台"
         ],
-        "summary": "公司开通列表",
+        "summary": "公司开通列表：按名称 / 编号搜、按状态筛，服务端分页",
         "security": [
           {
             "session": []
@@ -6335,24 +6424,57 @@
             "apiKey": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PlatformTenant"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
+                  "$ref": "#/components/schemas/PlatformTenantPage"
                 }
               }
             }
@@ -11340,7 +11462,7 @@
         "tags": [
           "附件"
         ],
-        "summary": "上传附件（单个文件最大 20MB；公司 Logo 只收图片、最大 2MB）",
+        "summary": "上传附件（单个文件最大 20MB；公司 Logo 只收图片、最大 2MB）。表单字段 object、recordId 须排在 file 前面",
         "security": [
           {
             "session": []
