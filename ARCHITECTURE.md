@@ -57,13 +57,26 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 ```
 web/src/
   main.tsx  router.tsx      入口和路由表（地址去掉原版的 /crm 前缀）
-  lib/                      api.ts（请求 + ApiError）、session.ts（当前用户）、types.ts（从后端 zod schema 推出的类型，只做 type import）
-  ui/                       primitives（按钮、输入、下拉、开关、弹窗…）、table（原版 data-table）、icons（lucide 白名单）、noco.gen.ts
+  i18n.ts  locales/         多语言：i18next；zh-CN、en-US 随包，其余语言文件按需加载，缺键回落 en-US → zh-CN
+  lib/                      api.ts（请求 + ApiError）、session.ts（当前用户）、types.ts（从后端 zod schema 推出的类型，只做 type import）、
+                            dict.ts（字段名 / 选项名 / 国家名翻译）、badge.ts（选项 → 徽标颜色，内置状态照原版）、agent.ts（UA → 「Chrome · Linux」）
+  ui/                       primitives（按钮、输入、勾选框、开关、弹窗…）、select（原版样式下拉框，取代原生 <select>）、
+                            popover（弹层定位）、confirm（useConfirm()，取代 confirm()）、table（原版 data-table）、icons（lucide 白名单）、noco.gen.ts
+  records/                  线索 / 公司 / 联系人 / 商机共用的页面：config.ts（每类对象的列、看板字段、详情卡片、表单、页签）、
+                            ListPage（页头 + 视图栏 + 表格 / 看板）、toolbar（筛选、分组、列、批量）、Kanban、DetailPage（标题、卡片就地编辑、页签）、
+                            activity（评论 + 时间线）、form（新建弹窗）、editors（按字段类型的输入控件）、state.ts（界面状态都在地址栏）
   shell/                    外壳：Sidebar、Header（切换公司、账户菜单、面包屑）、nav.ts（三套侧栏：应用 / 系统设置 / 个人设置）
   pages/                    Login、Invite、settings/*、platform/*、profile/*、Placeholder（未交付的页面写明在哪个里程碑）
 ```
 
-截图：`pnpm screenshots`（服务先跑在 8817），并排对照图：`python3 scripts/design/side_by_side.py <设计目录>`。
+截图：`pnpm screenshots`、`pnpm screenshots:records`（服务先跑在 8817；记录页先 `pnpm seed:demo` 灌演示数据），并排对照图：`python3 scripts/design/side_by_side.py <设计目录>`。
+记录页冒烟（真浏览器走新建、改状态、评论、批量、看板拖动、删除）：`npx tsx scripts/smoke-records.ts`。
+
+记录页约定：
+
+- 列表的筛选、分组、排序、列、页码、批量都写进地址栏（`?f=…&group=…&sort=…&cols=…&bulk=1`），刷新和分享链接都能还原；列的选择另存本机。
+- 看板每列单独查（每列 50 条，按更新时间倒序），列头条数 / 金额来自 `/groups`；拖到别的列就是改状态 / 阶段的 PATCH。
+- 一律不用浏览器原生 `<select>` / `confirm()`：下拉用 `ui/select.tsx`，确认用 `useConfirm()`。
 
 ## 公司隔离（多租户）
 

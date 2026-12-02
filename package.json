@@ -26,6 +26,8 @@
     "check:contract": "tsx scripts/gen-contract.ts --check",
     "gen:contract": "tsx scripts/gen-contract.ts",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm check:lines && pnpm check:classes && pnpm check:contract && pnpm check:rls && pnpm test",
+    "screenshots:records": "tsx scripts/screenshots-records.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts",
     "perf:seed": "tsx perf/seed-scale.ts",
     "perf:load": "tsx perf/load.ts",
     "screenshots": "tsx scripts/screenshots.ts",
