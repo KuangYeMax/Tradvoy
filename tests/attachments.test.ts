@@ -1,7 +1,9 @@
 // 附件和关联名称继承目标记录的权限（PR #2 审查 3）：RLS 只管公司隔离，公司内按角色范围再裁剪。
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { app, as, j, login, type Client } from "./helpers.ts";
+import { readdir } from "node:fs/promises";
+import { config } from "../server/config.ts";
+import { admin, app, as, j, login, type Client } from "./helpers.ts";
 
 /** 只看自己负责记录的成员（自定义角色，不动共享夹具）。 */
 async function ownOnly(boss: Client): Promise<{ who: Client; id: string }> {
@@ -88,5 +90,58 @@ describe("附件流式上传", () => {
     logo.set("file", new File([new Uint8Array(3 * 1024 * 1024)], "logo.png", { type: "image/png" }));
     const r = await app.request("/v1/attachments", { method: "POST", headers: { cookie: boss.cookie }, body: logo });
     expect(r.status).toBe(413);
+  });
+});
+
+describe("附件接收边界（PR #2 复审 1）", () => {
+  const B = "----tvboundary";
+  const part = (name: string, value: string | Uint8Array, file?: string) =>
+    Buffer.concat([
+      Buffer.from(`--${B}\r\nContent-Disposition: form-data; name="${name}"${file ? `; filename="${file}"\r\nContent-Type: text/plain` : ""}\r\n\r\n`),
+      typeof value === "string" ? Buffer.from(value) : Buffer.from(value),
+      Buffer.from("\r\n"),
+    ]);
+  const end = Buffer.from(`--${B}--\r\n`);
+  const files = async () => (await readdir(config.storageDir, { recursive: true, withFileTypes: true }).catch(() => [])).filter((d) => d.isFile()).length;
+  const rows = async () => Number((await admin((c) => c.query<{ n: string }>("SELECT count(*) AS n FROM app.attachments"))).rows[0]!.n);
+  // 不带 Content-Length 的流式请求体（分块），模拟客户端谎报 / 不报长度
+  const send = (who: Client, chunks: Buffer[], failAfter?: number) =>
+    app.request("/v1/attachments", {
+      method: "POST",
+      headers: { cookie: who.cookie, "content-type": `multipart/form-data; boundary=${B}` },
+      body: new ReadableStream({
+        start(ctl) {
+          chunks.forEach((c, i) => (failAfter !== undefined && i >= failAfter ? undefined : ctl.enqueue(new Uint8Array(c))));
+          if (failAfter !== undefined) ctl.error(new Error("客户端断开"));
+          else ctl.close();
+        },
+      }),
+      duplex: "half",
+    } as RequestInit);
+
+  it("正常文件落盘一份、记一行；超限、表单后半段不合法、中途断开都不留文件和记录", async () => {
+    const boss = await as("a", "admin");
+    const lead = await j<{ data: { id: string } }>(await boss.post("/v1/records/leads", { name: "接收边界", source: "exhibition" }));
+    const head = [part("object", "leads"), part("recordId", lead.data.id)];
+    const [f0, r0] = [await files(), await rows()];
+
+    const okRes = await send(boss, [...head, part("file", "hello", "a.txt"), end]);
+    expect(okRes.status).toBe(201);
+    expect([await files(), await rows()]).toEqual([f0 + 1, r0 + 1]);
+
+    // 文件本身没超，但后面再塞一个 21MB 的多余文件：整个请求体超限
+    const big = new Uint8Array(21 * 1024 * 1024);
+    const tooBig = await send(boss, [...head, part("file", "hello", "a.txt"), part("extra", big, "b.bin"), end]);
+    expect(tooBig.status).toBe(413);
+    // 文件后面跟一个超长字段：表单整体不合法，文件不落盘
+    const badTail = await send(boss, [...head, part("file", "hello", "a.txt"), part("note", "x".repeat(500)), end]);
+    expect(badTail.status).toBe(400);
+    // 文件传到一半客户端断开
+    const aborted = await send(boss, [...head, part("file", new Uint8Array(512 * 1024), "c.bin"), part("file2", "y"), end], 3);
+    expect(aborted.status).toBeGreaterThanOrEqual(400);
+
+    expect([await files(), await rows()]).toEqual([f0 + 1, r0 + 1]);
+    const tmp = await readdir(`${config.storageDir}/.tmp`).catch(() => []);
+    expect(tmp).toEqual([]);
   });
 });
