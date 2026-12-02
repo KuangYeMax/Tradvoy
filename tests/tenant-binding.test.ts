@@ -17,7 +17,7 @@ async function twoCompanyLogin() {
         [t, u],
       );
   });
-  return { f, session: await login(email, "Tabs#20260") };
+  return { f, email, session: await login(email, "Tabs#20260") };
 }
 
 describe("请求绑定界面所示的公司", () => {
@@ -66,5 +66,25 @@ describe("请求绑定界面所示的公司", () => {
     expect((await unbound.get("/v1/auth/me")).status).toBe(200);
     const key = await j<{ token: string }>(await session.post("/v1/me/api-keys", { name: "脚本" }));
     expect((await client("", { authorization: `Bearer ${key.token}` }).get("/v1/records/companies?pageSize=1")).status).toBe(200);
+  });
+
+  it("改密码属于公司业务入口（用公司的密码策略）：绑定正确才行，缺绑定 TENANT_UNBOUND，绑定过期 TENANT_MISMATCH", async () => {
+    const { f, email, session } = await twoCompanyLogin();
+    const start = (await j<{ tenant: { id: string } }>(await session.get("/v1/auth/me"))).tenant.id;
+    const other = start === f.tenants.a.id ? f.tenants.b.id : f.tenants.a.id;
+    const code = async (r: Response) => (await j<{ error?: { code: string } }>(r)).error?.code;
+    const body = { currentPassword: "Tabs#20260", newPassword: "Tabs#20261" };
+    // 缺绑定
+    const unbound = await client(session.cookie).post("/v1/auth/password", body);
+    expect([unbound.status, await code(unbound)]).toEqual([409, "TENANT_UNBOUND"]);
+    // 绑定过期：别的标签页切到另一家公司后，旧标签页带着旧公司改密码
+    const stale = client(session.cookie, { "x-tenant-id": start });
+    expect((await session.post("/v1/auth/switch-tenant", { tenantId: other })).status).toBe(200);
+    const r = await stale.post("/v1/auth/password", body);
+    expect([r.status, await code(r)]).toEqual([409, "TENANT_MISMATCH"]);
+    // 绑定正确：成功，且密码真的改了
+    const ok = await client(session.cookie, { "x-tenant-id": other }).post("/v1/auth/password", body);
+    expect(ok.status).toBe(200);
+    expect((await login(email, "Tabs#20261")).cookie).toBeTruthy();
   });
 });
