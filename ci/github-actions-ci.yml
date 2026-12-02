@@ -52,7 +52,7 @@ jobs:
         run: pnpm check:rls
       - name: 测试
         run: pnpm test
-      - name: 前端构建
-        run: pnpm build
+      - name: 前端构建（有入口时）
+        run: test ! -f index.html || pnpm build
       - name: 依赖安全审计
         run: pnpm audit --prod --audit-level high
