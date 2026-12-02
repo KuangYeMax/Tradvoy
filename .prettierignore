@@ -1,0 +1,11 @@
+pnpm-lock.yaml
+docs/openapi.json
+docs/screenshots
+docs/perf
+dist
+coverage
+storage
+.pgdata
+.pgrun
+web/src/locales
+docs/error-codes.md

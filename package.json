@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=24"
   },
   "packageManager": "pnpm@10.34.6",
   "scripts": {
@@ -28,7 +28,8 @@
     "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm check:lines && pnpm check:contract && pnpm check:rls && pnpm test",
     "perf:seed": "tsx perf/seed-scale.ts",
     "perf:load": "tsx perf/load.ts",
-    "screenshots": "tsx scripts/screenshots.ts"
+    "screenshots": "tsx scripts/screenshots.ts",
+    "perf:explain": "tsx perf/explain.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -70,5 +71,10 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
   }
 }
