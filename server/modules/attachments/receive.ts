@@ -15,16 +15,26 @@ export type FileCheck = { maxBytes: number; maxLabel: string };
 export type Received = { fields: Record<string, string>; fileName: string; mime: string; size: number; tmpPath: string };
 
 export const tmpDir = () => resolve(config.storageDir, ".tmp");
+/** 上传时限：20MB 在 1Mbps 上约 160 秒，给到 5 分钟。 */
+export const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 const invalid = (message: string) => new AppError("VALIDATION_FAILED", {}, [{ path: "file", message }]);
 
 /**
  * check 在收到文件、开始写盘前调用（字段必须排在文件前面）：核对字段和目标记录权限，返回这个文件的大小上限。
  * maxRequest 是整个请求体的上限（文件上限 + 表单开销）。
  */
+export type ReceiveOptions = {
+  /** 整个上传的时限（毫秒）：慢速 / 卡住的连接到点就中止并释放 */
+  timeoutMs: number;
+  /** 中止时回调（写日志用）：原因、已收字节数 */
+  onAbort?: (reason: string, bytes: number) => void;
+};
+
 export function receiveUpload(
   req: Request,
   maxRequest: number,
   check: (fields: Record<string, string>, mime: string) => Promise<FileCheck>,
+  opts: ReceiveOptions = { timeoutMs: UPLOAD_TIMEOUT_MS },
 ): Promise<Received> {
   const ct = req.headers.get("content-type") ?? "";
   if (!ct.startsWith("multipart/form-data") || !req.body) throw invalid("请用 multipart/form-data 上传");
@@ -40,9 +50,12 @@ export function receiveUpload(
     let total = 0;
     const stop = new AbortController(); // 失败时打断还在进行的写盘
 
+    const timer = setTimeout(() => void failAll(new AppError("UPLOAD_TIMEOUT")), opts.timeoutMs);
     const failAll = async (e: unknown) => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
+      opts.onAbort?.(e instanceof AppError ? e.code : e instanceof Error ? e.message : String(e), total);
       src.unpipe();
       src.destroy();
       stop.abort();
@@ -95,6 +108,7 @@ export function receiveUpload(
         (f) => {
           if (settled) return;
           settled = true;
+          clearTimeout(timer);
           ok({ fields, ...f });
         },
         (e: unknown) => void failAll(e),

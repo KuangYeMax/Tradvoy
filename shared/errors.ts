@@ -96,6 +96,7 @@ export const errorCatalog = {
     when: "彻底删除未停用的自定义字段（CF-06）",
   },
   FILE_TOO_LARGE: { status: 413, zh: "文件太大，最大 {{max}}", en: "File too large (max {{max}})", when: "上传超过大小限制" },
+  UPLOAD_TIMEOUT: { status: 408, zh: "上传超时，请重试", en: "Upload timed out, please retry", when: "整个上传超过时限（5 分钟）仍未收完" },
   PAYLOAD_TOO_LARGE: { status: 413, zh: "提交的内容太大，最大 {{max}}", en: "Request body too large (max {{max}})", when: "请求体超过上限（普通接口 1MB）" },
   FILE_TYPE_NOT_ALLOWED: { status: 415, zh: "不支持这种文件类型", en: "File type not allowed", when: "上传了不允许的类型（如 Logo 不是图片）" },
   MAIL_NOT_CONFIGURED: {
