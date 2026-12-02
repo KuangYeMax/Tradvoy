@@ -44,6 +44,27 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 
 模块边界：模块之间只通过 `shared/` 和 `server/db`、`server/http` 交互，不互相 import 路由文件；记录类对象的共同逻辑只在 `records/` 一处（避免对方「线索跟进 / 商机跟进两套代码」的问题）。
 
+## 前端（web/）
+
+界面要和原版 1:1，所以不是自己用 Tailwind 重新写一套样式，而是：
+
+- `web/src/styles/noco.css`：原版演示站的编译样式表（Tailwind 4 产物）原样引入；`extra.css` 是原型补充的样式（弹层、菜单、提示条等 `tv-*` 类）；`tv.css` 补极少数原版没有的工具类。
+- `web/src/ui/noco.gen.ts`：从原版页面快照里按选择器抽出来的完整类名串（`N.sidebar`、`N.c_btnPrimary`…），JSX 只用这些常量拼结构。由 `scripts/design/extract_noco_classes.py` 生成，不手改。
+- 手写的类名必须在上面三个样式表里存在，`pnpm check:classes` 把关（编译产物只含原版用到的类，写了不存在的类不会报错但不生效）。
+- 原版默认是紧凑主题：`<html data-theme="compact">`（`--spacing: .225rem`）。个人设置里「密度：宽松」切到 `data-theme="default"`。
+- 字体：Inter + 苹方 / 微软雅黑，兜底自托管 Noto Sans SC（@fontsource 按 unicode-range 分片），不连 Google Fonts。
+
+```
+web/src/
+  main.tsx  router.tsx      入口和路由表（地址去掉原版的 /crm 前缀）
+  lib/                      api.ts（请求 + ApiError）、session.ts（当前用户）、types.ts（从后端 zod schema 推出的类型，只做 type import）
+  ui/                       primitives（按钮、输入、下拉、开关、弹窗…）、table（原版 data-table）、icons（lucide 白名单）、noco.gen.ts
+  shell/                    外壳：Sidebar、Header（切换公司、账户菜单、面包屑）、nav.ts（三套侧栏：应用 / 系统设置 / 个人设置）
+  pages/                    Login、Invite、settings/*、platform/*、profile/*、Placeholder（未交付的页面写明在哪个里程碑）
+```
+
+截图：`pnpm screenshots`（服务先跑在 8817），并排对照图：`python3 scripts/design/side_by_side.py <设计目录>`。
+
 ## 公司隔离（多租户）
 
 1. 每张业务表都有 `tenant_id`，开启 `ENABLE` + `FORCE ROW LEVEL SECURITY`，策略 `tenant_id = app.tenant_id()`（读写都限制）。
