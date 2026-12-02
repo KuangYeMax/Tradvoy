@@ -100,8 +100,30 @@ describe("登录过的设备（A-06）", () => {
     expect((await stranger.del(`/v1/me/sessions/${ph!.id}`)).status).toBe(404);
     expect((await desk.del(`/v1/me/sessions/${ph!.id}`)).status).toBe(200);
     expect((await client(phoneCookie).get("/v1/auth/me")).status).toBe(401);
+  });
+
+  it("退出其他设备：其他会话失效、当前会话仍可用；API 密钥不能管理设备", async () => {
+    // 用一个专门的新成员，免得退掉其他测试共用账号的会话
+    const boss = await as("a", "admin");
+    const roles = await j<{ data: { id: string; key: string }[] }>(await boss.get("/v1/roles"));
+    const email = `devices.${Date.now()}@example.com`;
+    await boss.post("/v1/members", { name: "设备测试", email, password: "Dev#202600", roleId: roles.data.find((r) => r.key === "sales-representative")!.id });
+    const other1 = await login(email, "Dev#202600");
+    const other2 = await login(email, "Dev#202600");
+    const desk = await login(email, "Dev#202600");
     const r = await j<{ revoked: number }>(await desk.post("/v1/me/sessions/revoke-others"));
-    expect(r.revoked).toBeGreaterThanOrEqual(0);
+    expect(r.revoked).toBe(2);
+    expect((await other1.get("/v1/auth/me")).status).toBe(401);
+    expect((await other2.get("/v1/auth/me")).status).toBe(401);
+    expect((await desk.get("/v1/auth/me")).status).toBe(200);
+    const listed = await j<{ data: { id: string; current: boolean }[] }>(await desk.get("/v1/me/sessions"));
+    expect(listed.data.map((s) => s.current)).toEqual([true]);
+
+    const key = await j<{ token: string }>(await desk.post("/v1/me/api-keys", { name: "脚本" }));
+    const bearer = client("", { authorization: `Bearer ${key.token}` });
+    expect((await bearer.get("/v1/me/sessions")).status).toBe(403);
+    expect((await bearer.post("/v1/me/sessions/revoke-others")).status).toBe(403);
+    expect((await bearer.del(`/v1/me/sessions/${listed.data[0]!.id}`)).status).toBe(403);
     expect((await desk.get("/v1/auth/me")).status).toBe(200);
   });
 });

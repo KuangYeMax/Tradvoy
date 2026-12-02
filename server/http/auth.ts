@@ -67,6 +67,13 @@ export function requireAuth(c: Context<AppEnv>): Auth {
   return auth;
 }
 
+/** 需要真实的网页会话（API 密钥没有“当前设备”，不能管理登录设备）。 */
+export function requireSession(c: Context<AppEnv>): Auth & { sessionHash: string } {
+  const auth = requireAuth(c);
+  if (auth.via !== "session" || !auth.sessionHash) throw new AppError("FORBIDDEN");
+  return auth as Auth & { sessionHash: string };
+}
+
 /** 需要当前公司（业务接口）。 */
 export function requireTenant(c: Context<AppEnv>): Auth & { tenantId: string } {
   const auth = requireAuth(c);
