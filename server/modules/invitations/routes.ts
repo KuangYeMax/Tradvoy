@@ -199,27 +199,31 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const { token, name, password } = c.req.valid("json");
     if (password) assertPassword(password, defaultPolicy);
     const hash = password ? await hashPassword(password) : null;
-    const userId = c.var.auth?.userId ?? null;
-    const r = await asUser(
-      db,
-      userId,
-      async (trx) =>
-        (await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(${tokenHash(token)}, ${name ?? null}, ${hash})`.execute(trx))
-          .rows[0],
-    );
-    if (!userId) {
-      // 新账号接受后直接登录进这家公司
-      const s = newToken();
-      await sql`SELECT * FROM app.session_open(${r.user_id}, ${s.hash}, ${config.session.ttlSeconds})`.execute(db);
-      setCookie(c, config.session.cookie, s.token, {
+    const auth = c.var.auth;
+    const userId = auth?.userId ?? null;
+    const session = userId ? null : newToken();
+    const r = await asUser(db, userId, async (trx) => {
+      const accepted = (
+        await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(${tokenHash(token)}, ${name ?? null}, ${hash})`.execute(trx)
+      ).rows[0];
+      // 与接受邀请共用事务：公司状态锁覆盖会话写入；任一步失败都不消耗邀请。
+      if (session) {
+        await sql`SELECT * FROM app.session_open(${accepted.user_id}, ${session.hash}, ${config.session.ttlSeconds})`.execute(trx);
+      } else if (auth?.sessionHash) {
+        const switched = await sql<{ ok: boolean }>`SELECT app.session_switch(${auth.sessionHash}, ${accepted.tenant_id}) AS ok`.execute(trx);
+        if (!switched.rows[0]?.ok) throw new AppError("AUTH_REQUIRED");
+      }
+      return accepted;
+    });
+    if (session) {
+      // 事务提交成功才发 Cookie。
+      setCookie(c, config.session.cookie, session.token, {
         httpOnly: true,
         sameSite: "Lax",
         path: "/",
         secure: config.publicOrigin.startsWith("https://"),
         maxAge: config.session.ttlSeconds,
       });
-    } else if (c.var.auth?.sessionHash) {
-      await asUser(db, userId, (trx) => sql`SELECT app.session_switch(${c.var.auth?.sessionHash}, ${r.tenant_id})`.execute(trx));
     }
     return c.json({ tenantId: r.tenant_id }, 200);
   });

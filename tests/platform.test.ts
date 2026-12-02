@@ -1,6 +1,6 @@
 // 平台管理员开通公司（MT-06）：新公司带出厂角色和选项、审批默认关；平台管理员看不到业务数据。
 import { describe, expect, it } from "vitest";
-import { as, client, fixtures, j, login } from "./helpers.ts";
+import { admin, as, client, fixtures, j, login } from "./helpers.ts";
 
 describe("平台开通公司（MT-01/MT-06）", () => {
   it("开通 → 第一个管理员接受邀请 → 新公司有三个内置角色、出厂选项、审批默认关，公司管理员能再邀请成员", async () => {
@@ -34,6 +34,77 @@ describe("平台开通公司（MT-01/MT-06）", () => {
       roleId: (await j<{ data: { id: string; key: string }[] }>(await boss.get("/v1/roles"))).data.find((r) => r.key === "sales-representative")!.id,
     });
     expect(inv.status).toBe(201);
+  });
+
+  it("停用公司时不能接受邀请；重新启用后原邀请仍可使用", async () => {
+    const f = await fixtures();
+    const platform = await login(f.platformAdmin.email);
+    const created = await j<{ id: string; link: string }>(
+      await platform.post("/v1/platform/tenants", { name: "待启用的邀请公司", adminEmail: "pending@invite.example" }),
+    );
+    const token = created.link.split("/invite#")[1];
+    const profile = { token, name: "待加入的管理员", password: "Welcome#2026" };
+    const setStatus = (status: "active" | "disabled") => platform.post(`/v1/platform/tenants/${created.id}/status`, { status });
+
+    expect((await setStatus("disabled")).status).toBe(200);
+    expect((await client().post("/v1/public/invitations/peek", { token })).status).toBe(410);
+    const rejected = await client().post("/v1/public/invitations/accept", profile);
+    expect(rejected.status).toBe(410);
+    expect(rejected.headers.get("set-cookie")).toBeNull();
+    expect((await j<{ error: { code: string } }>(rejected)).error.code).toBe("INVITATION_INVALID");
+
+    const listed = await j<{ data: { id: string; memberCount: number; pendingAdminEmail: string | null }[] }>(await platform.get("/v1/platform/tenants"));
+    expect(listed.data.find((t) => t.id === created.id)).toMatchObject({ memberCount: 0, pendingAdminEmail: "pending@invite.example" });
+    expect((await setStatus("active")).status).toBe(200);
+    const peek = await client().post("/v1/public/invitations/peek", { token });
+    expect(peek.status).toBe(200);
+    expect((await j<{ hasAccount: boolean }>(peek)).hasAccount).toBe(false);
+    const accepted = await client().post("/v1/public/invitations/accept", profile);
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get("set-cookie")).not.toBeNull();
+  });
+
+  it("会话写入失败时回滚邀请接受，恢复后可以用原邀请建立会话", async () => {
+    const platform = await login((await fixtures()).platformAdmin.email);
+    const email = "rollback@invite.example";
+    const provisioned = await platform.post("/v1/platform/tenants", { name: "事务回归测试公司", adminEmail: email });
+    expect(provisioned.status).toBe(201);
+    const { id, link } = await j<{ id: string; link: string }>(provisioned);
+    const profile = { token: link.split("/invite#")[1], name: "事务测试管理员", password: "Welcome#2026" };
+    const accept = () => client().post("/v1/public/invitations/accept", profile);
+
+    // 只对本用例的演示账号模拟写会话失败，不碰其他测试或真实记录。
+    await admin((c) =>
+      c.query(`
+      CREATE FUNCTION app.test_fail_invite_session() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM app.users WHERE id = NEW.user_id AND email = 'rollback@invite.example') THEN
+          RAISE EXCEPTION 'synthetic session storage failure';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER test_fail_invite_session BEFORE INSERT ON app.sessions
+        FOR EACH ROW EXECUTE FUNCTION app.test_fail_invite_session();
+    `),
+    );
+    try {
+      const failed = await accept();
+      expect(failed.status).toBe(500);
+      expect(failed.headers.get("set-cookie")).toBeNull();
+      const peek = await client().post("/v1/public/invitations/peek", { token: profile.token });
+      expect(peek.status).toBe(200);
+      expect(await j(peek)).toMatchObject({ hasAccount: false });
+      const { rows } = await admin((c) => c.query("SELECT count(*)::int AS count FROM app.memberships WHERE tenant_id = $1", [id]));
+      expect(rows[0]?.count).toBe(0);
+    } finally {
+      await admin((c) => c.query("DROP TRIGGER test_fail_invite_session ON app.sessions; DROP FUNCTION app.test_fail_invite_session()"));
+    }
+
+    const accepted = await accept();
+    expect(accepted.status).toBe(200);
+    expect(await j(accepted)).toMatchObject({ tenantId: id });
+    const member = client(accepted.headers.get("set-cookie")!.split(";")[0]);
+    expect((await member.get("/v1/tenant")).status).toBe(200);
   });
 
   it("平台管理员没有公司身份时读不到任何业务数据；停用公司后成员登不进去", async () => {
