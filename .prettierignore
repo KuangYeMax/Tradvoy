@@ -12,3 +12,5 @@ docs/error-codes.md
 web/src/styles/noco.css
 web/src/styles/extra.css
 web/src/ui/noco.gen.ts
+# 别的 PR 合进 main 的设计文档（非本仓代码，格式由作者维护）
+docs/获客-核心竞争力设计.md

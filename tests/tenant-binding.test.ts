@@ -60,4 +60,16 @@ describe("请求绑定界面所示的公司", () => {
     expect(sw.status).toBe(200);
     expect((await tab.get("/v1/records/companies?pageSize=1")).status).toBe(409);
   });
+
+  it("网页会话不带 X-Tenant-Id 调公司业务接口一律拒绝（TENANT_UNBOUND）；取身份、个人 API 密钥不受影响", async () => {
+    const { session } = await twoCompanyLogin();
+    const unbound = client(session.cookie);
+    const r = await unbound.get("/v1/records/companies?pageSize=1");
+    expect(r.status).toBe(409);
+    expect((await j<{ error: { code: string } }>(r)).error.code).toBe("TENANT_UNBOUND");
+    expect((await unbound.patch("/v1/tenant", { name: "不该改到" })).status).toBe(409);
+    expect((await unbound.get("/v1/auth/me")).status).toBe(200);
+    const key = await j<{ token: string }>(await session.post("/v1/me/api-keys", { name: "脚本" }));
+    expect((await client("", { authorization: `Bearer ${key.token}` }).get("/v1/records/companies?pageSize=1")).status).toBe(200);
+  });
 });

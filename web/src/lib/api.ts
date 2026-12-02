@@ -17,25 +17,39 @@ export const bindTenant = (id: string | null) => void (boundTenant = id);
 export const boundTenantId = () => boundTenant;
 export const TENANT_MISMATCH_EVENT = "tv:tenant-mismatch";
 
-function tenantHeader(path: string): Record<string, string> {
-  return boundTenant && !path.startsWith("/v1/auth/") ? { "x-tenant-id": boundTenant } : {};
+// 切公司进行中：业务请求一律不发；切换前发出、切换后才回来的响应一律丢弃（不把旧公司的数据交给回调）。
+let switching = false;
+export const beginSwitch = () => void (switching = true);
+export const endSwitch = () => void (switching = false);
+const STALE = () => new ApiError(409, "TENANT_SWITCHED", "已切换公司，旧请求已丢弃");
+
+/** 发请求时就定下这次请求属于哪家公司（之后绑定变了也不影响它的请求头）。 */
+function tenantOf(path: string): string | null {
+  if (path.startsWith("/v1/auth/")) return null;
+  if (switching) throw STALE();
+  return boundTenant;
 }
+const tenantHeader = (tenant: string | null): Record<string, string> => (tenant ? { "x-tenant-id": tenant } : {});
+/** 响应回来时本标签页已换了公司：丢弃。 */
+const isStale = (tenant: string | null) => tenant !== null && tenant !== boundTenant;
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const tenant = tenantOf(path);
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
     headers: {
       ...(body === undefined ? {} : { "content-type": "application/json" }),
       "accept-language": navigator.language || "zh-CN",
-      ...tenantHeader(path),
+      ...tenantHeader(tenant),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = res.status === 204 ? undefined : await res.json().catch(() => undefined);
+  if (isStale(tenant)) throw STALE();
   if (!res.ok) {
     const e = (data as { error?: { code: string; message: string; details?: { path: string; message: string }[] } } | undefined)?.error;
-    if (e?.code === "TENANT_MISMATCH") window.dispatchEvent(new Event(TENANT_MISMATCH_EVENT));
+    if (e?.code === "TENANT_MISMATCH" || e?.code === "TENANT_UNBOUND") window.dispatchEvent(new Event(TENANT_MISMATCH_EVENT));
     throw new ApiError(res.status, e?.code ?? "INTERNAL", e?.message ?? "服务暂时不可用，请稍后再试", e?.details);
   }
   return data as T;
@@ -53,10 +67,12 @@ export async function upload(file: File, object: string): Promise<{ id: string }
   const fd = new FormData();
   fd.append("object", object); // 字段要排在文件前面（服务端流式接收，收到文件时先核对目标）
   fd.append("file", file);
-  const res = await fetch("/v1/attachments", { method: "POST", body: fd, credentials: "same-origin", headers: tenantHeader("/v1/attachments") });
+  const tenant = tenantOf("/v1/attachments");
+  const res = await fetch("/v1/attachments", { method: "POST", body: fd, credentials: "same-origin", headers: tenantHeader(tenant) });
   const data = await res.json().catch(() => undefined);
+  if (isStale(tenant)) throw STALE();
   if (!res.ok) {
-    if (data?.error?.code === "TENANT_MISMATCH") window.dispatchEvent(new Event(TENANT_MISMATCH_EVENT));
+    if (data?.error?.code === "TENANT_MISMATCH" || data?.error?.code === "TENANT_UNBOUND") window.dispatchEvent(new Event(TENANT_MISMATCH_EVENT));
     throw new ApiError(res.status, data?.error?.code ?? "INTERNAL", data?.error?.message ?? "上传失败");
   }
   return data.data;

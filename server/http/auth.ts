@@ -44,6 +44,7 @@ export function authMiddleware(db: Kysely<DB>): MiddlewareHandler<AppEnv> {
         isPlatformAdmin: Boolean(row.is_platform_admin),
         via,
         sessionHash: via === "session" && cookie ? tokenHash(cookie) : undefined,
+        boundTenant: c.req.header("x-tenant-id") || undefined,
       });
       if (row.locale) c.set("locale", row.locale);
       c.set("log", c.var.log.child({ tenantId: row.tenant_id, userId: row.user_id }));
@@ -74,10 +75,11 @@ export function requireSession(c: Context<AppEnv>): Auth & { sessionHash: string
   return auth as Auth & { sessionHash: string };
 }
 
-/** 需要当前公司（业务接口）。 */
+/** 需要当前公司（业务接口）。网页会话还必须带 X-Tenant-Id 绑定公司（MT-05）：没绑定的请求不知道是哪个页面发的，一律拒绝。 */
 export function requireTenant(c: Context<AppEnv>): Auth & { tenantId: string } {
   const auth = requireAuth(c);
   if (!auth.tenantId) throw new AppError("FORBIDDEN");
+  if (auth.via === "session" && !auth.boundTenant) throw new AppError("TENANT_UNBOUND");
   return auth as Auth & { tenantId: string };
 }
 

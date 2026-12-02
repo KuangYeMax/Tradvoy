@@ -1,8 +1,10 @@
 // 外壳：侧栏 + 顶栏 + 主区滚动容器（结构和类名照原版）。页面用 usePage 设置面包屑。
-import { createContext, useContext, useEffect, useState } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
 import { setLocale } from "../i18n";
 import { TENANT_MISMATCH_EVENT } from "../lib/api";
+import { retireQueryClient, tenantQueryClient } from "../lib/query";
 import { onSessionChangedElsewhere, useMe } from "../lib/session";
 import { N } from "../ui/noco.gen";
 import { Header, type Crumb } from "./Header";
@@ -27,6 +29,10 @@ export function AppShell({ mode }: { mode: "app" | "settings" | "profile" }) {
   const location = useLocation();
   const [crumbs, setCrumbs] = useState<Crumb[]>([]);
   const [collapsed, setCollapsed] = useState(false);
+  // 每家公司一个缓存客户端（公司 id 固定在查询键里）；换公司时旧的整体丢弃
+  const tenantKey = me?.tenant?.id ?? "platform";
+  const tenantClient = useMemo(() => tenantQueryClient(tenantKey), [tenantKey]);
+  useEffect(() => () => retireQueryClient(tenantClient), [tenantClient]);
   const appearance = me?.user.appearance as { mode?: string; density?: string } | undefined;
   const theme = appearance?.mode ?? "system";
   const density = appearance?.density === "default" ? "default" : "compact";
@@ -68,7 +74,9 @@ export function AppShell({ mode }: { mode: "app" | "settings" | "profile" }) {
             <main className={N.main}>
               <div className={N.mainInner}>
                 {/* 按公司挂载：切公司后页面和表单状态整体重建 */}
-                <Outlet key={me.tenant?.id ?? "platform"} />
+                <QueryClientProvider client={tenantClient}>
+                  <Outlet key={tenantKey} />
+                </QueryClientProvider>
               </div>
             </main>
           </div>

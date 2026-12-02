@@ -2,7 +2,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "../../lib/api";
-import { meKey } from "../../lib/session";
+import { refreshMe } from "../../lib/session";
 import type { Tenant } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
@@ -23,7 +23,7 @@ function BusinessCard({ tenant }: { tenant: Tenant }) {
   const save = async () => {
     try {
       qc.setQueryData(["tenant"], await api.patch<Tenant>("/v1/tenant", form));
-      await qc.invalidateQueries({ queryKey: meKey });
+      await refreshMe();
       toast("已保存");
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "保存失败", "error");
@@ -58,7 +58,7 @@ function ApprovalCard({ tenant }: { tenant: Tenant }) {
   const apply = async (on: boolean) => {
     try {
       qc.setQueryData(["tenant"], await api.patch<Tenant>("/v1/tenant", { approvalsEnabled: on }));
-      await qc.invalidateQueries({ queryKey: meKey });
+      await refreshMe();
       toast(
         on ? "已启用审批。侧栏的审批入口已出现；商机、工作台上的入口随 M2 上线后生效。" : "已关闭审批。所有审批入口已隐藏，已有审批数据保留，重新启用后恢复。",
       );

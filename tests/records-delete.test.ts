@@ -9,7 +9,7 @@ type Created = { data: { id: string; statusId: string } };
 let queries = 0;
 const counted = buildApp(new Kysely<DB>({ dialect: new PostgresDialect({ pool }), log: (e) => void (e.level === "query" && queries++) }));
 const countedPost = (who: Client, path: string, body: unknown) =>
-  counted.request(path, { method: "POST", headers: { cookie: who.cookie, "content-type": "application/json" }, body: JSON.stringify(body) });
+  counted.request(path, { method: "POST", headers: { ...who.auth, "content-type": "application/json" }, body: JSON.stringify(body) });
 
 async function leads(who: Client, n: number, tag: string): Promise<string[]> {
   const ids: string[] = [];
