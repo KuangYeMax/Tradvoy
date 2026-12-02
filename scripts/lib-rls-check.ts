@@ -1,7 +1,7 @@
 // 行级安全与授权体检（CI 门禁）。查的是数据库里真实的状态，不是迁移文件的文字。
 import type pg from "pg";
 
-const NO_TENANT = new Set(["tenants", "users", "sessions"]);
+const NO_TENANT = new Set(["tenants", "users", "sessions", "login_attempts"]);
 const SOFT_DELETE_ONLY = ["leads", "companies", "contacts", "opportunities", "tasks", "approvals", "comments", "audit_log"];
 const IDENTITY_COLUMNS = ["id", "tenant_id", "created_at", "created_by"];
 
@@ -32,6 +32,8 @@ export async function rlsReport(c: pg.ClientBase): Promise<RlsReport> {
   if (pw[0] === "true") problems.push("tradvoy_app 能读 users.password_hash");
   const sess = await q("SELECT has_table_privilege('tradvoy_app', 'app.sessions', 'SELECT,INSERT,UPDATE,DELETE')::text");
   if (sess[0] === "true") problems.push("tradvoy_app 能直接读写 sessions");
+  const la = await q("SELECT has_table_privilege('tradvoy_app', 'app.login_attempts', 'SELECT,INSERT,UPDATE,DELETE')::text");
+  if (la[0] === "true") problems.push("tradvoy_app 能直接读写 login_attempts");
   const idCols = await q(`SELECT table_name || '.' || column_name FROM information_schema.column_privileges
     WHERE grantee = 'tradvoy_app' AND privilege_type = 'UPDATE' AND table_schema = 'app'
       AND column_name IN (${IDENTITY_COLUMNS.map((x) => `'${x}'`).join(",")}) ORDER BY 1`);
