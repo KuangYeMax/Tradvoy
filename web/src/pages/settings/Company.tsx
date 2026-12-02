@@ -1,6 +1,6 @@
 // 设置 → 公司信息（新增，MT-01）：基本资料、地址、税号、Logo；成员概况。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, upload } from "../../lib/api";
 import { useAttachmentUrl } from "../../lib/attachment";
@@ -19,6 +19,14 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
   const qc = useQueryClient();
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
+  const activeUpload = useRef<symbol | null>(null);
+  const [uploading, setUploading] = useState(false);
+  useEffect(
+    () => () => {
+      activeUpload.current = null;
+    },
+    [],
+  );
   const initial: Form = {
     name: tenant.name,
     defaultLocale: tenant.defaultLocale,
@@ -31,7 +39,10 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
   const [form, setForm] = useState<Form>(initial);
   const logoUrl = useAttachmentUrl(form.logoAttachmentId);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  const set = (k: keyof Form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
+  const set = (k: keyof Form) => (e: { target: { value: string } }) => {
+    const value = e.target.value;
+    setForm((draft) => ({ ...draft, [k]: value }));
+  };
   const save = async () => {
     try {
       qc.setQueryData(["tenant"], await api.patch<Tenant>("/v1/tenant", form));
@@ -42,12 +53,20 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
     }
   };
   const onLogo = async (file?: File) => {
-    if (!file) return;
+    if (!file || activeUpload.current) return;
+    const request = Symbol();
+    activeUpload.current = request;
+    setUploading(true);
     try {
       const a = await upload(file, "tenant-logo");
-      setForm({ ...form, logoAttachmentId: a.id });
+      if (activeUpload.current === request) setForm((draft) => ({ ...draft, logoAttachmentId: a.id }));
     } catch (e) {
-      toast(e instanceof ApiError ? e.message : "上传失败", "error");
+      if (activeUpload.current === request) toast(e instanceof ApiError ? e.message : "上传失败", "error");
+    } finally {
+      if (activeUpload.current === request) {
+        activeUpload.current = null;
+        setUploading(false);
+      }
     }
   };
   return (
@@ -103,15 +122,26 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
                 Logo 占位
               </div>
             )}
-            <Button variant="outline" small onClick={() => fileRef.current?.click()}>
+            <Button variant="outline" small disabled={uploading} aria-busy={uploading || undefined} onClick={() => fileRef.current?.click()}>
               上传
             </Button>
-            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden onChange={(e) => onLogo(e.target.files?.[0])} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              hidden
+              disabled={uploading}
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                void onLogo(file);
+              }}
+            />
           </div>
         </Field>
       </div>
       <div className="flex items-center justify-end gap-3">
-        <Button variant="save" disabled={!dirty} onClick={save}>
+        <Button variant="save" disabled={!dirty || uploading} onClick={save}>
           保存
         </Button>
       </div>
