@@ -31,7 +31,7 @@ async function lockAll(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: strin
 
 const blocked = (reason: string) => new AppError("RECORD_DELETE_BLOCKED", { reason });
 
-// 连带明细全在数据库里一条语句做完：改数据 + 每条受影响记录写一条审计（DQ-02 同批恢复按 request_id 找回），
+// 连带明细全在数据库里一条语句做完：改数据 + 每条受影响记录写一条带 batchId 的审计（DQ-02 同批恢复按 batchId 找回），
 // 应用只拿回条数——连带的任务 / 线索 / 联系人关系再多，内存和往返都不随之增长（§2.3）。
 // 恢复批次（DQ-02）：每次删除在事务里由服务端生成一个 batchId，主记录和连带审计都存它；同批恢复只认 batchId。
 // request_id 只用于日志排查（它可由调用方传入，不保证每次业务操作唯一）。
