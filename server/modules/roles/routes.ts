@@ -1,7 +1,7 @@
 // 角色与权限（P-05–P-09、P-11）：三个内置角色 + 自定义角色；每类记录的查看 / 新建 / 编辑 / 删除及范围；四项销售能力；页面访问。
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { sql } from "kysely";
-import { effective, ruleKinds, type RuleOp } from "../../../shared/data-rules.ts";
+import { effective, ruleKinds, summarizeEffective, type RuleOp } from "../../../shared/data-rules.ts";
 import { capabilities, objectKeys, objectPermission, hasCapability, type RolePermissions } from "../../../shared/permissions.ts";
 import { requireAdmin } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
@@ -201,10 +201,9 @@ export function roleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const v = op[action as "view" | "create" | "edit" | "delete"];
       if (typeof v === "boolean") result = v ? "allow" : "deny";
       else {
-        scope = v === "none" ? null : v;
         const e = effective(p, rules, object, action as RuleOp);
         used = [...e.grants, ...e.limits].map(({ rule }) => ({ key: rule.key, name: rule.name, kind: rule.kind }));
-        result = !e.allowed ? "deny" : v === "all" && !e.limits.length ? "allow" : "scoped";
+        ({ result, scope } = summarizeEffective(e));
       }
     }
     return c.json({ result, scope, roleKey: role.key, roleName: role.name, rules: used }, 200);

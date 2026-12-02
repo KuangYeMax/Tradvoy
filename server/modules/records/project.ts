@@ -8,15 +8,20 @@ import { AppError } from "../../http/errors.ts";
 import { objects } from "../../../shared/objects.ts";
 
 type Ids = Map<ObjectKey, Set<string>>;
-const want = (ids: Ids, target: ObjectKey, v: unknown) => {
-  if (typeof v === "string" && v) (ids.get(target) ?? ids.set(target, new Set()).get(target)!).add(v);
+const canonicalId = (value: unknown) => (typeof value === "string" && value ? value.toLowerCase() : null);
+const want = (ids: Ids, target: ObjectKey, value: unknown) => {
+  const id = canonicalId(value);
+  if (id) (ids.get(target) ?? ids.set(target, new Set()).get(target)!).add(id);
 };
-async function resolve(trx: Trx, auth: Auth, ids: Ids): Promise<Set<string>> {
-  const seen = new Set<string>();
-  for (const [target, set] of ids) for (const id of Object.keys(await visibleNames(trx, auth, target, [...set]))) seen.add(id);
+async function resolve(trx: Trx, auth: Auth, ids: Ids): Promise<Ids> {
+  const seen: Ids = new Map();
+  for (const [target, set] of ids) seen.set(target, new Set(Object.keys(await visibleNames(trx, auth, target, [...set]))));
   return seen;
 }
-const keep = (seen: Set<string>, v: unknown) => (typeof v === "string" && v && !seen.has(v) ? null : v);
+const keep = (seen: Ids, target: ObjectKey, value: unknown) => {
+  const id = canonicalId(value);
+  return id ? (seen.get(target)?.has(id) ? id : null) : value;
+};
 
 /** 单条记录（接口字段名）：看不到的关联置 null。最多每类目标对象一次查询。 */
 export async function projectRecord(trx: Trx, auth: Auth, object: ObjectKey, data: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -25,7 +30,7 @@ export async function projectRecord(trx: Trx, auth: Auth, object: ObjectKey, dat
   for (const r of refs) want(ids, r.target, data[r.key]);
   const seen = await resolve(trx, auth, ids);
   const out = { ...data };
-  for (const r of refs) out[r.key] = keep(seen, out[r.key]);
+  for (const r of refs) out[r.key] = keep(seen, r.target, out[r.key]);
   return out;
 }
 
@@ -37,11 +42,11 @@ export async function assertVisibleRefs(
   columns: Record<string, unknown>,
   before?: Record<string, unknown>,
 ): Promise<void> {
-  const refs = refColumns(object).filter((r) => typeof columns[r.column] === "string" && columns[r.column] !== before?.[r.column]);
+  const refs = refColumns(object).filter((r) => canonicalId(columns[r.column]) !== null && canonicalId(columns[r.column]) !== canonicalId(before?.[r.column]));
   const ids: Ids = new Map();
-  for (const r of refs) want(ids, r.target, String(columns[r.column]).toLowerCase());
+  for (const r of refs) want(ids, r.target, columns[r.column]);
   const seen = await resolve(trx, auth, ids);
-  for (const r of refs) if (!seen.has(String(columns[r.column]).toLowerCase())) throw new AppError("REFERENCE_INVALID", { field: r.key });
+  for (const r of refs) if (!seen.get(r.target)?.has(canonicalId(columns[r.column])!)) throw new AppError("REFERENCE_INVALID", { field: r.key });
 }
 
 type Entry = { action: string; changes: unknown };
@@ -87,9 +92,12 @@ export async function projectTimeline<T extends Entry>(
   const picked = rows.map((r) => ({ r, ch: pick(r) }));
   const seen = await resolve(trx, auth, ids);
   return picked.map(({ r, ch }) => {
-    if (r.action === "opportunity.contactRemoved") ch.contactId = keep(seen, ch.contactId);
+    if (r.action === "opportunity.contactRemoved") ch.contactId = keep(seen, "contacts", ch.contactId);
     else
-      for (const k of Object.keys(ch)) if (refByKey.has(k)) ch[k] = Array.isArray(ch[k]) ? (ch[k] as unknown[]).map((x) => keep(seen, x)) : keep(seen, ch[k]);
+      for (const [key, value] of Object.entries(ch)) {
+        const target = refByKey.get(key);
+        if (target) ch[key] = Array.isArray(value) ? value.map((part) => keep(seen, target, part)) : keep(seen, target, value);
+      }
     return { ...r, changes: ch };
   });
 }

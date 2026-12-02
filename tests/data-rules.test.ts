@@ -112,6 +112,31 @@ describe("数据规则（P-10）", () => {
     expect((await other.get(`/v1/records/opportunities/${opp.data.id}`)).status).toBe(404);
   });
 
+  it("权限检查从合成范围报告全部或受限，并保留可见的历史关联 ID", async () => {
+    const boss = await as("a", "admin");
+    const { who, id } = await ownOnly(boss, { companies: { view: "own", create: false, edit: "none", delete: "none" }, opportunities: ALL });
+    const company = await j<Created>(await boss.post("/v1/records/companies", { name: "历史关联目标", source: "exhibition" }));
+    const opp = await j<Created>(
+      await boss.post("/v1/records/opportunities", { name: "历史关联主记录", companyId: company.data.id.toUpperCase(), source: "website", currency: "USD" }),
+    );
+    const check = async () => j(await boss.get(`/v1/roles/check?userId=${id}&object=companies&action=view`));
+    const visible = async () =>
+      (await j<{ data: { changes: { companyId?: string | null } }[] }>(await who.get(`/v1/records/opportunities/${opp.data.id}/timeline`))).data;
+    expect(await check()).toMatchObject({ result: "scoped", scope: "own" });
+    expect(await visible()).toEqual([expect.objectContaining({ changes: expect.objectContaining({ companyId: null }) })]);
+    await rule(boss, { object: "companies", kind: "share", userIds: [id], ops: { view: { type: "all" } } });
+    expect(await check()).toMatchObject({ result: "allow", scope: "all" });
+    expect(await visible()).toEqual([expect.objectContaining({ changes: expect.objectContaining({ companyId: company.data.id }) })]);
+    await rule(boss, {
+      object: "companies",
+      kind: "restrict",
+      userIds: [id],
+      ops: { view: { type: "filter", filter: { field: "source", op: "eq", value: "website" } } },
+    });
+    expect(await check()).toMatchObject({ result: "scoped", scope: "filter" });
+    expect(await visible()).toEqual([expect.objectContaining({ changes: expect.objectContaining({ companyId: null }) })]);
+  });
+
   it("默认访问只给本来有这个操作的人补范围，不替没有的人打开", async () => {
     const boss = await as("a", "admin");
     const tag = `默认${Date.now() % 1e6}`;
