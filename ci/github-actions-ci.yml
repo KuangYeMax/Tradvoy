@@ -44,7 +44,10 @@ jobs:
       - name: 接口契约没有漂移
         run: pnpm check:contract
       - name: 建库并迁移
-        run: PGPASSWORD=$TV_PGSUPERPASSWORD psql -h localhost -U postgres -c "CREATE DATABASE tradvoy_dev" && pnpm migrate
+        run: |
+          PGPASSWORD=$TV_PGSUPERPASSWORD psql -h localhost -U postgres -c "CREATE DATABASE tradvoy_dev"
+          PGPASSWORD=$TV_PGSUPERPASSWORD psql -h localhost -U postgres -c "CREATE DATABASE tradvoy_test"
+          pnpm migrate
       - name: 行级安全门禁
         run: pnpm check:rls
       - name: 测试
