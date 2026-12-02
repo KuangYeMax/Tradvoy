@@ -1,26 +1,9 @@
 // 附件和关联名称继承目标记录的权限（PR #2 审查 3）：RLS 只管公司隔离，公司内按角色范围再裁剪。
 import { describe, expect, it } from "vitest";
-import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { config } from "../server/config.ts";
 import { receiveUpload } from "../server/modules/attachments/receive.ts";
-import { admin, app, as, j, login, type Client } from "./helpers.ts";
-
-/** 只看自己负责记录的成员（自定义角色，不动共享夹具）。 */
-async function ownOnly(boss: Client): Promise<{ who: Client; id: string }> {
-  const own = { view: "own", create: true, edit: "own", delete: "none" };
-  const tag = randomUUID().slice(0, 6);
-  const role = await j<{ id: string }>(
-    await boss.post("/v1/roles", {
-      key: `own-${tag}`,
-      name: `只看自己 ${tag}`,
-      permissions: { pages: ["*"], objects: { leads: own, companies: own, opportunities: own }, capabilities: [] },
-    }),
-  );
-  const email = `own.${tag}@example.com`;
-  const m = await j<{ userId: string }>(await boss.post("/v1/members", { name: "只看自己", email, password: "Own#20260", roleId: role.id }));
-  return { who: await login(email, "Own#20260"), id: m.userId };
-}
+import { admin, app, as, j, ownOnly, type Client } from "./helpers.ts";
 
 type Created = { data: { id: string } };
 const upload = (who: Client, object: string, recordId?: string, size = 16) => {

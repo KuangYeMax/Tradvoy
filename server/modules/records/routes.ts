@@ -8,6 +8,7 @@ import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
 import { getRecord, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
+import { projectRecord, projectTimeline } from "./project.ts";
 import { schemas } from "./schemas.ts";
 import { registerMore } from "./more-routes.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
@@ -104,13 +105,20 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
   });
   app.openapi(create, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) => createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId));
+    const data = await inTenant(db, auth, async (trx) =>
+      projectRecord(trx, auth, object, await createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId)),
+    );
     return c.json({ data }, 201);
   });
   app.openapi(update, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) =>
-      updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId),
+    const data = await inTenant(db, auth, async (trx) =>
+      projectRecord(
+        trx,
+        auth,
+        object,
+        await updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId),
+      ),
     );
     return c.json({ data }, 200);
   });
@@ -125,7 +133,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { page, pageSize } = c.req.valid("query");
     const rows = await inTenant(db, auth, async (trx) => {
       await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      return trx
+      const raw = await trx
         .selectFrom("app.audit_log as a")
         .leftJoin("app.users as u", "u.id", "a.actor_id")
         .select(["a.id", "a.action", "a.actor_id", "u.name", "a.changes", "a.at"])
@@ -136,6 +144,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
         .limit(pageSize)
         .offset((page - 1) * pageSize)
         .execute();
+      return projectTimeline(trx, auth, object, raw);
     });
     return c.json(
       {

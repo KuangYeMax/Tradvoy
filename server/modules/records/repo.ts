@@ -133,6 +133,18 @@ export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: 
   return row;
 }
 
+export type RefColumn = { column: string; key: string; target: ObjectKey };
+const LEAD_LINKS: RefColumn[] = [
+  { column: "converted_company_id", key: "convertedCompanyId", target: "companies" },
+  { column: "converted_contact_id", key: "convertedContactId", target: "contacts" },
+  { column: "converted_opportunity_id", key: "convertedOpportunityId", target: "opportunities" },
+];
+/** 指向别的记录的列（关联字段 + 线索转化去向）：对外输出一律按查看人对目标对象的权限裁剪（P-12）。 */
+export function refColumns(object: ObjectKey): RefColumn[] {
+  const rel = objects[object].fields.filter((f) => f.type === "relation" && f.relation).map((f) => ({ column: f.column, key: f.key, target: f.relation! }));
+  return object === "leads" ? [...rel, ...LEAD_LINKS] : rel;
+}
+
 /** 列表里要显示的关联名称：负责人、选项、关联记录，一次 IN 查询各取一遍。关联记录的名字按看的人对目标对象的可见范围裁剪。 */
 export async function labelsFor(trx: Trx, auth: Auth, object: ObjectKey, rows: RawRow[]): Promise<Record<string, Record<string, string>>> {
   const out: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
@@ -148,8 +160,7 @@ export async function labelsFor(trx: Trx, auth: Auth, object: ObjectKey, rows: R
       SELECT 'o', id, coalesce(nullif(label, ''), key) FROM app.options WHERE id = ANY(${optionIds}::uuid[])`.execute(trx);
     for (const r of found.rows) (r.kind === "u" ? out.users : out.options)[r.id] = r.label;
   }
-  for (const f of fields.filter((x) => x.type === "relation" && x.relation))
-    Object.assign(out.records, await visibleNames(trx, auth, f.relation!, ids([f.column])));
+  for (const r of refColumns(object)) Object.assign(out.records, await visibleNames(trx, auth, r.target, ids([r.column])));
   return out;
 }
 
@@ -164,7 +175,7 @@ export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids:
 
 /** 接口契约：看的人无权查看（或已删除）的关联记录，引用本身也不返回（置 null），只露出存在与否都不行。 */
 export function hideInvisibleRefs(object: ObjectKey, rows: RawRow[], records: Record<string, string>): RawRow[] {
-  const cols = objects[object].fields.filter((f) => f.type === "relation").map((f) => f.column);
+  const cols = refColumns(object).map((r) => r.column);
   if (!cols.length) return rows;
   return rows.map((r) => {
     const out = { ...r };
