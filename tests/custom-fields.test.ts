@@ -156,6 +156,37 @@ describe("自定义字段", () => {
     ).toBe(201);
   });
 
+  it("多选唯一值比较完整数组，子集不冲突，完整值重复时仍拒绝", async () => {
+    const boss = await as("a", "admin");
+    const {
+      data: { key },
+    } = await j<Def>(
+      await boss.post("/v1/custom-fields", {
+        object: "companies",
+        name: "唯一市场组合",
+        type: "multiSelect",
+        uniqueValue: true,
+        config: {
+          options: [
+            { key: "eu", label: "欧洲" },
+            { key: "us", label: "北美" },
+          ],
+        },
+      }),
+    );
+    const create = (name: string, values: string[]) => boss.post("/v1/records/companies", { name, source: "exhibition", custom: { [key]: values } });
+    expect((await create("完整组合", ["eu", "us"])).status).toBe(201);
+    const partial = await create("单个市场", ["eu"]);
+    expect(partial.status).toBe(201);
+    const {
+      data: { id },
+    } = await j<{ data: { id: string } }>(partial);
+    const duplicate = await create("重复组合", ["eu", "us"]);
+    expect(duplicate.status).toBe(409);
+    expect(await j(duplicate)).toMatchObject({ error: { code: "CONFLICT" } });
+    expect((await boss.patch(`/v1/records/companies/${id}`, { custom: { [key]: ["eu", "us"] } })).status).toBe(409);
+  });
+
   it("不能清空已填写的必填字段，其他编辑仍可提交", async () => {
     const boss = await as("a", "admin");
     const required = await j<Def>(await boss.post("/v1/custom-fields", { object: "tasks", name: "确认事项", type: "text", required: true }));

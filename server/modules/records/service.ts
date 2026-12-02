@@ -68,7 +68,9 @@ async function assertUnique(
       .selectFrom(objects[object].table)
       .select("id")
       .where("deleted_at", "is", null)
-      .where(sql<boolean>`custom @> ${JSON.stringify({ [d.key]: custom[d.key] })}::jsonb`);
+      // 包含条件供已有 GIN 索引筛候选；唯一值必须比较整个字段，而不是数组的子集。
+      .where(sql<boolean>`custom @> ${JSON.stringify({ [d.key]: custom[d.key] })}::jsonb`)
+      .where(sql<boolean>`(custom -> ${d.key}::text) = ${JSON.stringify(custom[d.key])}::jsonb`);
     if (selfId) q = q.where("id", "<>", selfId);
     if (await q.executeTakeFirst()) throw new AppError("CONFLICT", { field: d.name });
   }
