@@ -26,7 +26,9 @@
   "failed": "Something went wrong",
   "deleted": "Deleted",
   "noResults": "No matches",
-  "copy": "Copy"
+  "copy": "Copy",
+  "copied": "Copied",
+  "required": "Required"
  },
  "objects": {
   "leads": {
@@ -69,7 +71,8 @@
    "addCard": "New",
    "empty": "No records",
    "moved": "Moved to “{{to}}”",
-   "total": "Total"
+   "total": "Total",
+   "more": "{{n}} more — narrow down with filters"
   },
   "import": "Import CSV",
   "export": "Export CSV",
@@ -98,7 +101,9 @@
    "is": "is",
    "any": "Any",
    "clearAll": "Clear all",
-   "hint": "Press / to filter"
+   "hint": "Press / to filter",
+   "press": "Press",
+   "toOpen": "to open filters"
   },
   "bulkBar": {
    "assign": "Change owner",
@@ -107,7 +112,8 @@
    "exit": "Exit bulk",
    "selectAll": "Select page",
    "confirmDelete": "Delete {{n}} selected {{object}}? They go to the trash.",
-   "done": "{{n}} updated"
+   "done": "{{n}} updated",
+   "selected": "{{n}} selected"
   },
   "groupEmpty": "(empty)",
   "count": "{{n}}",
@@ -150,8 +156,16 @@
    "convert": "Convert",
    "convertSoon": "Lead conversion ships later in M1",
    "backToList": "Back to list",
-   "editField": "Edit {{field}}"
-  }
+   "editField": "Edit {{field}}",
+   "copyLink": "Copy link",
+   "deleteComment": "Delete comment",
+   "system": "System",
+   "pick": "Select {{field}}",
+   "fill": "Add {{field}}",
+   "updatedField": "updated {{field}}",
+   "personal": "Personal"
+  },
+  "companyOf": "Company"
  },
  "fields": {
   "name": "Name",
@@ -194,7 +208,8 @@
   "createdAt": "Created",
   "updatedAt": "Updated",
   "createdBy": "Created by",
-  "leadName": "Name"
+  "leadName": "Name",
+  "companyName": "Company name"
  },
  "values": {
   "source": {
@@ -343,6 +358,8 @@
   "confirmOthers": "Sign out of every device except this one?",
   "confirmOne": "Sign out this device?",
   "unknown": "Unknown device",
-  "done": "Signed out"
+  "done": "Signed out",
+  "count": "{{n}}",
+  "date": "{{y}}-{{m}}-{{d}} {{hm}}"
  }
 }

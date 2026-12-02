@@ -34,5 +34,12 @@ export const router = createBrowserRouter([
       { path: "/profile/*", element: <Placeholder /> },
     ],
   },
-  { element: <AppShell mode="app" />, children: [{ path: "*", element: <Placeholder /> }] },
+  {
+    element: <AppShell mode="app" />,
+    children: [
+      { path: "/:object", lazy: () => import("./records/ListPage").then((m) => ({ Component: m.RecordListRoute })) },
+      { path: "/:object/:id", lazy: () => import("./records/DetailPage").then((m) => ({ Component: m.RecordDetailRoute })) },
+      { path: "*", element: <Placeholder /> },
+    ],
+  },
 ]);

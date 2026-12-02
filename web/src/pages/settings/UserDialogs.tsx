@@ -56,7 +56,9 @@ function FormDialog(props: {
 function RoleSelect({ roles, value, name = "roleId" }: { roles: Role[]; value?: string; name?: string }) {
   const fallback = roles.find((r) => r.key === "sales-representative")?.id;
   const [v, setV] = useState(value ?? fallback ?? "");
-  return <Select name={name} value={v || fallback} onValueChange={setV} options={roles.map((r) => [r.id, roleLabel(r)] as [string, string])} aria-label="角色" />;
+  return (
+    <Select name={name} value={v || fallback} onValueChange={setV} options={roles.map((r) => [r.id, roleLabel(r)] as [string, string])} aria-label="角色" />
+  );
 }
 
 export function InviteDialog({ roles, tenantName, onClose }: { roles: Role[]; tenantName: string; onClose: () => void }) {

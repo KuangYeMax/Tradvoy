@@ -1,0 +1,64 @@
+// 列表 / 看板的界面状态都放在地址栏：视图模式、团队 / 我的、关键词、筛选、分组、列、页码、排序、批量。
+import { useSearchParams } from "react-router";
+import { ui, type RecordObject } from "./config";
+
+export type ListState = {
+  mode: "list" | "kanban";
+  scope: "team" | "mine";
+  q: string;
+  filter: Record<string, string[]>;
+  group?: string;
+  cols: string[];
+  page: number;
+  sort?: string;
+  bulk: boolean;
+};
+
+const colsKey = (o: RecordObject) => `tv.cols.${o}`;
+
+function parseFilter(s: string | null): Record<string, string[]> {
+  if (!s) return {};
+  try {
+    const v = JSON.parse(s) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(v).filter(([, x]) => Array.isArray(x) && x.length) as [string, string[]][]);
+  } catch {
+    return {};
+  }
+}
+
+export function useListState(object: RecordObject) {
+  const [sp, setSp] = useSearchParams();
+  const cfg = ui[object];
+  const savedCols = typeof localStorage !== "undefined" ? localStorage.getItem(colsKey(object)) : null;
+  const state: ListState = {
+    mode: cfg.board && (sp.get("view") ?? cfg.defaultMode) === "kanban" ? "kanban" : "list",
+    scope: sp.get("scope") === "mine" ? "mine" : "team",
+    q: sp.get("q") ?? "",
+    filter: parseFilter(sp.get("f")),
+    group: sp.get("group") ?? undefined,
+    cols: (sp.get("cols") ?? savedCols)?.split(",").filter(Boolean) ?? cfg.columns,
+    page: Math.max(1, Number(sp.get("page")) || 1),
+    sort: sp.get("sort") ?? undefined,
+    bulk: sp.get("bulk") === "1",
+  };
+  const set = (patch: Partial<ListState>) => {
+    const next = { ...state, ...patch };
+    if (!("page" in patch)) next.page = 1;
+    const out = new URLSearchParams();
+    if (cfg.board && next.mode !== cfg.defaultMode) out.set("view", next.mode);
+    if (next.scope === "mine") out.set("scope", "mine");
+    if (next.q) out.set("q", next.q);
+    if (Object.keys(next.filter).length) out.set("f", JSON.stringify(next.filter));
+    if (next.group) out.set("group", next.group);
+    if (next.page > 1) out.set("page", String(next.page));
+    if (next.sort) out.set("sort", next.sort);
+    if (next.bulk) out.set("bulk", "1");
+    if ("cols" in patch) localStorage.setItem(colsKey(object), next.cols.join(","));
+    setSp(out, { replace: true });
+  };
+  const dirty = Boolean(state.q || Object.keys(state.filter).length || state.group || state.sort);
+  return { state, set, dirty };
+}
+
+/** 发给接口的筛选：数组为空的条件不发。 */
+export const apiFilter = (f: Record<string, string[]>) => Object.fromEntries(Object.entries(f).filter(([, v]) => v.length));

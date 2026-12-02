@@ -187,3 +187,29 @@ export function Toast({ children }: { children: ReactNode }) {
     </div>
   );
 }
+
+/** 勾选框（原版 checkbox 结构：button[role=checkbox] + data-checked）。 */
+export function Checkbox({ checked, onChange, label, className }: { checked: boolean; onChange: (v: boolean) => void; label: string; className?: string }) {
+  const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      data-slot="checkbox"
+      {...state}
+      className={cx(N.t_checkbox_checkbox, className)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!checked);
+      }}
+    >
+      {checked && (
+        <span data-slot="checkbox-indicator" className={N.t_checkbox_checkbox_indicator}>
+          <Icon name="check" />
+        </span>
+      )}
+    </button>
+  );
+}

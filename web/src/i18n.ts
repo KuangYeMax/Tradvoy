@@ -4,7 +4,7 @@ import { initReactI18next } from "react-i18next";
 import en from "./locales/en-US.json";
 import zh from "./locales/zh-CN.json";
 
-const lazy = import.meta.glob<{ default: Record<string, unknown> }>("./locales/*.json");
+const lazy = import.meta.glob<{ default: Record<string, unknown> }>(["./locales/*.json", "!./locales/zh-CN.json", "!./locales/en-US.json"]);
 
 void i18n.use(initReactI18next).init({
   resources: { "zh-CN": { translation: zh }, "en-US": { translation: en } },

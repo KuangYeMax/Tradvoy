@@ -15,7 +15,13 @@ export function useDict() {
   const options = useOptions().data?.data ?? [];
   const byId = new Map(options.map((o) => [o.id, o]));
   const optionLabel = (o: OptionItem | undefined) => (o ? o.labels[i18n.language] || o.label || t(`options.${o.set}.${o.key}`, { defaultValue: o.key }) : "");
-  const field = (key: string) => t(`fields.${key}`, { defaultValue: key });
+  /** 字段名；线索、联系人的 name 叫「姓名」，其余叫「名称」（原版用词）。 */
+  const field = (key: string, object?: string) =>
+    key === "name" && (object === "leads" || object === "contacts")
+      ? t("fields.leadName")
+      : (key === "company" && object === "leads") || (key === "companyId" && (object === "contacts" || object === "opportunities"))
+        ? t("fields.companyName")
+        : t(`fields.${key}`, { defaultValue: key });
   const value = (f: FieldDef, v: unknown): string => {
     if (v === null || v === undefined || v === "") return "";
     if (f.type === "option") return optionLabel(byId.get(String(v)));
@@ -24,7 +30,8 @@ export function useDict() {
     if (f.type === "country") return countryName(String(v), i18n.language);
     return String(v);
   };
-  const optionsOf = (set: string, includeArchived = false) => options.filter((o) => o.set === set && (includeArchived || !o.archived)).sort((a, b) => a.sort - b.sort);
+  const optionsOf = (set: string, includeArchived = false) =>
+    options.filter((o) => o.set === set && (includeArchived || !o.archived)).sort((a, b) => a.sort - b.sort);
   return { t, field, value, optionLabel, option: (id: unknown) => byId.get(String(id)), optionsOf, fieldsOf: (o: ObjectKey) => objects[o].fields };
 }
 
@@ -40,5 +47,3 @@ export function countryName(code: string, lng: string): string {
 }
 
 /** 选项颜色 → 原版徽标样式（data-variant）。 */
-export const badgeVariant = (color?: string) =>
-  ({ blue: "info", green: "success", orange: "warning", yellow: "warning", red: "destructive", purple: "ai", gray: "outline" })[color ?? ""] ?? "outline";

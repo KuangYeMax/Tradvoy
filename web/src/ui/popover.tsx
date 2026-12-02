@@ -25,7 +25,12 @@ export function Popover({ anchor, open, onClose, children, align = "start", matc
       const below = window.innerHeight - r.bottom - 8;
       const up = below < Math.min(h, 240) && r.top > below;
       const left = align === "end" ? Math.max(8, r.right - w) : Math.min(r.left, window.innerWidth - w - 8);
-      setPos({ top: up ? Math.max(8, r.top - 4 - h) : r.bottom + 4, left, minWidth: matchWidth ? r.width : undefined, maxHeight: Math.max(160, up ? r.top - 16 : below) });
+      setPos({
+        top: up ? Math.max(8, r.top - 4 - h) : r.bottom + 4,
+        left,
+        minWidth: matchWidth ? r.width : undefined,
+        maxHeight: Math.max(160, up ? r.top - 16 : below),
+      });
     };
     place();
     window.addEventListener("resize", place);

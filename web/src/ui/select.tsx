@@ -40,7 +40,12 @@ export function Select({ value, onValueChange, options, placeholder, disabled, s
   };
   const show = () => {
     if (disabled) return;
-    setActive(Math.max(0, all.findIndex((o) => o.value === value)));
+    setActive(
+      Math.max(
+        0,
+        all.findIndex((o) => o.value === value),
+      ),
+    );
     setOpen(true);
   };
   const onKey = (e: KeyboardEvent) => {

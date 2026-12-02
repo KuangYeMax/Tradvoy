@@ -111,7 +111,16 @@ export function Tenants() {
   const confirm = useConfirm();
   const toggle = async (t: PlatformTenant) => {
     const stop = t.status === "active";
-    if (stop && !(await confirm({ title: `停用「${t.name}」？`, body: "停用后这家公司的成员都不能再登录，数据保留，重新启用后恢复。", confirmText: "停用", danger: true }))) return;
+    if (
+      stop &&
+      !(await confirm({
+        title: `停用「${t.name}」？`,
+        body: "停用后这家公司的成员都不能再登录，数据保留，重新启用后恢复。",
+        confirmText: "停用",
+        danger: true,
+      }))
+    )
+      return;
     try {
       await api.post(`/v1/platform/tenants/${t.id}/status`, { status: stop ? "disabled" : "active" });
       await qc.invalidateQueries({ queryKey: ["platform-tenants"] });

@@ -33,10 +33,25 @@ export function Preferences() {
             <Select value={me.user.locale ?? ""} onValueChange={(v) => save({ locale: v || null })} options={[["", "跟随公司默认"], ...localeOptions]} />
           </Field>
           <Field label="外观">
-            <Select value={appearance.mode ?? "system"} onValueChange={(v) => save({ appearance: { ...appearance, mode: v } })} options={[["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]]} />
+            <Select
+              value={appearance.mode ?? "system"}
+              onValueChange={(v) => save({ appearance: { ...appearance, mode: v } })}
+              options={[
+                ["system", "跟随系统"],
+                ["light", "浅色"],
+                ["dark", "深色"],
+              ]}
+            />
           </Field>
           <Field label="密度">
-            <Select value={appearance.density ?? "compact"} onValueChange={(v) => save({ appearance: { ...appearance, density: v } })} options={[["compact", "紧凑（默认）"], ["default", "宽松"]]} />
+            <Select
+              value={appearance.density ?? "compact"}
+              onValueChange={(v) => save({ appearance: { ...appearance, density: v } })}
+              options={[
+                ["compact", "紧凑（默认）"],
+                ["default", "宽松"],
+              ]}
+            />
           </Field>
         </div>
       </Card>
