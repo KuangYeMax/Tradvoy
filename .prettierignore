@@ -9,7 +9,6 @@ storage
 .pgrun
 web/src/locales
 docs/error-codes.md
-# docs/ 顶层的 .md 是需求 / 设计文档（需求官从 main 合进来，格式由作者维护，本仓不改其内容）；
-# 本仓自己写的顶层文档在下面单独放回检查。子目录（perf、screenshots）另有规则。
-docs/*.md
-!docs/vendor.md
+# 只跳过 main 合进来的需求 / 设计文档（况野 2026-12-03 同意；作者维护格式，本仓不改内容）：
+# 它们在 docs/ 顶层、文件名以中文开头；本仓自己写的文档用英文文件名（vendor.md 等），照常检查。
+docs/[!a-zA-Z0-9._-]*.md
