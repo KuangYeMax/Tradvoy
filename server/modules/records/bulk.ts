@@ -1,6 +1,6 @@
 // 批量修改 / 删除（以及单条删除）：整批用集合式查询——一次加锁读、一次校验、一次写、一次写审计，
 // SQL 往返次数和条数无关（§2.3）；整批一个事务，任一条不合法全部不改。
-// 删除照各对象规则（L-12 / C-15 / K-05 / O-14 / AP-12，DQ-02）：限制照旧，连带的任务一起进回收站，被解除的关联写进审计以便日后恢复。
+// 删除照各对象规则（L-12 / C-15 / K-05 / O-14 / AP-12，DQ-02）：限制照旧，连带的任务一起进回收站，被解除的关联逐条写进审计（同一 request_id）以便日后恢复。
 import { sql } from "kysely";
 import { objects } from "../../../shared/objects.ts";
 import { hasCapability, type ObjectKey } from "../../../shared/permissions.ts";
@@ -30,59 +30,81 @@ async function lockAll(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: strin
 
 const blocked = (reason: string) => new AppError("RECORD_DELETE_BLOCKED", { reason });
 
+// 连带明细全在数据库里一条语句做完：改数据 + 每条受影响记录写一条审计（DQ-02 同批恢复按 request_id 找回），
+// 应用只拿回条数——连带的任务 / 线索 / 联系人关系再多，内存和往返都不随之增长（§2.3）。
+type Ctx = { auth: TenantAuth; object: ObjectKey; requestId: string };
+const auditRow = (c: Ctx, action: string, object: string) => sql`${c.auth.tenantId}::uuid, ${c.auth.userId}::uuid, ${action}, ${object}`;
+
 /** 任务挂在被删记录上：只挂这一条的一起进回收站；还挂着别的（线索 / 公司 / 商机）的保留并解除这条关联。 */
-async function cascadeTasks(trx: Trx, auth: TenantAuth, col: "lead_id" | "company_id" | "opportunity_id", ids: string[]) {
-  const others = (["lead_id", "company_id", "opportunity_id"] as const).filter((c) => c !== col);
-  const deleted = await sql<{ id: string }>`
-    UPDATE app.tasks SET deleted_at = now(), deleted_by = ${auth.userId}
-    WHERE ${sql.ref(col)} = ANY(${ids}::uuid[]) AND deleted_at IS NULL AND ${sql.ref(others[0])} IS NULL AND ${sql.ref(others[1])} IS NULL
-    RETURNING id`.execute(trx);
-  const detached = await sql<{ id: string; from: string }>`
-    UPDATE app.tasks t SET ${sql.ref(col)} = NULL FROM (SELECT id, ${sql.ref(col)} AS old FROM app.tasks WHERE ${sql.ref(col)} = ANY(${ids}::uuid[]) AND deleted_at IS NULL FOR UPDATE) o
-    WHERE t.id = o.id RETURNING t.id, o.old AS from`.execute(trx);
-  return { deletedTasks: deleted.rows.map((r) => r.id), detachedTasks: detached.rows };
+async function cascadeTasks(trx: Trx, c: Ctx, col: "lead_id" | "company_id" | "opportunity_id", ids: string[]) {
+  const [o1, o2] = (["lead_id", "company_id", "opportunity_id"] as const).filter((x) => x !== col);
+  const r = await sql<{ deleted: string; detached: string }>`
+    WITH del AS (
+      UPDATE app.tasks SET deleted_at = now(), deleted_by = ${c.auth.userId}
+      WHERE ${sql.ref(col)} = ANY(${ids}::uuid[]) AND deleted_at IS NULL AND ${sql.ref(o1!)} IS NULL AND ${sql.ref(o2!)} IS NULL
+      RETURNING id, ${sql.ref(col)} AS parent),
+    det AS (
+      UPDATE app.tasks t SET ${sql.ref(col)} = NULL
+      FROM (SELECT id, ${sql.ref(col)} AS old FROM app.tasks
+            WHERE ${sql.ref(col)} = ANY(${ids}::uuid[]) AND deleted_at IS NULL AND (${sql.ref(o1!)} IS NOT NULL OR ${sql.ref(o2!)} IS NOT NULL) FOR UPDATE) o
+      WHERE t.id = o.id RETURNING t.id, o.old),
+    a AS (
+      INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
+      SELECT ${auditRow(c, "task.cascadeDelete", "tasks")}, id, jsonb_build_object('via', ${c.object}::text, 'from', parent), ${c.requestId} FROM del
+      UNION ALL
+      SELECT ${auditRow(c, "task.detached", "tasks")}, id, jsonb_build_object('via', ${c.object}::text, 'column', ${col}::text, 'from', old), ${c.requestId} FROM det)
+    SELECT (SELECT count(*) FROM del) AS deleted, (SELECT count(*) FROM det) AS detached`.execute(trx);
+  return { deletedTasks: Number(r.rows[0]!.deleted), detachedTasks: Number(r.rows[0]!.detached) };
 }
 
 /** 线索转化去向指着被删记录的，清掉链接（K-05 / O-14 / C-15）。 */
-async function clearLeadLinks(trx: Trx, col: "converted_company_id" | "converted_contact_id" | "converted_opportunity_id", ids: string[]) {
-  const r = await sql<{ id: string; from: string }>`
-    UPDATE app.leads l SET ${sql.ref(col)} = NULL FROM (SELECT id, ${sql.ref(col)} AS old FROM app.leads WHERE ${sql.ref(col)} = ANY(${ids}::uuid[]) FOR UPDATE) o
-    WHERE l.id = o.id RETURNING l.id, o.old AS from`.execute(trx);
-  return r.rows;
+async function clearLeadLinks(trx: Trx, c: Ctx, col: "converted_company_id" | "converted_contact_id" | "converted_opportunity_id", ids: string[]) {
+  const r = await sql<{ n: string }>`
+    WITH cl AS (
+      UPDATE app.leads l SET ${sql.ref(col)} = NULL
+      FROM (SELECT id, ${sql.ref(col)} AS old FROM app.leads WHERE ${sql.ref(col)} = ANY(${ids}::uuid[]) FOR UPDATE) o
+      WHERE l.id = o.id RETURNING l.id, o.old),
+    a AS (
+      INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
+      SELECT ${auditRow(c, "lead.linkCleared", "leads")}, id, jsonb_build_object('via', ${c.object}::text, 'column', ${col}::text, 'from', old), ${c.requestId} FROM cl)
+    SELECT count(*) AS n FROM cl`.execute(trx);
+  return { clearedLeads: Number(r.rows[0]!.n) };
+}
+
+/** K-05：删联系人时解除它和商机的关系，每条关系在商机上记一条审计。 */
+async function removeContactLinks(trx: Trx, c: Ctx, ids: string[]) {
+  const r = await sql<{ n: string }>`
+    WITH rm AS (DELETE FROM app.opportunity_contacts WHERE contact_id = ANY(${ids}::uuid[]) RETURNING opportunity_id, contact_id, role_id),
+    a AS (
+      INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
+      SELECT ${auditRow(c, "opportunity.contactRemoved", "opportunities")}, opportunity_id, jsonb_build_object('contactId', contact_id, 'roleId', role_id), ${c.requestId} FROM rm)
+    SELECT count(*) AS n FROM rm`.execute(trx);
+  return { removedContactLinks: Number(r.rows[0]!.n) };
 }
 
 export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: string[], requestId: string): Promise<number> {
   const rows = await lockAll(trx, auth, object, ids);
   for (const r of rows) assertCanDelete(auth, object, r);
-  const extra: AuditEntry[] = [];
-  const effects: Record<string, unknown> = {};
+  const c: Ctx = { auth, object, requestId };
+  const effects: Record<string, number> = {};
   if (object === "leads") {
     if (rows.some((r) => r.converted_at)) throw blocked("已转化的线索不能删");
-    Object.assign(effects, await cascadeTasks(trx, auth, "lead_id", ids));
+    Object.assign(effects, await cascadeTasks(trx, c, "lead_id", ids));
   } else if (object === "companies") {
     // C-15（推定，需求官再核）：公司下还有联系人或商机时不能删，先处理它们
     const used = await sql<{ n: number }>`
       SELECT (SELECT count(*) FROM app.contacts WHERE company_id = ANY(${ids}::uuid[]) AND deleted_at IS NULL)
            + (SELECT count(*) FROM app.opportunities WHERE company_id = ANY(${ids}::uuid[]) AND deleted_at IS NULL) AS n`.execute(trx);
     if (Number(used.rows[0]!.n) > 0) throw blocked("公司下还有联系人或商机，请先删除或移走");
-    Object.assign(effects, await cascadeTasks(trx, auth, "company_id", ids), { clearedLeads: await clearLeadLinks(trx, "converted_company_id", ids) });
+    Object.assign(effects, await cascadeTasks(trx, c, "company_id", ids), await clearLeadLinks(trx, c, "converted_company_id", ids));
   } else if (object === "contacts") {
-    const removed = await sql<{ opportunity_id: string; contact_id: string; role_id: string | null }>`
-      DELETE FROM app.opportunity_contacts WHERE contact_id = ANY(${ids}::uuid[]) RETURNING opportunity_id, contact_id, role_id`.execute(trx);
-    for (const r of removed.rows)
-      extra.push({
-        action: "opportunity.contactRemoved",
-        object: "opportunities",
-        recordId: r.opportunity_id,
-        changes: { contactId: r.contact_id, roleId: r.role_id },
-      });
-    Object.assign(effects, { clearedLeads: await clearLeadLinks(trx, "converted_contact_id", ids) });
+    Object.assign(effects, await removeContactLinks(trx, c, ids), await clearLeadLinks(trx, c, "converted_contact_id", ids));
   } else if (object === "opportunities") {
     const appr = await sql<{ n: number }>`SELECT count(*) AS n FROM app.approvals WHERE opportunity_id = ANY(${ids}::uuid[]) AND deleted_at IS NULL`.execute(
       trx,
     );
     if (Number(appr.rows[0]!.n) > 0) throw blocked("有审批的商机不能删，可以改成输单");
-    Object.assign(effects, await cascadeTasks(trx, auth, "opportunity_id", ids), { clearedLeads: await clearLeadLinks(trx, "converted_opportunity_id", ids) });
+    Object.assign(effects, await cascadeTasks(trx, c, "opportunity_id", ids), await clearLeadLinks(trx, c, "converted_opportunity_id", ids));
   } else if (object === "approvals") {
     // AP-12：申请人只能删自己的草稿和已撤回的；其他状态要有审批管理权
     if (rows.some((r) => !["draft", "withdrawn"].includes(String(r.status))) && !hasCapability(auth.permissions, "approve"))
@@ -93,12 +115,11 @@ export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKe
     .set({ deleted_at: sql`now()`, deleted_by: auth.userId })
     .where("id", "in", ids)
     .execute();
-  // 连带效果记在这批第一条的审计里（同批恢复时据此还原，DQ-02）
-  const batch = ids.length > 1 ? { batch: ids } : {};
+  // 每条主记录一条删除审计；连带效果只记条数（明细是上面按 request_id 写的逐条审计，同批恢复据此还原，DQ-02）
   await auditMany(
     trx,
     auth,
-    [...ids.map((id, i): AuditEntry => ({ action: "record.delete", object, recordId: id, changes: i === 0 ? { ...batch, ...effects } : batch })), ...extra],
+    ids.map((id, i): AuditEntry => ({ action: "record.delete", object, recordId: id, changes: { batchSize: ids.length, ...(i === 0 ? effects : {}) } })),
     requestId,
   );
   return ids.length;

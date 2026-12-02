@@ -105,4 +105,68 @@ describe("删除规则", () => {
     const tl = await j<{ data: { action: string }[] }>(await boss.get(`/v1/records/opportunities/${opp.data.id}/timeline`));
     expect(tl.data.map((e) => e.action)).toContain("opportunity.contactRemoved");
   });
+
+  it("高扇出删除（2 个商机连着 6000 个任务）：连带明细在库里处理，SQL 次数和扇出无关，逐条审计同一 request_id；混一条不能删的整批回滚", async () => {
+    const boss = await as("a", "admin");
+    const me = (await fixtures()).tenants.a.users.admin.id;
+    const co = await j<Created>(await boss.post("/v1/records/companies", { name: "扇出公司", source: "website" }));
+    const mk = async (name: string) =>
+      (await j<Created>(await boss.post("/v1/records/opportunities", { name, companyId: co.data.id, source: "website" }))).data.id;
+    const [o1, o2, small, locked] = [await mk("扇出一"), await mk("扇出二"), await mk("扇出小"), await mk("有审批")];
+    const tasks = (opp: string, n: number, alsoCompany: boolean) =>
+      admin((c) =>
+        c.query(
+          `INSERT INTO app.tasks (tenant_id, name, owner_id, created_by, opportunity_id, company_id)
+           SELECT o.tenant_id, '扇出任务 ' || g, $2, $2, o.id, CASE WHEN $4 THEN o.company_id END FROM app.opportunities o, generate_series(1, $3) g WHERE o.id = $1`,
+          [opp, me, n, alsoCompany],
+        ),
+      );
+    await tasks(o1, 3000, false);
+    await tasks(o2, 2000, false);
+    await tasks(o2, 1000, true); // 同时挂公司：保留并解除商机关联
+    await tasks(small, 1, false);
+    await admin((c) =>
+      c.query(
+        "INSERT INTO app.approvals (tenant_id, name, opportunity_id, topic, owner_id, created_by) SELECT tenant_id, '折扣', id, 'discount', $2, $2 FROM app.opportunities WHERE id = $1",
+        [locked, me],
+      ),
+    );
+    const count = (sqlText: string, args: unknown[]) => admin(async (c) => Number((await c.query<{ n: string }>(sqlText, args)).rows[0]!.n));
+    const live = (opp: string) => count("SELECT count(*) AS n FROM app.tasks WHERE opportunity_id = $1 AND deleted_at IS NULL", [opp]);
+
+    // 混一条有审批的：409，任务一条没动，也没留审计
+    const auditBefore = await count("SELECT count(*) AS n FROM app.audit_log WHERE action LIKE 'task.%'", []);
+    const res = await countedPost(boss, "/v1/records/opportunities/bulk", { ids: [o1, o2, locked], action: "delete" });
+    expect(res.status).toBe(409);
+    expect([await live(o1), await live(o2)]).toEqual([3000, 3000]);
+    expect(await count("SELECT count(*) AS n FROM app.audit_log WHERE action LIKE 'task.%'", [])).toBe(auditBefore);
+
+    // 扇出 1 个任务和 6000 个任务：SQL 次数相同
+    queries = 0;
+    expect((await countedPost(boss, "/v1/records/opportunities/bulk", { ids: [small], action: "delete" })).status).toBe(200);
+    const smallQueries = queries;
+    queries = 0;
+    const heap = process.memoryUsage().heapUsed;
+    const big = await countedPost(boss, "/v1/records/opportunities/bulk", { ids: [o1, o2], action: "delete" });
+    expect(big.status).toBe(200);
+    expect(queries).toBe(smallQueries);
+    expect(process.memoryUsage().heapUsed - heap).toBeLessThan(20 * 1024 * 1024);
+    const rid = big.headers.get("x-request-id");
+    const byAction = await admin(async (c) =>
+      Object.fromEntries(
+        (await c.query<{ action: string; n: string }>("SELECT action, count(*) AS n FROM app.audit_log WHERE request_id = $1 GROUP BY action", [rid])).rows.map(
+          (r) => [r.action, Number(r.n)],
+        ),
+      ),
+    );
+    expect(byAction).toEqual({ "record.delete": 2, "task.cascadeDelete": 5000, "task.detached": 1000 });
+    const head = await admin((c) =>
+      c.query<{ changes: Record<string, unknown> }>(
+        "SELECT changes FROM app.audit_log WHERE request_id = $1 AND action = 'record.delete' ORDER BY id LIMIT 1",
+        [rid],
+      ),
+    );
+    expect(head.rows[0]!.changes).toEqual({ batchSize: 2, deletedTasks: 5000, detachedTasks: 1000, clearedLeads: 0 });
+    expect(await count("SELECT count(*) AS n FROM app.tasks WHERE company_id = $1 AND opportunity_id IS NULL AND deleted_at IS NULL", [co.data.id])).toBe(1000);
+  });
 });
