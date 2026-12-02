@@ -1,5 +1,5 @@
 // 记录页面的数据读写（TanStack Query）。列表参数和地址栏一一对应，刷新、分享链接都能还原。
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import type { Comment } from "../lib/types";
 import type { RecordObject } from "./config";
@@ -51,18 +51,55 @@ export function useRecord(object: RecordObject, id: string | undefined) {
   });
 }
 
-export function useTimeline(object: RecordObject, id: string) {
-  return useQuery({
-    queryKey: [...recordsKey(object), "timeline", id],
-    queryFn: () => api.get<{ data: TimelineEntry[] }>(`/v1/records/${object}/${id}/timeline?pageSize=100`),
+type ListPage = { data: Row[]; labels: Labels; meta: { page: number; pageSize: number; total: number } };
+
+/** 「加载更多」式的列表（看板列、详情里的关联页签）：按页向后取，rows 是已取到的全部，labels 合并。 */
+export function useInfiniteList(object: RecordObject, p: ListParams, enabled = true) {
+  const q = useInfiniteQuery({
+    queryKey: [...recordsKey(object), "infinite", p],
+    queryFn: ({ pageParam }) => api.get<ListPage>(`/v1/records/${object}${qs({ ...p, page: pageParam })}`),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.meta.page * last.meta.pageSize < last.meta.total ? last.meta.page + 1 : undefined),
+    enabled,
   });
+  const pages = q.data?.pages ?? [];
+  const labels: Labels = { users: {}, options: {}, records: {} };
+  for (const pg of pages) for (const k of ["users", "options", "records"] as const) Object.assign(labels[k], pg.labels[k]);
+  return {
+    rows: pages.flatMap((pg) => pg.data),
+    labels,
+    total: pages[0]?.meta.total,
+    isLoading: q.isLoading,
+    hasMore: Boolean(q.hasNextPage),
+    loadMore: () => void q.fetchNextPage(),
+    loadingMore: q.isFetchingNextPage,
+  };
+}
+
+const FEED_PAGE = 50;
+
+/** 动态 / 评论：倒序按页取（接口不给总数，取满一页就当还有）。 */
+function useFeed<T>(key: unknown[], url: string) {
+  const q = useInfiniteQuery({
+    queryKey: key,
+    queryFn: ({ pageParam }) => api.get<{ data: T[] }>(`${url}?pageSize=${FEED_PAGE}&page=${pageParam}`),
+    initialPageParam: 1,
+    getNextPageParam: (last, all) => (last.data.length === FEED_PAGE ? all.length + 1 : undefined),
+  });
+  return {
+    items: (q.data?.pages ?? []).flatMap((pg) => pg.data),
+    hasMore: Boolean(q.hasNextPage),
+    loadMore: () => void q.fetchNextPage(),
+    loadingMore: q.isFetchingNextPage,
+  };
+}
+
+export function useTimeline(object: RecordObject, id: string) {
+  return useFeed<TimelineEntry>([...recordsKey(object), "timeline", id], `/v1/records/${object}/${id}/timeline`);
 }
 
 export function useComments(object: RecordObject, id: string) {
-  return useQuery({
-    queryKey: [...recordsKey(object), "comments", id],
-    queryFn: () => api.get<{ data: Comment[] }>(`/v1/records/${object}/${id}/comments?pageSize=100`),
-  });
+  return useFeed<Comment>([...recordsKey(object), "comments", id], `/v1/records/${object}/${id}/comments`);
 }
 
 export function useMemberOptions() {

@@ -1,5 +1,6 @@
 // 按字段类型给出输入控件：新建表单和详情页行内编辑共用。下拉一律用原版样式的 Select。
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FieldDef } from "../../../shared/objects";
 import { api } from "../lib/api";
@@ -9,14 +10,44 @@ import { Input, Textarea } from "../ui/primitives";
 import { Select } from "../ui/select";
 import { useMemberOptions, type Row } from "./data";
 
-/** 关联记录的候选：按名称排序取前 200 条（够用到 M1B 的远程搜索）。 */
-function useRelationChoices(object: string | undefined) {
+/** 关联记录的候选：服务端按名称搜索（不只在前几页里找），每次取按名称排序的前 50 条。 */
+function useRelationChoices(object: string | undefined, q = "") {
   return useQuery({
-    queryKey: ["records", object, "choices"],
+    queryKey: ["records", object, "choices", q],
     enabled: !!object,
     staleTime: 30_000,
-    queryFn: () => api.get<{ data: Row[] }>(`/v1/records/${object}?pageSize=200&sort=name`),
+    placeholderData: keepPreviousData,
+    queryFn: () => api.get<{ data: Row[] }>(`/v1/records/${object}?pageSize=50&sort=name${q ? `&q=${encodeURIComponent(q)}` : ""}`),
   });
+}
+
+/** 关联字段的下拉：边输边搜；当前值不在这页候选里时单独取它的名字。 */
+function RelationSelect({ field, label, value, onPick }: { field: FieldDef; label: string; value: string; onPick: (v: string) => void }) {
+  const d = useDict();
+  const [q, setQ] = useState("");
+  const [debounced, setDebounced] = useState("");
+  useEffect(() => {
+    const h = setTimeout(() => setDebounced(q.trim()), 250);
+    return () => clearTimeout(h);
+  }, [q]);
+  const choices = useRelationChoices(field.relation, debounced).data?.data ?? [];
+  const inPage = !value || choices.some((r) => r.id === value);
+  const current = useQuery({
+    queryKey: ["records", field.relation, "one", value],
+    enabled: !inPage,
+    queryFn: () => api.get<{ data: Row }>(`/v1/records/${field.relation}/${value}`),
+  });
+  return (
+    <Select
+      aria-label={label}
+      value={value || null}
+      options={choices.map((r) => [r.id, r.name] as [string, string])}
+      valueLabel={current.data?.data.name}
+      placeholder={d.t("common.none")}
+      onSearch={setQ}
+      onValueChange={onPick}
+    />
+  );
 }
 
 export function useFieldChoices(field: FieldDef): [string, string][] | undefined {
@@ -72,6 +103,18 @@ export function FieldInput({
   const d = useDict();
   const choices = useFieldChoices(field);
   const label = given ?? d.field(field.key);
+  if (field.type === "relation")
+    return (
+      <RelationSelect
+        field={field}
+        label={label}
+        value={value}
+        onPick={(v) => {
+          onChange(v);
+          onCommit?.(v);
+        }}
+      />
+    );
   if (choices) {
     return (
       <Select

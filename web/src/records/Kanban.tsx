@@ -10,7 +10,8 @@ import { N } from "../ui/noco.gen";
 import { Badge } from "../ui/primitives";
 import { fmtDateTime, money, recordTitle, useTimeZone } from "./cells";
 import { fieldOf, ui, type RecordObject } from "./config";
-import { useList, useRecordMutations, type Group, type Labels, type ListParams, type Row } from "./data";
+import { LoadMore } from "./activity";
+import { useInfiniteList, useRecordMutations, type Group, type Labels, type ListParams, type Row } from "./data";
 
 const COLUMN_SIZE = 50;
 
@@ -67,9 +68,13 @@ function Column({
   const { t } = useTranslation();
   const board = ui[object].board!;
   const [over, setOver] = useState(false);
-  const list = useList(object, { ...params, filter: { ...params.filter, [board]: optionId }, pageSize: COLUMN_SIZE, sort: "-updatedAt" });
+  // 筛选里选了状态 / 阶段的：不在所选里的列不取卡片（和列头计数同一套筛选）
+  const sel = params.filter?.[board];
+  const inFilter = sel === undefined || sel === null || (Array.isArray(sel) ? sel.length === 0 || sel.includes(optionId) : sel === optionId);
+  const list = useInfiniteList(object, { ...params, filter: { ...params.filter, [board]: optionId }, pageSize: COLUMN_SIZE, sort: "-updatedAt" }, inFilter);
   const o = d.option(optionId);
-  const rows = list.data?.data ?? [];
+  const rows = inFilter ? list.rows : [];
+  const count = group?.count ?? (inFilter ? (list.total ?? rows.length) : 0);
   return (
     <section
       className={`${N.k_column} ${over && dragging ? "ring-2 ring-primary/40" : ""}`}
@@ -93,16 +98,16 @@ function Column({
               : undefined
           }
         >
-          {group?.count ?? rows.length}
+          {count}
         </span>
       </div>
       <div className={N.k_columnBody}>
         {rows.map((r) => (
-          <Card key={r.id} object={object} row={r} labels={list.data?.labels} onDragStart={onDragStart} />
+          <Card key={r.id} object={object} row={r} labels={list.labels} onDragStart={onDragStart} />
         ))}
-        {!list.isLoading && !rows.length && <p className="py-6 text-center text-sm text-muted-foreground">{t("records.kanban.empty")}</p>}
-        {(group?.count ?? 0) > rows.length && (
-          <p className="py-2 text-center text-xs text-muted-foreground">{t("records.kanban.more", { n: (group?.count ?? 0) - rows.length })}</p>
+        {!(inFilter && list.isLoading) && !rows.length && <p className="py-6 text-center text-sm text-muted-foreground">{t("records.kanban.empty")}</p>}
+        {inFilter && list.hasMore && (
+          <LoadMore busy={list.loadingMore} onClick={list.loadMore} label={t("records.kanban.more", { n: Math.max(0, count - rows.length) })} />
         )}
       </div>
     </section>

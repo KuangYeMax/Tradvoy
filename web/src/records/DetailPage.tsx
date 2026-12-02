@@ -9,10 +9,10 @@ import { useToast } from "../ui/feedback";
 import { Icon } from "../ui/icons";
 import { N } from "../ui/noco.gen";
 import { Popover } from "../ui/popover";
-import { Activity } from "./activity";
+import { Activity, LoadMore } from "./activity";
 import { AddressRow, FieldRow, InfoCard } from "./aside";
 import { fieldOf, isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
-import { useList, useRecord, useRecordMutations, type Labels, type Row } from "./data";
+import { useInfiniteList, useList, useRecord, useRecordMutations, type Labels, type Row } from "./data";
 import { RecordTable } from "./table";
 
 const TAB_ICON: Record<string, string> = {
@@ -144,15 +144,12 @@ function MoreMenu({ object, row }: { object: RecordObject; row: Row }) {
 
 function Related({ object, row, tab }: { object: RecordObject; row: Row; tab: "contacts" | "opportunities" }) {
   const companyId = object === "companies" ? row.id : (row.companyId as string | undefined);
-  const list = useList(tab, { filter: companyId ? { companyId } : {}, pageSize: 50 }, !!companyId);
+  const list = useInfiniteList(tab, { filter: companyId ? { companyId } : {}, pageSize: 50 }, !!companyId);
   return (
-    <RecordTable
-      object={tab}
-      rows={list.data?.data ?? []}
-      labels={list.data?.labels}
-      cols={ui[tab].columns.filter((c) => c !== "companyId")}
-      onSort={() => {}}
-    />
+    <>
+      <RecordTable object={tab} rows={list.rows} labels={list.labels} cols={ui[tab].columns.filter((c) => c !== "companyId")} onSort={() => {}} />
+      {list.hasMore && <LoadMore busy={list.loadingMore} onClick={list.loadMore} />}
+    </>
   );
 }
 

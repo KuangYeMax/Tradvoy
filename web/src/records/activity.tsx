@@ -6,6 +6,7 @@ import { useMe } from "../lib/session";
 import { useConfirm } from "../ui/confirm";
 import { useToast } from "../ui/feedback";
 import { Icon } from "../ui/icons";
+import { Button } from "../ui/primitives";
 import { N } from "../ui/noco.gen";
 import { fmtDateTime, useTimeZone } from "./cells";
 import { fieldOf, type RecordObject } from "./config";
@@ -107,13 +108,23 @@ export function Activity({ object, id }: { object: RecordObject; id: string }) {
   const tz = useTimeZone();
   const confirm = useConfirm();
   const me = useMe().data;
-  const timeline = useTimeline(object, id).data?.data ?? [];
-  const comments = useComments(object, id).data?.data ?? [];
+  const tl = useTimeline(object, id);
+  const cm = useComments(object, id);
   const { uncomment } = useRecordMutations(object);
+  // 两路各自分页，合并后只显示两路都已取到的时间段（还有下一页的那路，比它最后一条更早的先不显示），顺序才不会错
+  const cutoff =
+    [tl.hasMore && tl.items.at(-1)?.at, cm.hasMore && cm.items.at(-1)?.createdAt]
+      .filter((x): x is string => !!x)
+      .sort()
+      .at(-1) ?? "";
   const items: Item[] = [
-    ...comments.map((c) => ({ kind: "comment" as const, at: c.createdAt, c })),
-    ...timeline.filter((e) => e.action !== "comment.create").map((e) => ({ kind: "audit" as const, at: e.at, e })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+    ...cm.items.map((c) => ({ kind: "comment" as const, at: c.createdAt, c })),
+    ...tl.items.filter((e) => e.action !== "comment.create").map((e) => ({ kind: "audit" as const, at: e.at, e })),
+  ]
+    .filter((it) => it.at >= cutoff)
+    .sort((a, b) => b.at.localeCompare(a.at));
+  const more = tl.hasMore || cm.hasMore;
+  const loadMore = () => (tl.hasMore && tl.loadMore(), cm.hasMore && cm.loadMore());
   const del = async (c: Comment) => {
     if (await confirm({ title: t("records.detail.deleteComment"), body: c.body.slice(0, 80), confirmText: t("common.delete"), danger: true }))
       uncomment.mutate({ id, commentId: c.id });
@@ -178,6 +189,18 @@ export function Activity({ object, id }: { object: RecordObject; id: string }) {
           </li>
         ))}
       </ol>
+      {more && <LoadMore busy={tl.loadingMore || cm.loadingMore} onClick={loadMore} />}
+    </div>
+  );
+}
+
+export function LoadMore({ busy, onClick, label }: { busy: boolean; onClick: () => void; label?: string }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex justify-center py-2">
+      <Button variant="outline" small disabled={busy} onClick={onClick}>
+        {label ?? t("common.loadMore")}
+      </Button>
     </div>
   );
 }

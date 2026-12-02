@@ -26,6 +26,7 @@
   "failed": "操作失败",
   "deleted": "已删除",
   "noResults": "没有匹配的结果",
+  "loadMore": "加载更多",
   "copy": "复制",
   "copied": "已复制",
   "required": "必填"
@@ -72,7 +73,7 @@
    "empty": "没有记录",
    "moved": "已移到「{{to}}」",
    "total": "合计",
-   "more": "还有 {{n}} 条，用筛选缩小范围"
+   "more": "还有 {{n}} 条，加载更多"
   },
   "import": "导入 CSV",
   "export": "导出 CSV",
