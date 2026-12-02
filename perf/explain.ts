@@ -10,15 +10,16 @@ import { adminClient, appPool } from "../server/db/pool.ts";
 import type { DB } from "../server/db/schema.ts";
 import { DEMO_PASSWORD } from "../scripts/fixtures.ts";
 
-const BIG = /Seq Scan on (leads|companies|contacts|opportunities|tasks|approvals|comments|audit_log)\b/;
+const BIG = /Seq Scan on (leads|companies|contacts|opportunities|tasks|approvals|comments|audit_log|lead_name_grams|lead_custom_filter_terms)\b/;
 const pool = appPool("tradvoy_perf", 2);
 const captured: { label: string; sql: string; params: readonly unknown[] }[] = [];
 let label = "";
 const db = new Kysely<DB>({
   dialect: new PostgresDialect({ pool }),
   log: (e) => {
-    // 只抓业务接口里的只读查询（登录等调用函数的语句会写库，不回放）
-    if (label && e.level === "query" && /^\s*(select|with)\b/i.test(e.query.sql) && !/set_config|app\.\w+\(/.test(e.query.sql))
+    // 只回放只读语句；索引的纯摘要函数可以回放，其他 app 函数默认排除。
+    const sqlForSafeguard = e.query.sql.replaceAll("app.lead_custom_term(", "");
+    if (label && e.level === "query" && /^\s*(select|with)\b/i.test(e.query.sql) && !/set_config|app\.\w+\(/.test(sqlForSafeguard))
       captured.push({ label, sql: e.query.sql, params: e.query.parameters });
   },
 });
@@ -42,7 +43,6 @@ await call("成员候选按姓名搜索", "/v1/members/options?q=a&limit=20");
 await call("线索列表末页", "/v1/records/leads?page=500");
 await call("线索名称搜索", "/v1/records/leads?q=Lead%20777");
 await call("线索按自定义字段筛选", `/v1/records/leads?custom=${enc(JSON.stringify({ cf_perf0001: "v7" }))}`);
-await call("线索名称搜索", "/v1/records/leads?q=Lead%20777");
 await call("线索按来源筛选 + 名称排序", `/v1/records/leads?filter=${enc(JSON.stringify({ source: ["website", "ai"] }))}&sort=name`);
 await call("我负责的线索", "/v1/records/leads?scope=mine");
 const opp = await call("商机列表", "/v1/records/opportunities?pageSize=1");
