@@ -1,5 +1,6 @@
 // 组装 Hono 应用：请求编号 → 语言 → 日志 → 鉴权 → /v1 路由；错误只在这里统一捕获。
 import { bodyLimit } from "hono/body-limit";
+import { HTTPException } from "hono/http-exception";
 import { uploadGate } from "./http/limits.ts";
 import { routePath } from "hono/route";
 import { randomUUID } from "node:crypto";
@@ -57,7 +58,9 @@ export function buildApp(db: Kysely<DB>, opts: { logger?: Logger } = {}): OpenAP
   app.use("/v1/*", (c, next) => (c.req.method === "POST" && c.req.path === "/v1/attachments" ? next() : jsonLimit(c, next)));
 
   app.onError((e, c) => {
-    const err = e instanceof AppError ? e : fromDatabase(e);
+    // JSON 解析和媒体类型校验发生在 schema 校验前，仍使用 /v1 已有的统一错误；不记录请求体。
+    const invalidRequest = e instanceof HTTPException && (e.status === 400 || e.status === 415);
+    const err = e instanceof AppError ? e : invalidRequest ? new AppError("VALIDATION_FAILED") : fromDatabase(e);
     if (err instanceof AppError) return c.json(errorBody(err, c.var.locale, c.var.requestId), err.status as 400);
     c.var.log.error({ err: { message: (e as Error).message, stack: (e as Error).stack } }, "未处理的错误");
     return c.json(errorBody(new AppError("INTERNAL"), c.var.locale, c.var.requestId), 500);
