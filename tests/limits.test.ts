@@ -84,14 +84,20 @@ describe("登录计数后台清理（不在请求路径）", () => {
     const left = await admin((c) => c.query<{ k: string }>("SELECT left(key, 4) AS k FROM app.login_attempts"));
     expect(left.rows.every((r) => r.k === "new:")).toBe(true);
     expect(left.rows).toHaveLength(10);
-    // 计划走时间索引，不扫全表
+    // 计划走时间索引，不扫全表（默认规划参数；表里还有大量未过期的计数时也一样）
     const plan = await admin(async (c) => {
-      await c.query("SET enable_seqscan = off");
-      return (await c.query("EXPLAIN SELECT key FROM app.login_attempts WHERE window_start < now() - interval '1 hour' ORDER BY window_start LIMIT 1000")).rows
+      await c.query("INSERT INTO app.login_attempts (key, window_start, n) SELECT 'live:' || g, now(), 1 FROM generate_series(1, 20000) g");
+      await c.query("ANALYZE app.login_attempts");
+      return (
+        await c.query(
+          "EXPLAIN SELECT key FROM app.login_attempts WHERE window_start < now() - interval '1 hour' ORDER BY window_start LIMIT 1000 FOR UPDATE SKIP LOCKED",
+        )
+      ).rows
         .map((r) => Object.values(r)[0])
         .join("\n");
     });
     expect(plan).toMatch(/login_attempts_window/);
+    await admin((c) => c.query("DELETE FROM app.login_attempts WHERE key LIKE 'live:%'"));
     // 请求路径里的占额度函数不再含清理语句
     const src = await admin((c) => c.query<{ s: string }>("SELECT prosrc AS s FROM pg_proc WHERE proname = 'login_attempt_reserve'"));
     expect(src.rows[0]!.s).not.toMatch(/DELETE/i);
