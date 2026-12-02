@@ -1,0 +1,57 @@
+# 开发约定（人和 AI 都照这个来）
+
+先读 `ARCHITECTURE.md`。改了目录、流程、接口，同一个 PR 里更新它。
+
+## 本地运行
+
+```bash
+pnpm install
+bash scripts/make-env.sh          # 生成 .env（随机口令，不进仓库）
+pnpm db:up                        # 起本仓库自己的 PG17（.pgdata，端口 55447），不碰共享集群
+pnpm seed                         # 迁移 + 演示账号（admin.a@tradvoy.local / Tradvoy#2026 等）
+pnpm dev:server & pnpm dev:web    # 接口 8817，前端开发服务器代理 /v1
+pnpm check                        # 提交前：lint、format、typecheck、行数、契约、行级安全、测试
+```
+
+## 编码
+
+- TypeScript 严格模式；文件名小写短横线；React 组件 PascalCase；类型用 `type`。
+- **单文件不超过 500 行**（生成文件、词条除外），`pnpm check:lines` 卡住。超了就按职责拆。
+- **同一段逻辑只留一处**。记录类对象（线索、公司、联系人、商机、任务）共用 `server/modules/records/`，差异写在字段登记表 `shared/objects.ts`。
+- 注释只写「为什么」，不复述代码。
+- 表名、列名只能来自字段登记表，绝不拼接用户输入。
+- 不写定时全量重读；统计用 SQL 聚合；列表必须分页且有索引（需求 §2.3）。
+
+## 错误处理
+
+- 统一用 `AppError(code)` 抛出，码在 `shared/errors.ts` 登记（HTTP 状态、中英文提示、什么时候出现）。新码要跑 `pnpm gen:contract`。
+- **只在边界捕获**：HTTP 由 `app.onError` 统一转成 `{ error: { code, message, requestId, details } }`；数据库错误由 `fromDatabase` 翻译。业务代码里不要 try/catch 后吞掉。
+- 校验失败统一 `VALIDATION_FAILED`，`details` 给出字段和中文原因。
+
+## 日志
+
+- pino 结构化 JSON；请求日志自动带 `requestId`、`tenantId`、`userId`。
+- 用 `c.var.log`，不要 `console.log`。
+- **禁止记录**密码、令牌、API 密钥、Cookie、邮件正文；`server/http/logger.ts` 的脱敏列表兜底，`tests/logging.test.ts` 验证。
+
+## 数据库
+
+- 迁移放 `db/migrations/NNN_说明.sql`，一个文件一个事务；已合入主分支的迁移不改，只追加。
+- 新业务表必须：`tenant_id`、复合外键、每个外键有索引、RLS + FORCE + 策略、给 `tradvoy_app` 的最小授权。`pnpm check:rls` 会查。
+- 只用 `tradvoy_` 开头的库；`scripts/reset-db.sh` 拒绝别的库名。
+
+## 接口
+
+- 一律 `/v1` 前缀，用 `defineRoute` 定义（自动带上统一错误响应），输入输出都是 zod schema，必须写 `summary`。
+- 改了接口跑 `pnpm gen:contract`，把 `docs/openapi.json`、`docs/error-codes.md` 一起提交；CI 的 `check:contract` 发现漂移就失败。
+
+## 测试
+
+- 集成测试连真数据库 `tradvoy_test`（每次测试前重建），测接口行为，不测内部实现。
+- 涉及隔离、权限的功能必须有「别家公司 / 无权限的人做不到」的用例。
+
+## 提交与分支
+
+- 中文 Conventional Commits：`feat: 线索转化一次提交`、`fix: 邮件匹配未走索引`、`perf:`、`docs:`、`test:`、`chore:`。
+- main 只通过 PR 合入，CI 不过不能合；每个里程碑一个分支（`m0-foundation`、`m1-...`），堆叠 PR 只用 merge 更新，不 force-push。
+- 密钥只放环境变量，`.env.example` 列出名字，不提交 `.env`。
