@@ -21,8 +21,8 @@ const ds = await __unstable__loadDesignSystem(`@import "tailwindcss"; @import "t
 const own = ["extra.css", "tv.css", "components.css"].map((f) => readFileSync(join(STYLES, f), "utf8")).join("\n");
 const esc = (c: string) => c.replace(/[^a-zA-Z0-9_-]/g, (m) => `\\${m}`);
 const ownDefines = (c: string) => new RegExp(`\\.${esc(esc(c))}(?![\\w-])`).test(own);
-const marker = (c: string) => /^(group|peer)(\/[\w-]+)?$/.test(c) || HOOKS.has(c);
-// 原版页面结构里只做定位钩子、本身没有样式的类名
+const marker = (c: string) => /^(group|peer)(\/[\w-]+)?$/.test(c) || /^lucide(-[\w-]+)?$/.test(c) || HOOKS.has(c);
+// 原版页面结构里只做定位钩子、本身没有样式的类名（图标库自带的 lucide-* 类也是钩子）
 const HOOKS = new Set(["crm-page-main"]);
 // 模板拼出来的前缀（如 tv-alert-${tone}）：自有样式里有这个前缀的类就算有
 const prefixDefined = (c: string) => c.endsWith("-") && own.includes(`.${c}`);
