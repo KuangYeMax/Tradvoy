@@ -1,4 +1,5 @@
-# 启用方法：复制到 .github/workflows/ci.yml（推送需要带 workflow 权限的令牌，开发 bot 的令牌没有，需况野操作）
+# 启用方法：复制到 .github/workflows/ci.yml（推送需要带 workflow 权限的令牌，开发 bot 的令牌没有，需况野操作）。
+# 和现行工作流的差别只在「前端构建」一步：原来判断根目录 index.html，永远为假，前端构建从没跑过。
 name: ci
 on:
   pull_request:
@@ -52,7 +53,10 @@ jobs:
         run: pnpm check:rls
       - name: 测试
         run: pnpm test
-      - name: 前端构建（有入口时）
-        run: test ! -f index.html || pnpm build
+      # 前端入口是 web/index.html（不是根目录 index.html）。M0 还没有前端，这一步如实打印跳过；
+      # 从 m1-shell 起入口存在，构建和类名检查必须执行（见 m1-shell 上的同名文件，那里不再有条件）。
+      - name: 前端类名检查与构建
+        run: |
+          if [ -f web/index.html ]; then pnpm check:classes && pnpm build; else echo "本批没有前端入口 web/index.html，跳过前端构建"; fi
       - name: 依赖安全审计
         run: pnpm audit --prod --audit-level high
