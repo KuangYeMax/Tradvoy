@@ -4427,6 +4427,23 @@
             "required": false,
             "name": "status",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name",
+                "joinedAt",
+                "-joinedAt"
+              ],
+              "default": "joinedAt",
+              "description": "排序：姓名 / 加入时间，前缀 - 为倒序"
+            },
+            "required": false,
+            "description": "排序：姓名 / 加入时间，前缀 - 为倒序",
+            "name": "sort",
+            "in": "query"
           }
         ],
         "responses": {

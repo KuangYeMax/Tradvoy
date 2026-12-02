@@ -1,4 +1,5 @@
-// 数据表（原版 data-table 结构）：表头（可排序列）、行、底部「每页行数 + 翻页」条。数据在前端分页（设置类小表）。
+// 数据表（原版 data-table 结构）：表头（可排序列）、行、底部「每页行数 + 翻页」条。
+// 默认在前端分页排序（只适合确定很小的表）；传 server 时翻页、每页行数、排序都交给服务端查询，总数用服务端的 meta.total。
 import { useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { N } from "./noco.gen";
@@ -6,28 +7,47 @@ import { N } from "./noco.gen";
 export type Column<T> = { key: string; title: ReactNode; render: (row: T) => ReactNode; align?: "right"; sort?: (row: T) => string };
 const pageSizes = [10, 20, 50, 100];
 
+/** 服务端分页：page 从 1 开始；sort 形如 "name" / "-name"。 */
+export type ServerPaging = {
+  page: number;
+  pageSize: number;
+  total: number;
+  sort?: string;
+  onChange: (next: { page: number; pageSize: number; sort?: string }) => void;
+};
+
 export function DataTable<T>({
   columns,
   rows,
   rowKey,
   empty = "暂无数据",
   footer = true,
+  server,
 }: {
   columns: Column<T>[];
   rows: T[];
   rowKey: (r: T) => string;
   empty?: string;
   footer?: boolean;
+  server?: ServerPaging;
 }) {
-  const [sort, setSort] = useState<{ key: string; desc: boolean }>();
-  const [pageSize, setPageSize] = useState(20);
-  const [page, setPage] = useState(0);
+  const [localSort, setLocalSort] = useState<{ key: string; desc: boolean }>();
+  const [localSize, setLocalSize] = useState(20);
+  const [localPage, setLocalPage] = useState(0);
+  const sort = server ? (server.sort ? { key: server.sort.replace(/^-/, ""), desc: server.sort.startsWith("-") } : undefined) : localSort;
+  const pageSize = server ? server.pageSize : localSize;
   const by = columns.find((c) => c.key === sort?.key)?.sort;
-  const sorted = by ? [...rows].sort((a, b) => by(a).localeCompare(by(b), "zh-CN") * (sort?.desc ? -1 : 1)) : rows;
-  const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const current = Math.min(page, pages - 1);
-  const shown = footer ? sorted.slice(current * pageSize, (current + 1) * pageSize) : sorted;
-  const toggle = (key: string) => setSort(sort?.key === key ? { key, desc: !sort.desc } : { key, desc: false });
+  const sorted = !server && by ? [...rows].sort((a, b) => by(a).localeCompare(by(b), "zh-CN") * (sort?.desc ? -1 : 1)) : rows;
+  const pages = Math.max(1, Math.ceil((server ? server.total : sorted.length) / pageSize));
+  const current = Math.min(server ? server.page - 1 : localPage, pages - 1);
+  const shown = footer && !server ? sorted.slice(current * pageSize, (current + 1) * pageSize) : sorted;
+  const setPage = (p: number) => (server ? server.onChange({ page: p + 1, pageSize, sort: server.sort }) : setLocalPage(p));
+  const setPageSize = (n: number) => (server ? server.onChange({ page: 1, pageSize: n, sort: server.sort }) : (setLocalSize(n), setLocalPage(0)));
+  const toggle = (key: string) => {
+    const next = sort?.key === key ? { key, desc: !sort.desc } : { key, desc: false };
+    if (server) server.onChange({ page: 1, pageSize, sort: `${next.desc ? "-" : ""}${key}` });
+    else setLocalSort(next);
+  };
   const nav: [string, number, boolean][] = [
     ["chevrons-left", 0, current === 0],
     ["chevron-left", current - 1, current === 0],
@@ -91,7 +111,7 @@ export function DataTable<T>({
                     aria-label="每页行数"
                     className={`${N.pageSizeTrigger} w-[70px]`}
                     value={pageSize}
-                    onChange={(e) => (setPageSize(Number(e.target.value)), setPage(0))}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
                   >
                     {pageSizes.map((n) => (
                       <option key={n} value={n}>

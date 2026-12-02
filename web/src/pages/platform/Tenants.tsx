@@ -1,5 +1,5 @@
 // 平台管理 → 公司开通（新增，MT-06）。平台管理员看不到任何公司的业务数据。
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import type { PlatformTenant } from "../../lib/types";
@@ -118,7 +118,13 @@ export function Tenants() {
   const qc = useQueryClient();
   const toast = useToast();
   const [open, setOpen] = useState(false);
-  const { data } = useQuery({ queryKey: ["platform-tenants"], queryFn: () => api.get<{ data: PlatformTenant[] }>("/v1/platform/tenants") });
+  // 公司列表服务端分页（平台级，公司数不设上限）
+  const [paging, setPaging] = useState({ page: 1, pageSize: 20 });
+  const { data } = useQuery({
+    queryKey: ["platform-tenants", paging],
+    queryFn: () => api.get<{ data: PlatformTenant[]; meta: { total: number } }>(`/v1/platform/tenants?page=${paging.page}&pageSize=${paging.pageSize}`),
+    placeholderData: keepPreviousData,
+  });
   const rows = data?.data ?? [];
   const toggle = async (t: PlatformTenant) => {
     const stop = t.status === "active";
@@ -145,6 +151,7 @@ export function Tenants() {
       <DataTable
         rowKey={(t) => t.id}
         rows={rows}
+        server={{ page: paging.page, pageSize: paging.pageSize, total: data?.meta.total ?? 0, onChange: ({ page, pageSize }) => setPaging({ page, pageSize }) }}
         columns={[
           { key: "name", title: "公司", render: (t) => <div className="font-medium">{t.name}</div> },
           { key: "no", title: "公司编号", render: (t) => <span className="tv-mono text-muted-foreground">{String(t.no).padStart(4, "0")}</span> },

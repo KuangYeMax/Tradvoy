@@ -1,5 +1,5 @@
 // 用户管理（原版 1:1）+ 邀请成员与待接受的邀请（新增，按公司）。
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { roleLabel } from "../../lib/roles";
@@ -9,6 +9,7 @@ import type { Invitation, Member, Role } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
 import { Menu, useMenu } from "../../shell/Menu";
 import { useToast } from "../../ui/feedback";
+import { Icon } from "../../ui/icons";
 import { N } from "../../ui/noco.gen";
 import { Page } from "../../ui/page";
 import { Badge, Button, Card, IconButton } from "../../ui/primitives";
@@ -127,9 +128,22 @@ export function Users() {
   const { data: me } = useMe();
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<Dialog>(params.get("invite") ? { kind: "invite" } : undefined);
-  const members = useQuery({ queryKey: ["members"], queryFn: () => api.get<{ data: Member[] }>("/v1/members") });
+  // 翻页、每页行数、排序、筛选都是服务端查询（成员可能远多于一页）
+  const [query, setQuery] = useState<{ page: number; pageSize: number; sort?: string; status?: string; roleId?: string }>({
+    page: 1,
+    pageSize: 20,
+    sort: "name",
+  });
+  const qs = new URLSearchParams(Object.entries(query).flatMap(([k, v]) => (v === undefined ? [] : [[k, String(v)]]))).toString();
+  const members = useQuery({
+    queryKey: ["members", query],
+    queryFn: () => api.get<{ data: Member[]; meta: { total: number } }>(`/v1/members?${qs}`),
+    placeholderData: keepPreviousData,
+  });
   const roles = useQuery({ queryKey: ["roles"], queryFn: () => api.get<{ data: Role[] }>("/v1/roles") });
-  const rows = [...(members.data?.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const rows = members.data?.data ?? [];
+  const total = members.data?.meta.total ?? 0;
+  const filter = useMenu();
   const close = () => {
     setDialog(undefined);
     if (params.get("invite")) setParams({});
@@ -141,7 +155,46 @@ export function Users() {
       desc="管理账户、角色及登录会话。新账户默认选中成员角色，可替换或移除；没有角色的账户仅保留账户基础功能。"
       actions={
         <>
-          <IconButton icon="funnel" label="筛选" className={N.filterButton} />
+          <div className="relative" ref={filter.ref}>
+            <IconButton
+              icon="funnel"
+              label="筛选"
+              className={N.filterButton}
+              aria-pressed={Boolean(query.status || query.roleId)}
+              onClick={() => filter.setOpen(!filter.open)}
+            />
+            {filter.open && (
+              <Menu
+                onClose={() => filter.setOpen(false)}
+                entries={[
+                  { label: "状态" },
+                  ...(
+                    [
+                      [undefined, "全部"],
+                      ["active", "启用"],
+                      ["disabled", "停用"],
+                    ] as const
+                  ).map(([v, text]) => ({
+                    text,
+                    right: query.status === v ? <Icon name="check" className="size-4 text-primary" /> : undefined,
+                    onSelect: () => setQuery({ ...query, page: 1, status: v }),
+                  })),
+                  "-",
+                  { label: "角色" },
+                  {
+                    text: "全部角色",
+                    right: !query.roleId ? <Icon name="check" className="size-4 text-primary" /> : undefined,
+                    onSelect: () => setQuery({ ...query, page: 1, roleId: undefined }),
+                  },
+                  ...roleList.map((r) => ({
+                    text: roleLabel(r),
+                    right: query.roleId === r.id ? <Icon name="check" className="size-4 text-primary" /> : undefined,
+                    onSelect: () => setQuery({ ...query, page: 1, roleId: r.id }),
+                  })),
+                ]}
+              />
+            )}
+          </div>
           <Button variant="outline" icon="mail" onClick={() => setDialog({ kind: "invite" })}>
             邀请用户
           </Button>
@@ -154,6 +207,7 @@ export function Users() {
       <DataTable
         rowKey={(r) => r.userId}
         rows={rows}
+        server={{ page: query.page, pageSize: query.pageSize, total, sort: query.sort, onChange: (next) => setQuery({ ...query, ...next }) }}
         empty={members.isLoading ? "加载中…" : "暂无用户"}
         columns={[
           { key: "name", title: "姓名", render: (r) => r.name, sort: (r) => r.name },
@@ -164,7 +218,7 @@ export function Users() {
         ]}
       />
       <PendingInvitations roles={roleList} tenantName={me?.tenant?.name ?? ""} />
-      <p className={N.pageNote}>共 {rows.length} 位用户</p>
+      <p className={N.pageNote}>共 {total} 位用户</p>
       {dialog?.kind === "invite" && <InviteDialog roles={roleList} tenantName={me?.tenant?.name ?? ""} onClose={close} />}
       {dialog?.kind === "create" && <CreateUserDialog roles={roleList} onClose={close} />}
       {dialog?.kind === "role" && <RoleDialog roles={roleList} member={dialog.member} onClose={close} />}

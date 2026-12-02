@@ -118,4 +118,32 @@ describe("成员管理保护（P-04、A-08）", () => {
     expect(hit.data.map((m) => m.id)).toEqual([rep.id]);
     expect((await boss.get("/v1/members/options?limit=500")).status).toBe(400);
   });
+
+  it("成员列表真分页：超过默认一页的成员能翻到，总数是服务端聚合的，按姓名排序", async () => {
+    const boss = await as("b", "admin");
+    const roles = await j<{ data: { id: string; key: string }[] }>(await boss.get("/v1/roles"));
+    const repRole = roles.data.find((r) => r.key === "sales-representative")!.id;
+    const tag = Date.now().toString(36);
+    for (let i = 0; i < 23; i++)
+      expect(
+        (
+          await boss.post("/v1/members", {
+            name: `翻页${tag}-${String(i).padStart(2, "0")}`,
+            email: `page.${tag}.${i}@example.com`,
+            password: "Paging#2026",
+            roleId: repRole,
+          })
+        ).status,
+      ).toBe(201);
+    type MemberPage = { data: { name: string }[]; meta: { total: number } };
+    const p1 = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=name&pageSize=20`));
+    const p2 = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=name&pageSize=20&page=2`));
+    expect(p1.meta.total).toBe(23);
+    expect(p1.data).toHaveLength(20);
+    expect(p2.data.map((m) => m.name)).toEqual([`翻页${tag}-20`, `翻页${tag}-21`, `翻页${tag}-22`]);
+    const desc = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=-name&pageSize=1`));
+    expect(desc.data[0].name).toBe(`翻页${tag}-22`);
+    const beyond = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&page=9`));
+    expect(beyond).toMatchObject({ data: [], meta: { total: 23 } });
+  });
 });
