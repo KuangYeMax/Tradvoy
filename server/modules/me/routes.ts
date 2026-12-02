@@ -1,5 +1,6 @@
 // 个人资料、外观与语言（A-04/A-05/I18N-02）和个人 API 密钥（A-07：明文只在生成时显示一次）。
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { sql } from "kysely";
 import { requireTenant } from "../../http/auth.ts";
 import { API_KEY_PREFIX } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
@@ -60,14 +61,15 @@ export function meRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireTenant(c);
     const v = c.req.valid("json");
     await inTenant(db, auth, async (trx) => {
-      const cur = await trx.selectFrom("app.users").select("appearance").where("id", "=", auth.userId).executeTakeFirstOrThrow();
+      if (v.name === undefined && v.locale === undefined && v.appearance === undefined) return;
       await trx
         .updateTable("app.users")
-        .set({
+        .set((eb) => ({
           ...(v.name && { name: v.name }),
           ...(v.locale !== undefined && { locale: v.locale }),
-          ...(v.appearance && { appearance: JSON.stringify({ ...cur.appearance, ...v.appearance }) }),
-        })
+          // PostgreSQL 对最新行版本合并，不用先读再写覆盖其他请求修改的键。
+          ...(v.appearance && { appearance: sql<string>`${eb.ref("appearance")} || ${JSON.stringify(v.appearance)}::jsonb` }),
+        }))
         .where("id", "=", auth.userId)
         .execute();
     });
