@@ -1,7 +1,7 @@
 // 公司上下文：每个业务请求在一个事务里先 set_config('app.tenant_id' / 'app.user_id', …, true)，行级安全据此过滤。
 import { sql, type Kysely, type Transaction } from "kysely";
 import { AppError, fromDatabase } from "../http/errors.ts";
-import type { DataRule } from "../../shared/data-rules.ts";
+import { condProblem, MAX_RULES_PER_TENANT, type DataRule } from "../../shared/data-rules.ts";
 import type { Auth } from "../http/env.ts";
 import type { DB } from "./schema.ts";
 
@@ -30,21 +30,43 @@ export function inTenant<T>(db: Kysely<DB>, auth: Auth, fn: (trx: Trx) => Promis
 /** 本人或本人角色适用的启用规则（P-10）。一个请求只取一次。 */
 export async function loadRules(trx: Trx, userId: string, roleId: string | null): Promise<DataRule[]> {
   const rows = await trx
-    .selectFrom("app.data_rules")
-    .select(["id", "kind", "key", "name", "object", "user_ids", "role_ids", "ops"])
-    .where("enabled", "=", true)
-    .where((eb) => eb.or([sql<boolean>`user_ids @> ARRAY[${userId}]::uuid[]`, ...(roleId ? [sql<boolean>`role_ids @> ARRAY[${roleId}]::uuid[]`] : [])]))
+    .selectFrom("app.data_rules as r")
+    .select(["r.id", "r.kind", "r.key", "r.name", "r.object", "r.ops"])
+    .where("r.enabled", "=", true)
+    .where((eb) =>
+      eb.or([
+        eb.exists(
+          eb
+            .selectFrom("app.data_rule_members as m")
+            .select("m.rule_id")
+            .whereRef("m.tenant_id", "=", "r.tenant_id")
+            .whereRef("m.rule_id", "=", "r.id")
+            .where("m.user_id", "=", userId),
+        ),
+        ...(roleId
+          ? [
+              eb.exists(
+                eb
+                  .selectFrom("app.data_rule_roles as t")
+                  .select("t.rule_id")
+                  .whereRef("t.tenant_id", "=", "r.tenant_id")
+                  .whereRef("t.rule_id", "=", "r.id")
+                  .where("t.role_id", "=", roleId),
+              ),
+            ]
+          : []),
+      ]),
+    )
+    .limit(MAX_RULES_PER_TENANT + 1)
     .execute();
-  return rows.map((r) => ({
-    id: r.id,
-    kind: r.kind as DataRule["kind"],
-    key: r.key,
-    name: r.name,
-    object: r.object as DataRule["object"],
-    userIds: r.user_ids,
-    roleIds: r.role_ids,
-    ops: r.ops as DataRule["ops"],
-  }));
+  if (rows.length > MAX_RULES_PER_TENANT) throw new AppError("INTERNAL");
+  return rows.map((r) => {
+    const object = r.object as DataRule["object"];
+    const ops = r.ops as DataRule["ops"];
+    // 历史配置不合法时拒绝，不能静默漏掉一条限制规则。
+    for (const scope of Object.values(ops)) if (scope?.type === "filter" && condProblem(object, scope.filter)) throw new AppError("INTERNAL");
+    return { id: r.id, kind: r.kind as DataRule["kind"], key: r.key, name: r.name, object, ops };
+  });
 }
 
 /** 只带用户身份、不带公司（平台管理、我的公司列表、接受邀请等走 SECURITY DEFINER 函数的场景）。 */

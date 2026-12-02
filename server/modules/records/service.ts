@@ -9,6 +9,7 @@ import { audit, diff } from "../audit/audit.ts";
 import { mergeCustom, type FieldDefRow } from "../custom-fields/values.ts";
 import { assertCanCreate, assertCanDelete, assertCanEdit, viewFilter } from "./scope.ts";
 import { getRecord, loose, toApi, type RawRow } from "./repo.ts";
+import { assertVisibleRefs } from "./project.ts";
 
 type TenantAuth = Auth & { tenantId: string };
 type Input = Record<string, unknown> & { custom?: Record<string, unknown> };
@@ -83,6 +84,7 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
     values.currency = (await trx.selectFrom("app.tenants").select("currency").executeTakeFirstOrThrow()).currency; // S-01 默认币种
   }
   await resolveOptions(trx, object, values, null);
+  await assertVisibleRefs(trx, auth, object, values);
   const defs = await fieldDefs(trx, object);
   const custom = mergeCustom(defs, {}, input.custom, true);
   await assertUnique(trx, auth, object, defs, custom, null);
@@ -103,6 +105,7 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   for (const f of objects[object].fields)
     if (f.required && values[f.column] === null) throw new AppError("VALIDATION_FAILED", {}, [{ path: f.key, message: "必填" }]);
   await resolveOptions(trx, object, values, before);
+  await assertVisibleRefs(trx, auth, object, values, before);
   if (input.custom) {
     const defs = await fieldDefs(trx, object);
     const custom = mergeCustom(defs, before.custom, input.custom, false);

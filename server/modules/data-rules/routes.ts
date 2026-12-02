@@ -1,14 +1,15 @@
 // 数据规则（P-10）：默认访问 / 共享 / 限制三类，管理员维护。保存时带版本号，别人先改过就 409（RULE_VERSION_CONFLICT）。
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { condProblem, ruleKinds, ruleOps, type Cond, type DataRule, type RuleScope } from "../../../shared/data-rules.ts";
+import { condProblem, MAX_SCOPE_VALUES, ruleKinds, ruleOps, type Cond, type DataRule, type RuleScope } from "../../../shared/data-rules.ts";
 import { objectKeys, type ObjectKey } from "../../../shared/permissions.ts";
 import { requireAdmin } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
-import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
+import { body, defineRoute, json, Ok, pageOf, Paging, z } from "../../http/openapi.ts";
 import { inTenant, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
+import { allocateSlot, replaceSubjects, subjectColumns } from "./subjects.ts";
 
 const tags = ["用户与角色"];
 const Scope = z
@@ -16,7 +17,7 @@ const Scope = z
     z.object({ type: z.literal("all") }),
     z.object({ type: z.literal("own") }),
     z.object({ type: z.literal("created") }),
-    z.object({ type: z.literal("ids"), ids: z.array(z.uuid()).max(500) }),
+    z.object({ type: z.literal("ids"), ids: z.array(z.uuid()).max(MAX_SCOPE_VALUES) }),
     z.object({ type: z.literal("filter"), filter: z.unknown().describe("条件：{all:[…]} / {any:[…]} / {field, op, value}，见 shared/data-rules.ts") }),
   ])
   .openapi("DataRuleScope");
@@ -38,7 +39,8 @@ const list = defineRoute({
   path: "/v1/data-rules",
   tags,
   summary: "数据规则列表（P-10）",
-  responses: { 200: json(z.object({ data: z.array(Rule) })) },
+  request: { query: Paging },
+  responses: { 200: json(pageOf(Rule, "DataRulePage")) },
 });
 const create = defineRoute({
   method: "post",
@@ -101,7 +103,25 @@ async function validate(trx: Trx, object: ObjectKey, ops: Partial<Record<string,
 export function dataRuleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireAdmin(c);
-    const rows = await inTenant(db, auth, (trx) => trx.selectFrom("app.data_rules").selectAll().orderBy("kind").orderBy("created_at").execute());
+    const { page, pageSize } = c.req.valid("query");
+    const { rows, total } = await inTenant(db, auth, async (trx) => {
+      const set = trx.selectFrom("app.data_rules").where("tenant_id", "=", auth.tenantId);
+      // 先比较页号，避免极大页码传给数据库 OFFSET。
+      const count = Number((await set.select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow()).n);
+      const items =
+        page > Math.ceil(count / pageSize)
+          ? []
+          : await set
+              .selectAll("app.data_rules")
+              .select(subjectColumns)
+              .orderBy("kind")
+              .orderBy("created_at")
+              .orderBy("id")
+              .limit(pageSize)
+              .offset((page - 1) * pageSize)
+              .execute();
+      return { rows: items, total: count };
+    });
     return c.json(
       {
         data: rows.map((r) => ({
@@ -117,6 +137,7 @@ export function dataRuleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
           version: r.version,
           updatedAt: new Date(r.updated_at).toISOString(),
         })),
+        meta: { page, pageSize, total },
       },
       200,
     );
@@ -127,6 +148,7 @@ export function dataRuleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const v = c.req.valid("json");
     const r = await inTenant(db, auth, async (trx) => {
       await validate(trx, v.object, v.ops as Partial<Record<string, RuleScope>>, v.userIds, v.roleIds);
+      const slot = await allocateSlot(trx, auth.tenantId);
       const row = await trx
         .insertInto("app.data_rules")
         .values({
@@ -135,14 +157,14 @@ export function dataRuleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
           kind: v.kind,
           name: v.name,
           object: v.object,
-          user_ids: v.userIds,
-          role_ids: v.roleIds,
+          slot,
           ops: JSON.stringify(v.ops),
           enabled: v.enabled,
           created_by: auth.userId,
         })
         .returning(["id", "version"])
         .executeTakeFirstOrThrow();
+      await replaceSubjects(trx, auth.tenantId, row.id, v.userIds, v.roleIds);
       await audit(trx, auth, { action: "dataRule.create", object: "data_rules", recordId: row.id, changes: v }, c.var.requestId);
       return row;
     });
@@ -154,7 +176,13 @@ export function dataRuleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const { id } = c.req.valid("param");
     const { version, ...v } = c.req.valid("json");
     const r = await inTenant(db, auth, async (trx) => {
-      const before = await trx.selectFrom("app.data_rules").selectAll().where("id", "=", id).forUpdate().executeTakeFirst();
+      const before = await trx
+        .selectFrom("app.data_rules")
+        .selectAll("app.data_rules")
+        .select(subjectColumns)
+        .where("id", "=", id)
+        .forUpdate()
+        .executeTakeFirst();
       if (!before) throw new AppError("NOT_FOUND");
       if (before.version !== version) throw new AppError("RULE_VERSION_CONFLICT");
       const object = (v.object ?? before.object) as ObjectKey;
@@ -165,8 +193,6 @@ export function dataRuleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
           ...(v.kind ? { kind: v.kind } : {}),
           ...(v.name ? { name: v.name } : {}),
           ...(v.object ? { object: v.object } : {}),
-          ...(v.userIds ? { user_ids: v.userIds } : {}),
-          ...(v.roleIds ? { role_ids: v.roleIds } : {}),
           ...(v.ops ? { ops: JSON.stringify(v.ops) } : {}),
           ...(v.enabled !== undefined ? { enabled: v.enabled } : {}),
           version: before.version + 1,
@@ -174,6 +200,7 @@ export function dataRuleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
         .where("id", "=", id)
         .returning("version")
         .executeTakeFirstOrThrow();
+      await replaceSubjects(trx, auth.tenantId, id, v.userIds, v.roleIds);
       await audit(trx, auth, { action: "dataRule.update", object: "data_rules", recordId: id, changes: { before, after: v } }, c.var.requestId);
       return row;
     });

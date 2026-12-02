@@ -55,8 +55,7 @@ export interface DataRulesTable extends TenantScoped {
   key: string;
   name: string;
   object: string;
-  user_ids: ColumnType<string[], string[] | undefined, string[]>;
-  role_ids: ColumnType<string[], string[] | undefined, string[]>;
+  slot: number;
   ops: Json;
   enabled: Generated<boolean>;
   version: Generated<number>;
@@ -283,6 +282,8 @@ export interface DB {
   "app.users": UsersTable;
   "app.roles": RolesTable;
   "app.data_rules": DataRulesTable;
+  "app.data_rule_members": { tenant_id: string; rule_id: string; user_id: string };
+  "app.data_rule_roles": { tenant_id: string; rule_id: string; role_id: string };
   "app.memberships": MembershipsTable;
   "app.invitations": InvitationsTable;
   "app.api_keys": ApiKeysTable;

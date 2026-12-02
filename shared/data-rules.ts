@@ -25,24 +25,32 @@ export type DataRule = {
   key: string;
   name: string;
   object: ObjectKey;
-  userIds: string[];
-  roleIds: string[];
   ops: Partial<Record<RuleOp, RuleScope>>;
 };
 
 export const MAX_DEPTH = 3;
 export const MAX_LEAVES = 20;
+export const MAX_RULES_PER_TENANT = 64;
+export const MAX_SCOPE_VALUES = 500;
 const COMPARABLE: FieldDef["type"][] = ["text", "email", "url", "select", "option", "user", "relation", "country", "subdivision", "boolean"];
 
-/** 条件里能用的字段：对象自己的可比较字段，加负责人、创建人。返回列名，不能用就 undefined。 */
-export function condColumn(object: ObjectKey, field: string): string | undefined {
-  if (field === "ownerId" || field === "createdBy") return systemColumns[field];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type StorageKind = "text" | "boolean" | "uuid";
+
+/** 字段白名单同时描述数据库值的类型，保存校验与 SQL 判定共用。 */
+export function conditionField(object: ObjectKey, field: string): { column: string; kind: StorageKind } | undefined {
+  if (field === "ownerId" || field === "createdBy") return { column: systemColumns[field], kind: "uuid" };
   const f = objects[object].fields.find((x) => x.key === field);
-  return f && COMPARABLE.includes(f.type) ? f.column : undefined;
+  if (!f || !COMPARABLE.includes(f.type)) return undefined;
+  return { column: f.column, kind: f.type === "boolean" ? "boolean" : ["option", "user", "relation"].includes(f.type) ? "uuid" : "text" };
+}
+
+export function condColumn(object: ObjectKey, field: string): string | undefined {
+  return conditionField(object, field)?.column;
 }
 
 /** 校验条件：字段在白名单里、层数和条件数不超限、值的形状和运算符对得上。返回第一个问题。 */
-export function condProblem(object: ObjectKey, c: Cond, depth = 1, count = { n: 0 }): string | undefined {
+export function condProblem(object: ObjectKey, c: Cond, depth = 1, count = { n: 0, values: 0 }): string | undefined {
   if (depth > MAX_DEPTH) return `条件最多 ${MAX_DEPTH} 层`;
   if (typeof c !== "object" || c === null || Array.isArray(c)) return "条件格式不对";
   if ("all" in c || "any" in c) {
@@ -55,36 +63,42 @@ export function condProblem(object: ObjectKey, c: Cond, depth = 1, count = { n: 
     return undefined;
   }
   if (++count.n > MAX_LEAVES) return `最多 ${MAX_LEAVES} 个条件`;
-  if (typeof c.field !== "string" || !condColumn(object, c.field)) return `字段 ${String(c.field)} 不能用在条件里`;
+  const field = typeof c.field === "string" ? conditionField(object, c.field) : undefined;
+  if (!field) return `字段 ${String(c.field)} 不能用在条件里`;
   if (!(condOps as readonly string[]).includes(c.op)) return `不支持的运算符 ${String(c.op)}`;
-  const scalar = (v: unknown) => typeof v === "string" || typeof v === "boolean";
-  if (c.op === "in" && Array.isArray(c.value) && !c.value.every(scalar)) return "「在列表中」的值只能是文字或是否";
-  if ((c.op === "eq" || c.op === "neq") && c.value !== undefined && c.value !== null && !Array.isArray(c.value) && !scalar(c.value))
-    return "值只能是文字或是否";
-  if (c.op === "in" && !(Array.isArray(c.value) && c.value.length <= 200)) return "「在列表中」要给一组值（最多 200 个）";
-  if ((c.op === "eq" || c.op === "neq") && (c.value === undefined || c.value === null || Array.isArray(c.value))) return "「等于 / 不等于」要给一个值";
+  if (c.op === "empty" || c.op === "notEmpty") return c.value === undefined ? undefined : "空值条件不接收比较值";
+  const scalar = (v: unknown) => (field.kind === "boolean" ? typeof v === "boolean" : typeof v === "string" && (field.kind !== "uuid" || UUID.test(v)));
+  if (c.op === "in") {
+    if (!Array.isArray(c.value) || c.value.length > 200) return "「在列表中」要给一组值（最多 200 个）";
+    if (!c.value.every(scalar)) return "比较值类型与字段不一致";
+    count.values += c.value.length;
+    if (count.values > MAX_SCOPE_VALUES) return `一组规则最多比较 ${MAX_SCOPE_VALUES} 个值`;
+  } else if (!scalar(c.value)) {
+    return "比较值类型与字段不一致";
+  }
   return undefined;
 }
 
-const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
-const isEmpty = (v: unknown) => v === null || v === undefined || v === "";
+const canonical = (v: unknown, kind: StorageKind) => (kind === "uuid" && typeof v === "string" ? v.toLowerCase() : v);
 
 /** 在一行（列名 → 值）上判定条件，和 SQL 版（server/modules/records/scope.ts）同义。 */
 export function matches(object: ObjectKey, c: Cond, row: Record<string, unknown>): boolean {
   if ("all" in c) return c.all.every((x) => matches(object, x, row));
   if ("any" in c) return c.any.some((x) => matches(object, x, row));
-  const v = row[condColumn(object, c.field)!];
+  const f = conditionField(object, c.field)!;
+  const v = canonical(row[f.column], f.kind);
+  const empty = v === null || v === undefined || (f.kind === "text" && v === "");
   switch (c.op) {
     case "eq":
-      return !isEmpty(v) && str(v) === str(c.value);
+      return !empty && v === canonical(c.value, f.kind);
     case "neq":
-      return isEmpty(v) || str(v) !== str(c.value); // 空值算「不等于」
+      return empty || v !== canonical(c.value, f.kind);
     case "in":
-      return !isEmpty(v) && (c.value as unknown[]).map(str).includes(str(v));
+      return !empty && (c.value as unknown[]).some((item) => v === canonical(item, f.kind));
     case "empty":
-      return isEmpty(v);
+      return empty;
     case "notEmpty":
-      return !isEmpty(v);
+      return !empty;
   }
 }
 
@@ -97,7 +111,7 @@ export function scopeMatches(object: ObjectKey, s: RuleScope, row: Record<string
     case "created":
       return row.created_by === userId;
     case "ids":
-      return s.ids.includes(String(row.id));
+      return s.ids.some((id) => id.toLowerCase() === row.id);
     case "filter":
       return matches(object, s.filter, row);
   }

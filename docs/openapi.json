@@ -926,6 +926,40 @@
           "rules"
         ]
       },
+      "DataRulePage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataRule"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "number"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
       "DataRule": {
         "type": "object",
         "properties": {
@@ -6486,7 +6520,7 @@
         "tags": [
           "用户与角色"
         ],
-        "summary": "权限检查：某人对某类记录的某操作是允许、限范围还是禁止，来自哪个角色和哪些数据规则（P-11）",
+        "summary": "权限检查：成员或有效 API 密钥对某类记录的操作和规则来源（P-11）",
         "security": [
           {
             "session": []
@@ -6499,10 +6533,23 @@
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "format": "uuid",
+              "description": "在职成员 ID，与 apiKeyId 二选一"
             },
-            "required": true,
+            "required": false,
+            "description": "在职成员 ID，与 apiKeyId 二选一",
             "name": "userId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "API 密钥记录 ID（不是密钥本身），与 userId 二选一"
+            },
+            "required": false,
+            "description": "API 密钥记录 ID（不是密钥本身），与 userId 二选一",
+            "name": "apiKeyId",
             "in": "query"
           },
           {
@@ -6628,24 +6675,36 @@
             "apiKey": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/DataRule"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
+                  "$ref": "#/components/schemas/DataRulePage"
                 }
               }
             }

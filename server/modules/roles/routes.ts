@@ -67,8 +67,17 @@ const check = defineRoute({
   method: "get",
   path: "/v1/roles/check",
   tags,
-  summary: "权限检查：某人对某类记录的某操作是允许、限范围还是禁止，来自哪个角色和哪些数据规则（P-11）",
-  request: { query: z.object({ userId: z.uuid(), object: z.enum(objectKeys), action: z.enum(["view", "create", "edit", "delete", ...capabilities]) }) },
+  summary: "权限检查：成员或有效 API 密钥对某类记录的操作和规则来源（P-11）",
+  request: {
+    query: z
+      .object({
+        userId: z.uuid().optional().describe("在职成员 ID，与 apiKeyId 二选一"),
+        apiKeyId: z.uuid().optional().describe("API 密钥记录 ID（不是密钥本身），与 userId 二选一"),
+        object: z.enum(objectKeys),
+        action: z.enum(["view", "create", "edit", "delete", ...capabilities]),
+      })
+      .refine((v) => Boolean(v.userId) !== Boolean(v.apiKeyId), { path: ["userId"], message: "请提供成员 ID 或 API 密钥记录 ID，二选一" }),
+  },
   responses: {
     200: json(
       z
@@ -156,16 +165,30 @@ export function roleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
 
   app.openapi(check, async (c) => {
     const auth = requireAdmin(c);
-    const { userId, object, action } = c.req.valid("query");
+    const { userId, apiKeyId, object, action } = c.req.valid("query");
     const { role, rules } = await inTenant(db, auth, async (trx) => {
+      const key = apiKeyId
+        ? await trx
+            .selectFrom("app.api_keys")
+            .select("user_id")
+            .where("id", "=", apiKeyId)
+            .where("revoked_at", "is", null)
+            .where((eb) => eb.or([eb("expires_at", "is", null), eb("expires_at", ">", new Date())]))
+            .executeTakeFirst()
+        : undefined;
+      const subjectId = apiKeyId ? key?.user_id : userId;
+      if (!subjectId) throw new AppError("NOT_FOUND");
       const found = await trx
         .selectFrom("app.memberships as m")
-        .innerJoin("app.roles as r", "r.id", "m.role_id")
+        .innerJoin("app.roles as r", (j) => j.onRef("r.tenant_id", "=", "m.tenant_id").onRef("r.id", "=", "m.role_id"))
         .select(["r.id", "r.key", "r.name", "r.permissions"])
-        .where("m.user_id", "=", userId)
+        .where("m.tenant_id", "=", auth.tenantId)
+        .where("m.user_id", "=", subjectId)
+        .where("m.status", "=", "active")
         .executeTakeFirst();
       if (!found) throw new AppError("NOT_FOUND");
-      return { role: found, rules: await loadRules(trx, userId, found.id) };
+      const permissions = found.permissions as RolePermissions;
+      return { role: found, rules: permissions.admin ? [] : await loadRules(trx, subjectId, found.id) };
     });
     let used: { key: string; name: string; kind: (typeof ruleKinds)[number] }[] = [];
     const p = role.permissions as RolePermissions;

@@ -7,7 +7,8 @@ import type { AppEnv } from "../../http/env.ts";
 import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
-import { getRecord, labelsFor, listRecords, toApi } from "./repo.ts";
+import { getRecord, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
+import { projectRecord, projectTimeline } from "./project.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { createRecord, deleteRecord, updateRecord } from "./service.ts";
@@ -108,8 +109,13 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const auth = requireTenant(c);
     const q = c.req.valid("query");
     const out = await inTenant(db, auth, async (trx) => {
-      const { rows, total } = await listRecords(trx, object, viewFilter(auth, object) as never, auth.userId, { ...q, mine: q.scope === "mine" });
-      return { data: rows.map((r) => toApi(object, r)), labels: await labelsFor(trx, auth, object, rows), meta: { page: q.page, pageSize: q.pageSize, total } };
+      const { rows, total } = await listRecords(trx, auth, object, { ...q, mine: q.scope === "mine" });
+      const labels = await labelsFor(trx, auth, object, rows);
+      return {
+        data: hideInvisibleRefs(object, rows, labels.records).map((r) => toApi(object, r)),
+        labels,
+        meta: { page: q.page, pageSize: q.pageSize, total },
+      };
     });
     return c.json(out, 200);
   });
@@ -118,20 +124,25 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { id } = c.req.valid("param");
     const out = await inTenant(db, auth, async (trx) => {
       const row = await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      return { data: toApi(object, row), labels: await labelsFor(trx, auth, object, [row]) };
+      const labels = await labelsFor(trx, auth, object, [row]);
+      return { data: toApi(object, hideInvisibleRefs(object, [row], labels.records)[0]), labels };
     });
     return c.json(out, 200);
   });
   app.openapi(create, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) => createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId));
+    const data = await inTenant(db, auth, async (trx) => {
+      const row = await createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId);
+      return projectRecord(trx, auth, object, row);
+    });
     return c.json({ data }, 201);
   });
   app.openapi(update, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) =>
-      updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId),
-    );
+    const data = await inTenant(db, auth, async (trx) => {
+      const row = await updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId);
+      return projectRecord(trx, auth, object, row);
+    });
     return c.json({ data }, 200);
   });
   app.openapi(remove, async (c) => {
@@ -145,7 +156,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { page, pageSize } = c.req.valid("query");
     const rows = await inTenant(db, auth, async (trx) => {
       await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      return trx
+      const auditRows = await trx
         .selectFrom("app.audit_log as a")
         .leftJoin("app.users as u", "u.id", "a.actor_id")
         .select(["a.id", "a.action", "a.actor_id", "u.name", "a.changes", "a.at"])
@@ -156,6 +167,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
         .limit(pageSize)
         .offset((page - 1) * pageSize)
         .execute();
+      return projectTimeline(trx, auth, object, auditRows);
     });
     return c.json(
       {
