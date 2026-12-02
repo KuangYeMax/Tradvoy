@@ -54,6 +54,7 @@ await call("公司列表", "/v1/records/companies");
 await call("线索详情", `/v1/records/leads/${first.data[0].id}`);
 await call("线索动态", `/v1/records/leads/${first.data[0].id}/timeline`);
 await call("线索评论", `/v1/records/leads/${first.data[0].id}/comments`);
+await call("线索保存视图", "/v1/views?object=leads");
 await call("线索按状态分组计数（看板列头）", "/v1/records/leads/groups?by=statusId");
 await call("线索按负责人分组计数", "/v1/records/leads/groups?by=ownerId");
 await call("商机按阶段分组 + 金额合计", "/v1/records/opportunities/groups?by=stageId");

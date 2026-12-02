@@ -15,6 +15,7 @@ import { platformRoutes } from "./platform/routes.ts";
 import { recordRoutes } from "./records/routes.ts";
 import { roleRoutes } from "./roles/routes.ts";
 import { tenantRoutes } from "./tenant/routes.ts";
+import { viewRoutes } from "./views/routes.ts";
 
 export const routeModules: ((app: OpenAPIHono<AppEnv>, deps: Deps) => void)[] = [
   healthRoutes,
@@ -30,4 +31,5 @@ export const routeModules: ((app: OpenAPIHono<AppEnv>, deps: Deps) => void)[] = 
   customFieldRoutes,
   recordRoutes,
   attachmentRoutes,
+  viewRoutes,
 ];

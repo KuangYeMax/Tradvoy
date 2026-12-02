@@ -246,6 +246,18 @@ export interface CommentsTable extends TenantScoped {
   deleted_at: Timestamp | null;
 }
 
+export interface SavedViewsTable extends TenantScoped {
+  object: string;
+  name: string;
+  icon: Generated<string>;
+  visibility: Generated<string>;
+  state: Json;
+  sort: Generated<number>;
+  created_by: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 export interface CustomFieldDefsTable extends TenantScoped {
   object: string;
   key: string;
@@ -282,5 +294,6 @@ export interface DB {
   "app.task_participants": TaskParticipantsTable;
   "app.approvals": ApprovalsTable;
   "app.comments": CommentsTable;
+  "app.saved_views": SavedViewsTable;
   "app.custom_field_defs": CustomFieldDefsTable;
 }
