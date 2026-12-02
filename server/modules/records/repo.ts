@@ -1,10 +1,11 @@
 // 通用记录读写：表名和列名都来自字段登记表（不拼接用户输入）；列表服务端分页、走索引；关联名一次取回（不做 N+1）。
 import { sql, type Kysely } from "kysely";
 import { objects, type FieldDef } from "../../../shared/objects.ts";
-import { objectPermission, type ObjectKey } from "../../../shared/permissions.ts";
+import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
+import { relatedViewFilter, viewFilter } from "./scope.ts";
 
 // 动态表名只能在这里用；外面拿到的都是登记表里的对象。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -52,38 +53,41 @@ export function toApi(object: ObjectKey, r: RawRow): Record<string, unknown> {
 type Filters = Pick<ListQuery, "q" | "mine" | "filter" | "custom">;
 
 /** 列表、分组计数共用的「可见 + 筛选」条件。 */
-function filtered(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, q: Filters) {
+function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
   const def = objects[object];
   const fields = fieldsOf(object);
   let base = loose(trx)
     .selectFrom(def.table)
     .where("deleted_at", "is", null)
-    .where(scope as never);
-  if (q.mine) base = base.where("owner_id", "=", ownerId);
+    .where(viewFilter(auth, object) as never);
+  if (q.mine) base = base.where("owner_id", "=", auth.userId);
   if (q.q) base = base.where("name", "ilike", `%${q.q.replace(/[%_\\]/g, "\\$&")}%`);
   for (const [k, v] of Object.entries(q.filter ?? {})) {
     const f = fields.get(k);
     if (!f) throw new AppError("VALIDATION_FAILED", {}, [{ path: `filter.${k}`, message: "不能按这个字段筛选" }]);
-    base = Array.isArray(v) ? base.where(f.column, "in", v.length ? v : [null]) : v === null ? base.where(f.column, "is", null) : base.where(f.column, "=", v);
+    const column = f.relation ? visibleRef(trx, auth, def, f) : f.column;
+    base = Array.isArray(v) ? base.where(column, "in", v.length ? v : [null]) : v === null ? base.where(column, "is", null) : base.where(column, "=", v);
   }
   // 自定义字段等值筛选走 GIN（custom @> {...}）
   if (q.custom && Object.keys(q.custom).length) base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
   return base;
 }
 
-export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, q: ListQuery) {
+export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: ListQuery) {
   const fields = fieldsOf(object);
-  const base = filtered(trx, object, scope, ownerId, q);
+  const base = filtered(trx, auth, object, q);
   const desc = q.sort ? q.sort.startsWith("-") : true;
   const key = q.sort?.replace(/^-/, "") || "updatedAt";
   const col = SORTABLE_SYSTEM.has(key) ? key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) : fields.get(key)?.column;
   if (!col) throw new AppError("VALIDATION_FAILED", {}, [{ path: "sort", message: "不能按这个字段排序" }]);
   // 取页和计数分两条：count(*) OVER () 会把所有命中行（含宽的 custom 列）读出来再排序，1 万行时慢 500 倍；
   // 分开后取页走 (tenant_id, 排序列, id) 索引只读 pageSize 行，计数走仅索引扫描。
+  const sortField = fields.get(key);
+  const order = sortField?.relation ? visibleRef(trx, auth, objects[object], sortField) : col;
   const offset = (q.page - 1) * q.pageSize;
   const rows = (await base
     .selectAll()
-    .orderBy(col, desc ? "desc" : "asc")
+    .orderBy(order, desc ? "desc" : "asc")
     .orderBy("id", desc ? "desc" : "asc")
     .limit(q.pageSize)
     .offset(offset)
@@ -101,14 +105,15 @@ export type GroupAmount = { currency: string | null; amount: string };
 export type GroupRow = { value: string | null; count: number; amounts?: GroupAmount[] };
 
 /** 按字段分组计数（看板列头、列表分组）：一条 GROUP BY，走 (tenant_id, 分组列) 索引；商机按币种分别合计金额（不同币种不相加）。 */
-export async function groupRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, by: string, q: Filters): Promise<GroupRow[]> {
+export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: string, q: Filters): Promise<GroupRow[]> {
   const f = fieldsOf(object).get(by);
   if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
   const hasAmount = fieldsOf(object).has("amount");
-  const rows = (await filtered(trx, object, scope, ownerId, q)
-    .select([sql<string | null>`${sql.ref(f.column)}::text`.as("value"), sql<string>`count(*)`.as("count")])
+  const value = f.relation ? visibleRef(trx, auth, objects[object], f) : sql.ref(f.column);
+  const rows = (await filtered(trx, auth, object, q)
+    .select([sql<string | null>`(${value})::text`.as("value"), sql<string>`count(*)`.as("count")])
     .$if(hasAmount, (qb) => qb.select([sql<string | null>`currency`.as("currency"), sql<string | null>`sum(amount)`.as("amount")]).groupBy("currency"))
-    .groupBy(f.column)
+    .groupBy(f.relation ? "value" : f.column)
     .execute()) as { value: string | null; count: string; currency?: string | null; amount?: string | null }[];
   const out = new Map<string | null, GroupRow>();
   for (const r of rows) {
@@ -118,6 +123,18 @@ export async function groupRecords(trx: Trx, object: ObjectKey, scope: (eb: neve
     if (hasAmount && r.amount !== null && r.amount !== undefined) g.amounts!.push({ currency: r.currency ?? null, amount: r.amount });
   }
   return [...out.values()];
+}
+
+/** 按关系字段筛选或排序时，使用和响应相同的可见值，不能以隐藏引用参与排序或计数。 */
+function visibleRef(trx: Trx, auth: Auth, source: (typeof objects)[ObjectKey], field: FieldDef) {
+  const target = field.relation!;
+  const col = sql.ref(`${source.table}.${field.column}`);
+  const readable = loose(trx)
+    .selectFrom(objects[target].table)
+    .select("id")
+    .where("deleted_at", "is", null)
+    .where(relatedViewFilter(auth, target) as never);
+  return sql<string | null>`CASE WHEN ${col} IN (${readable}) THEN ${col} END`;
 }
 
 export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: (eb: never) => unknown, lock = false): Promise<RawRow> {
@@ -160,17 +177,23 @@ export async function labelsFor(trx: Trx, auth: Auth, object: ObjectKey, rows: R
       SELECT 'o', id, coalesce(nullif(label, ''), key) FROM app.options WHERE id = ANY(${optionIds}::uuid[])`.execute(trx);
     for (const r of found.rows) (r.kind === "u" ? out.users : out.options)[r.id] = r.label;
   }
-  for (const r of refColumns(object)) Object.assign(out.records, await visibleNames(trx, auth, r.target, ids([r.column])));
+  const byTarget = new Map<ObjectKey, string[]>();
+  for (const r of refColumns(object)) (byTarget.get(r.target) ?? byTarget.set(r.target, []).get(r.target)!).push(r.column);
+  for (const [target, cols] of byTarget) Object.assign(out.records, await visibleNames(trx, auth, target, ids(cols)));
   return out;
 }
 
-/** 看的人能看到的关联记录名字（按他对目标对象的查看范围；已删除的不算）。 */
+/** 关联目标使用与直接访问相同的当前用户权限。 */
 export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids: string[]): Promise<Record<string, string>> {
-  const scope = objectPermission(auth.permissions, target).view;
-  if (!ids.length || scope === "none") return {};
-  let qb = loose(trx).selectFrom(objects[target].table).select(["id", "name"]).where("id", "in", ids).where("deleted_at", "is", null);
-  if (scope === "own") qb = qb.where("owner_id", "=", auth.userId);
-  return Object.fromEntries(((await qb.execute()) as { id: string; name: string }[]).map((r) => [r.id, r.name]));
+  if (!ids.length) return {};
+  const rows = await loose(trx)
+    .selectFrom(objects[target].table)
+    .select(["id", "name"])
+    .where("id", "in", ids)
+    .where("deleted_at", "is", null)
+    .where(relatedViewFilter(auth, target) as never)
+    .execute();
+  return Object.fromEntries((rows as { id: string; name: string }[]).map((r) => [r.id, r.name]));
 }
 
 /** 接口契约：看的人无权查看（或已删除）的关联记录，引用本身也不返回（置 null），只露出存在与否都不行。 */
