@@ -36,6 +36,34 @@ describe("平台开通公司（MT-01/MT-06）", () => {
     expect(inv.status).toBe(201);
   });
 
+  it("停用公司时不能接受邀请；重新启用后原邀请仍可使用", async () => {
+    const f = await fixtures();
+    const platform = await login(f.platformAdmin.email);
+    const created = await j<{ id: string; link: string }>(
+      await platform.post("/v1/platform/tenants", { name: "待启用的邀请公司", adminEmail: "pending@invite.example" }),
+    );
+    const token = created.link.split("/invite#")[1];
+    const profile = { token, name: "待加入的管理员", password: "Welcome#2026" };
+    const setStatus = (status: "active" | "disabled") => platform.post(`/v1/platform/tenants/${created.id}/status`, { status });
+
+    expect((await setStatus("disabled")).status).toBe(200);
+    expect((await client().post("/v1/public/invitations/peek", { token })).status).toBe(410);
+    const rejected = await client().post("/v1/public/invitations/accept", profile);
+    expect(rejected.status).toBe(410);
+    expect(rejected.headers.get("set-cookie")).toBeNull();
+    expect((await j<{ error: { code: string } }>(rejected)).error.code).toBe("INVITATION_INVALID");
+
+    const listed = await j<{ data: { id: string; memberCount: number; pendingAdminEmail: string | null }[] }>(await platform.get("/v1/platform/tenants"));
+    expect(listed.data.find((t) => t.id === created.id)).toMatchObject({ memberCount: 0, pendingAdminEmail: "pending@invite.example" });
+    expect((await setStatus("active")).status).toBe(200);
+    const peek = await client().post("/v1/public/invitations/peek", { token });
+    expect(peek.status).toBe(200);
+    expect((await j<{ hasAccount: boolean }>(peek)).hasAccount).toBe(false);
+    const accepted = await client().post("/v1/public/invitations/accept", profile);
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get("set-cookie")).not.toBeNull();
+  });
+
   it("平台管理员没有公司身份时读不到任何业务数据；停用公司后成员登不进去", async () => {
     const f = await fixtures();
     const platform = await login(f.platformAdmin.email);
