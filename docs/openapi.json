@@ -1209,13 +1209,35 @@
           "count": {
             "type": "number"
           },
-          "amount": {
-            "type": "string"
+          "amounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordGroupAmount"
+            },
+            "description": "商机：按币种分别合计（不同币种不相加）"
           }
         },
         "required": [
           "value",
           "count"
+        ]
+      },
+      "RecordGroupAmount": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount"
         ]
       },
       "leadsBulk": {

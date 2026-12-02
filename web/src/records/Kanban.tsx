@@ -85,7 +85,14 @@ function Column({
     >
       <div className={N.k_columnHead}>
         <Badge variant={badgeVariant(o)}>{d.optionLabel(o)}</Badge>
-        <span className={N.k_columnCount} title={group?.amount ? `${t("records.kanban.total")} ${money(group.amount)}` : undefined}>
+        <span
+          className={N.k_columnCount}
+          title={
+            group?.amounts?.length
+              ? `${t("records.kanban.total")} ${group.amounts.map((a) => money(a.amount, a.currency ?? undefined)).join(" · ")}`
+              : undefined
+          }
+        >
           {group?.count ?? rows.length}
         </span>
       </div>

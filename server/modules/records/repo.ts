@@ -97,17 +97,27 @@ export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never
 
 const GROUPABLE = new Set(["option", "select", "user", "boolean", "country", "relation"]);
 
-/** 按字段分组计数（看板列头、列表分组）：一条 GROUP BY，走 (tenant_id, 分组列) 索引；商机顺带合计金额。 */
-export async function groupRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, by: string, q: Filters) {
+export type GroupAmount = { currency: string | null; amount: string };
+export type GroupRow = { value: string | null; count: number; amounts?: GroupAmount[] };
+
+/** 按字段分组计数（看板列头、列表分组）：一条 GROUP BY，走 (tenant_id, 分组列) 索引；商机按币种分别合计金额（不同币种不相加）。 */
+export async function groupRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, by: string, q: Filters): Promise<GroupRow[]> {
   const f = fieldsOf(object).get(by);
   if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
   const hasAmount = fieldsOf(object).has("amount");
   const rows = (await filtered(trx, object, scope, ownerId, q)
     .select([sql<string | null>`${sql.ref(f.column)}::text`.as("value"), sql<string>`count(*)`.as("count")])
-    .$if(hasAmount, (qb) => qb.select(sql<string | null>`sum(amount)`.as("amount")))
+    .$if(hasAmount, (qb) => qb.select([sql<string | null>`currency`.as("currency"), sql<string | null>`sum(amount)`.as("amount")]).groupBy("currency"))
     .groupBy(f.column)
-    .execute()) as { value: string | null; count: string; amount?: string | null }[];
-  return rows.map((r) => ({ value: r.value, count: Number(r.count), ...(hasAmount ? { amount: r.amount ?? "0" } : {}) }));
+    .execute()) as { value: string | null; count: string; currency?: string | null; amount?: string | null }[];
+  const out = new Map<string | null, GroupRow>();
+  for (const r of rows) {
+    let g = out.get(r.value);
+    if (!g) out.set(r.value, (g = { value: r.value, count: 0, ...(hasAmount ? { amounts: [] } : {}) }));
+    g.count += Number(r.count);
+    if (hasAmount && r.amount !== null && r.amount !== undefined) g.amounts!.push({ currency: r.currency ?? null, amount: r.amount });
+  }
+  return [...out.values()];
 }
 
 export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: (eb: never) => unknown, lock = false): Promise<RawRow> {

@@ -10,7 +10,7 @@ import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
 import { objects } from "../../../shared/objects.ts";
-import { getRecord, groupRecords, visibleNames } from "./repo.ts";
+import { getRecord, groupRecords, visibleNames, type GroupRow } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { deleteRecord, updateRecord } from "./service.ts";
@@ -18,23 +18,44 @@ import { deleteRecord, updateRecord } from "./service.ts";
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
 });
-const Group = z.object({ value: z.string().nullable(), count: z.number(), amount: z.string().optional() }).openapi("RecordGroup");
+const GroupAmount = z.object({ currency: z.string().nullable(), amount: z.string() }).openapi("RecordGroupAmount");
+const Group = z
+  .object({
+    value: z.string().nullable(),
+    count: z.number(),
+    amounts: z.array(GroupAmount).optional().describe("商机：按币种分别合计（不同币种不相加）"),
+  })
+  .openapi("RecordGroup");
 export const Comment = z
   .object({ id: z.string(), body: z.string(), createdBy: z.string(), authorName: z.string(), createdAt: z.string(), updatedAt: z.string() })
   .openapi("Comment");
 
-type GroupRow = Awaited<ReturnType<typeof groupRecords>>[number];
 function mergeHidden(rows: GroupRow[], visible: Record<string, string>): GroupRow[] {
   const out = rows.filter((r) => r.value === null || r.value in visible);
   const hidden = rows.filter((r) => r.value !== null && !(r.value in visible));
   if (!hidden.length) return out;
   let empty = out.find((r) => r.value === null);
-  if (!empty) out.push((empty = { ...hidden[0]!, value: null, count: 0, ...(hidden[0]!.amount !== undefined ? { amount: "0" } : {}) }));
+  if (!empty) out.push((empty = { value: null, count: 0, ...(hidden[0]!.amounts ? { amounts: [] } : {}) }));
   for (const h of hidden) {
     empty.count += h.count;
-    if (empty.amount !== undefined) empty.amount = String(Number(empty.amount) + Number(h.amount ?? 0));
+    for (const a of h.amounts ?? []) {
+      const same = empty.amounts!.find((x) => x.currency === a.currency);
+      if (same) same.amount = addDecimal(same.amount, a.amount);
+      else empty.amounts!.push({ ...a });
+    }
   }
   return out;
+}
+
+/** 两个十进制金额字符串相加（不经浮点）。 */
+function addDecimal(a: string, b: string): string {
+  const scale = Math.max((a.split(".")[1] ?? "").length, (b.split(".")[1] ?? "").length);
+  const toInt = (x: string) => BigInt(x.replace(/^(-?)(\d*)\.?(\d*)$/, (_m, sg: string, i: string, f: string) => sg + (i || "0") + f.padEnd(scale, "0")));
+  const n = toInt(a) + toInt(b);
+  if (!scale) return n.toString();
+  const neg = n < 0n;
+  const digits = (neg ? -n : n).toString().padStart(scale + 1, "0");
+  return `${neg ? "-" : ""}${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
 }
 
 export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): void {

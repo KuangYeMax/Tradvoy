@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { as, client, fixtures, j, login } from "./helpers.ts";
 
 type Created = { data: { id: string; statusId: string; ownerId: string } };
-type Groups = { data: { value: string | null; count: number; amount?: string }[]; labels: { options: Record<string, string>; users: Record<string, string> } };
+type Groups = {
+  data: { value: string | null; count: number; amounts?: { currency: string | null; amount: string }[] }[];
+  labels: { options: Record<string, string>; users: Record<string, string> };
+};
 
 describe("分组计数（看板列头、列表分组）", () => {
   it("按状态分组的计数和列表总数一致，选项名一起返回；不能按文本字段分组", async () => {
@@ -18,17 +21,19 @@ describe("分组计数（看板列头、列表分组）", () => {
     expect((await admin.get("/v1/records/leads/groups?by=name")).status).toBe(400);
   });
 
-  it("商机分组附金额合计", async () => {
+  it("商机分组按币种分别合计，不同币种不相加", async () => {
     const admin = await as("a", "admin");
     const co = await j<Created>(await admin.post("/v1/records/companies", { name: "金额合计公司", source: "website" }));
-    await admin.post("/v1/records/opportunities", { name: "合计 1", companyId: co.data.id, source: "website", amount: 100 });
-    await admin.post("/v1/records/opportunities", { name: "合计 2", companyId: co.data.id, source: "website", amount: 250.5 });
+    await admin.post("/v1/records/opportunities", { name: "合计 1", companyId: co.data.id, source: "website", amount: 100, currency: "USD" });
+    await admin.post("/v1/records/opportunities", { name: "合计 2", companyId: co.data.id, source: "website", amount: 250.5, currency: "USD" });
+    await admin.post("/v1/records/opportunities", { name: "合计 3", companyId: co.data.id, source: "website", amount: 80, currency: "EUR" });
     const g = await j<Groups>(
       await admin.get(`/v1/records/opportunities/groups?by=stageId&filter=${encodeURIComponent(JSON.stringify({ companyId: co.data.id }))}`),
     );
     expect(g.data).toHaveLength(1);
-    expect(g.data[0]).toMatchObject({ count: 2 });
-    expect(Number(g.data[0]!.amount)).toBe(350.5);
+    expect(g.data[0]).toMatchObject({ count: 3 });
+    const by = Object.fromEntries(g.data[0]!.amounts!.map((a) => [a.currency, Number(a.amount)]));
+    expect(by).toEqual({ USD: 350.5, EUR: 80 });
   });
 });
 

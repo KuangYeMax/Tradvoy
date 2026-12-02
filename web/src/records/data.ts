@@ -7,7 +7,7 @@ import type { RecordObject } from "./config";
 export type Row = Record<string, unknown> & { id: string; ownerId: string; updatedAt: string; createdAt: string; name: string };
 export type Labels = { users: Record<string, string>; options: Record<string, string>; records: Record<string, string> };
 export type ListParams = { page?: number; pageSize?: number; sort?: string; q?: string; scope?: "team" | "mine"; filter?: Record<string, unknown> };
-export type Group = { value: string | null; count: number; amount?: string };
+export type Group = { value: string | null; count: number; amounts?: { currency: string | null; amount: string }[] };
 export type TimelineEntry = { id: number; action: string; actorId: string | null; actorName: string | null; changes: Record<string, unknown>; at: string };
 
 export function qs(p: ListParams & { by?: string }): string {
