@@ -1,4 +1,6 @@
 // 登录、退出、我、切换公司、改密码、忘记密码（A-01/A-02/A-04/MT-05）。
+import { clientMeta } from "../../http/client.ts";
+import { loginById, loginByIp } from "../../http/limits.ts";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { sql } from "kysely";
@@ -55,9 +57,19 @@ const forgot = defineRoute({
 export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(login, async (c) => {
     const { identifier, password } = c.req.valid("json");
+    // 限流在查账号、算摘要之前
+    const idKey = identifier.toLowerCase();
+    const ipKey = clientMeta(c).ip ?? "unknown";
+    loginByIp.check(ipKey);
+    loginById.check(idKey);
     const found = (await sql<{ user_id: string; password_hash: string | null }>`SELECT * FROM app.auth_lookup(${identifier})`.execute(db)).rows[0];
     const ok = await verifyPassword(password, found?.password_hash ?? null);
-    if (!found || !ok) throw new AppError("AUTH_INVALID_CREDENTIALS");
+    if (!found || !ok) {
+      loginByIp.fail(ipKey);
+      loginById.fail(idKey);
+      throw new AppError("AUTH_INVALID_CREDENTIALS");
+    }
+    loginById.reset(idKey);
     const { token, hash } = newToken();
     await sql`SELECT * FROM app.session_open(${found.user_id}, ${hash}, ${config.session.ttlSeconds})`.execute(db).catch((e: unknown) => {
       throw fromDatabase(e);

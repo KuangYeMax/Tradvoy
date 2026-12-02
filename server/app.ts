@@ -1,4 +1,7 @@
 // 组装 Hono 应用：请求编号 → 语言 → 日志 → 鉴权 → /v1 路由；错误只在这里统一捕获。
+import { bodyLimit } from "hono/body-limit";
+import { uploadGate } from "./http/limits.ts";
+import { MAX_UPLOAD_BYTES } from "./modules/attachments/routes.ts";
 import { routePath } from "hono/route";
 import { randomUUID } from "node:crypto";
 import { OpenAPIHono } from "@hono/zod-openapi";
@@ -41,7 +44,22 @@ export function buildApp(db: Kysely<DB>, opts: { logger?: Logger } = {}): OpenAP
       c.var.log.info({ method: c.req.method, route, status: c.res.status, ms: Math.round(performance.now() - started) }, "request");
     }
   });
+  // 请求体上限在解析之前生效（看 Content-Length，也边读边数）：普通接口 1MB，上传 20MB + 表单开销。
+  const jsonLimit = bodyLimit({
+    maxSize: 1024 * 1024,
+    onError: () => {
+      throw new AppError("PAYLOAD_TOO_LARGE", { max: "1MB" });
+    },
+  });
+  const uploadLimit = bodyLimit({
+    maxSize: MAX_UPLOAD_BYTES + 64 * 1024,
+    onError: () => {
+      throw new AppError("FILE_TOO_LARGE", { max: "20MB" });
+    },
+  });
+  app.use("/v1/*", (c, next) => (c.req.method === "POST" && c.req.path === "/v1/attachments" ? uploadLimit : jsonLimit)(c, next));
   app.use("/v1/*", authMiddleware(db));
+  app.post("/v1/attachments", (_c, next) => uploadGate.run(next));
 
   app.onError((e, c) => {
     const err = e instanceof AppError ? e : fromDatabase(e);

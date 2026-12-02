@@ -45,7 +45,10 @@ describe("结构化日志", () => {
     const all = lines.join("");
     expect(invite.length).toBeGreaterThan(20);
     expect(all).not.toContain(invite);
-    const routes = lines.map((l) => JSON.parse(l)).filter((l) => l.msg === "request").map((l) => l.route);
+    const routes = lines
+      .map((l) => JSON.parse(l))
+      .filter((l) => l.msg === "request")
+      .map((l) => l.route);
     expect(routes).toContain("/v1/public/invitations/peek");
     expect(routes).toContain("(未匹配)");
     expect(all).not.toContain(DEMO_PASSWORD);

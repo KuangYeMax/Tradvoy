@@ -1,6 +1,9 @@
 // 附件存储（MT-08）：文件放在 存储目录/公司编号/年月/随机名，路径不含用户给的文件名；下载时按当前公司（行级安全）校验。
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdir, stat } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { dirname, resolve } from "node:path";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { config } from "../../config.ts";
@@ -15,7 +18,8 @@ import type { Deps } from "../deps.ts";
 import { getRecord } from "../records/repo.ts";
 import { assertCanEdit, viewFilter } from "../records/scope.ts";
 
-const MAX_BYTES = 20 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_BYTES = MAX_UPLOAD_BYTES;
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 const LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/svg+xml"]);
 const tags = ["附件"];
@@ -110,7 +114,7 @@ export function attachmentRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const storageKey = `${auth.tenantId}/${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}/${randomUUID()}`;
     const path = resolve(config.storageDir, storageKey);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, Buffer.from(await file.arrayBuffer()));
+    await pipeline(Readable.fromWeb(file.stream() as never), createWriteStream(path, { flags: "wx" }));
     const row = await inTenant(db, auth, async (trx) => {
       const r = await trx
         .insertInto("app.attachments")
@@ -163,9 +167,12 @@ export function attachmentRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       return r;
     });
     if (!row || !row.storage_key.startsWith(`${auth.tenantId}/`)) throw new AppError("NOT_FOUND");
-    const data = await readFile(resolve(config.storageDir, row.storage_key));
-    return new Response(data, {
+    // 流式下载：不把整个文件读进内存
+    const file = resolve(config.storageDir, row.storage_key);
+    const { size } = await stat(file);
+    return new Response(Readable.toWeb(createReadStream(file)) as ReadableStream, {
       headers: {
+        "content-length": String(size),
         "content-type": row.mime,
         "x-content-type-options": "nosniff",
         "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(row.file_name)}`,

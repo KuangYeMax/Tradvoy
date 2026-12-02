@@ -66,6 +66,7 @@
                   "FIELD_LIMIT_REACHED",
                   "FIELD_NOT_DISABLED",
                   "FILE_TOO_LARGE",
+                  "PAYLOAD_TOO_LARGE",
                   "FILE_TYPE_NOT_ALLOWED",
                   "MAIL_NOT_CONFIGURED",
                   "RATE_LIMITED",

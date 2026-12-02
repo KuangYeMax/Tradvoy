@@ -32,6 +32,7 @@
 | `FIELD_LIMIT_REACHED` | 409 | 每个对象最多 {{limit}} 个自定义字段 | 自定义字段超过上限（CF-09） |
 | `FIELD_NOT_DISABLED` | 409 | 请先停用这个字段，再彻底删除 | 彻底删除未停用的自定义字段（CF-06） |
 | `FILE_TOO_LARGE` | 413 | 文件太大，最大 {{max}} | 上传超过大小限制 |
+| `PAYLOAD_TOO_LARGE` | 413 | 提交的内容太大，最大 {{max}} | 请求体超过上限（普通接口 1MB） |
 | `FILE_TYPE_NOT_ALLOWED` | 415 | 不支持这种文件类型 | 上传了不允许的类型（如 Logo 不是图片） |
 | `MAIL_NOT_CONFIGURED` | 503 | 系统还没配置发信邮箱，请联系管理员重置密码 | 忘记密码时系统发信未配置（A-02，照对方） |
 | `RATE_LIMITED` | 429 | 操作太频繁，请稍后再试 | 登录等接口超过频率限制 |
