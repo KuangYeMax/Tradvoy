@@ -9,3 +9,5 @@ storage
 .pgrun
 web/src/locales
 docs/error-codes.md
+# 别的 PR 合进 main 的设计文档（非本仓代码，格式由作者维护）
+docs/获客-核心竞争力设计.md
