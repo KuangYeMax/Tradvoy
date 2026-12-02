@@ -1,4 +1,5 @@
-# 启用方法：复制到 .github/workflows/ci.yml（推送需要带 workflow 权限的令牌，开发 bot 的令牌没有，需况野操作）
+# 启用方法：复制到 .github/workflows/ci.yml（推送需要带 workflow 权限的令牌，开发 bot 的令牌没有，需况野操作）。
+# m1-shell 起与 .github/workflows/ci.yml 的差别：加 check:classes；前端入口在 web/index.html。
 name: ci
 on:
   pull_request:
@@ -53,6 +54,6 @@ jobs:
       - name: 测试
         run: pnpm test
       - name: 前端构建（有入口时）
-        run: test ! -f index.html || pnpm build
+        run: test ! -f web/index.html || pnpm build
       - name: 依赖安全审计
         run: pnpm audit --prod --audit-level high
