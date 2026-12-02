@@ -65,6 +65,7 @@
                   "BUILTIN_PROTECTED",
                   "FIELD_LIMIT_REACHED",
                   "FIELD_NOT_DISABLED",
+                  "TENANT_MISMATCH",
                   "FILE_TOO_LARGE",
                   "PAYLOAD_TOO_LARGE",
                   "FILE_TYPE_NOT_ALLOWED",

@@ -1,7 +1,8 @@
 // 外壳：侧栏 + 顶栏 + 主区滚动容器（结构和类名照原版）。页面用 usePage 设置面包屑。
 import { createContext, useContext, useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
-import { useMe } from "../lib/session";
+import { TENANT_MISMATCH_EVENT } from "../lib/api";
+import { onSessionChangedElsewhere, useMe } from "../lib/session";
 import { N } from "../ui/noco.gen";
 import { Header, type Crumb } from "./Header";
 import { appNav, profileNav, settingsNav, visible } from "./nav";
@@ -34,6 +35,16 @@ export function AppShell({ mode }: { mode: "app" | "settings" | "profile" }) {
     document.documentElement.dataset.theme = density; // 原版默认紧凑
     document.documentElement.lang = me?.user.locale ?? me?.tenant?.defaultLocale ?? "zh-CN";
   }, [theme, density, me?.user.locale, me?.tenant?.defaultLocale]);
+  // 别的标签页切了公司 / 退出，或服务端回 TENANT_MISMATCH：整页回首页，丢掉旧公司的界面、缓存和没提交的表单。
+  useEffect(() => {
+    const reload = () => window.location.replace("/");
+    window.addEventListener(TENANT_MISMATCH_EVENT, reload);
+    const off = onSessionChangedElsewhere(reload);
+    return () => {
+      window.removeEventListener(TENANT_MISMATCH_EVENT, reload);
+      off();
+    };
+  }, []);
   if (isLoading) return null;
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   const ctx = { approvalsEnabled: Boolean(me.tenant?.approvalsEnabled), isAdmin: me.role?.key === "admin", isPlatformAdmin: me.user.isPlatformAdmin };
@@ -53,7 +64,8 @@ export function AppShell({ mode }: { mode: "app" | "settings" | "profile" }) {
           <div className={N.scroll}>
             <main className={N.main}>
               <div className={N.mainInner}>
-                <Outlet />
+                {/* 按公司挂载：切公司后页面和表单状态整体重建 */}
+                <Outlet key={me.tenant?.id ?? "platform"} />
               </div>
             </main>
           </div>

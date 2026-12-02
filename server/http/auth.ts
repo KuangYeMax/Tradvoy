@@ -48,6 +48,10 @@ export function authMiddleware(db: Kysely<DB>): MiddlewareHandler<AppEnv> {
       if (row.locale) c.set("locale", row.locale);
       c.set("log", c.var.log.child({ tenantId: row.tenant_id, userId: row.user_id }));
     }
+    // 界面所示公司（X-Tenant-Id，网页每个请求都带）必须等于会话当前公司：别的标签页切了公司后，旧标签页的读写一律拒绝，不会落到另一家公司。
+    const bound = c.req.header("x-tenant-id");
+    // 取身份、切公司、退出（/v1/auth/*）不核对：旧标签页要靠它们恢复。
+    if (bound && row && bound !== row.tenant_id && !c.req.path.startsWith("/v1/auth/")) throw new AppError("TENANT_MISMATCH");
     // 网页会话的写请求必须同源（Cookie 是 SameSite=Lax，再校验一次 Origin 防跨站请求伪造）
     if (via === "session" && cookie && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
       const origin = c.req.header("origin");
