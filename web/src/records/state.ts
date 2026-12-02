@@ -1,4 +1,5 @@
 // 列表 / 看板的界面状态都放在地址栏：视图模式、团队 / 我的、关键词、筛选、分组、列、页码、排序、批量。
+import { boundTenantId } from "../lib/api";
 import { useSearchParams } from "react-router";
 import { ui, type RecordObject } from "./config";
 
@@ -14,7 +15,8 @@ export type ListState = {
   bulk: boolean;
 };
 
-const colsKey = (o: RecordObject) => `tv.cols.${o}`;
+// 列配置按公司分开存（自定义字段是各公司自己的）
+const colsKey = (o: RecordObject) => `tv.cols.${boundTenantId() ?? "-"}.${o}`;
 
 function parseFilter(s: string | null): Record<string, string[]> {
   if (!s) return {};

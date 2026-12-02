@@ -36,6 +36,11 @@ describe("请求绑定界面所示的公司", () => {
     expect(read.status).toBe(409);
     expect((await j<{ error: { code: string } }>(read)).error.code).toBe("TENANT_MISMATCH");
     expect((await tab2.post("/v1/records/leads", { name, source: "exhibition" })).status).toBe(409);
+    // 记录页的其他入口同样按绑定公司拒：分组计数、关联候选、批量、评论
+    expect((await tab2.get("/v1/records/leads/groups?by=statusId")).status).toBe(409);
+    expect((await tab2.get("/v1/records/companies?pageSize=50&sort=name&q=a")).status).toBe(409);
+    expect((await tab2.post("/v1/records/leads/bulk", { ids: [randomUUID()], action: "delete" })).status).toBe(409);
+    expect((await tab2.get(`/v1/records/leads/${randomUUID()}/comments`)).status).toBe(409);
 
     // 按新公司绑定的标签页正常；B 里没有那条线索
     const tab1 = client(session.cookie, { "x-tenant-id": other });
