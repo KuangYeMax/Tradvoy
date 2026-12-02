@@ -9,7 +9,7 @@ import { audit, diff } from "../audit/audit.ts";
 import { mergeCustom, type FieldDefRow } from "../custom-fields/values.ts";
 import { assertCanCreate, assertCanEdit, viewFilter } from "./scope.ts";
 import { getRecord, loose, toApi, type RawRow } from "./repo.ts";
-import { applyStatusRules } from "./rules.ts";
+import { applyCreateDefaults, applyStatusRules } from "./rules.ts";
 
 type TenantAuth = Auth & { tenantId: string };
 type Input = Record<string, unknown> & { custom?: Record<string, unknown> };
@@ -83,6 +83,7 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   if (object === "opportunities" && !values.currency) {
     values.currency = (await trx.selectFrom("app.tenants").select("currency").executeTakeFirstOrThrow()).currency; // S-01 默认币种
   }
+  await applyCreateDefaults(trx, object, values);
   await resolveOptions(trx, object, values, null);
   await applyStatusRules(trx, auth, object, values, null, requestId);
   const defs = await fieldDefs(trx, object);
