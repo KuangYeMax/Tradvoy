@@ -37,12 +37,14 @@ export const SavedView = z
     createdAt: z.string(),
   })
   .openapi("SavedView");
-const Input = z.object({
+const ViewInput = z.object({
   name: z.string().trim().min(1).max(60),
   icon: z.string().max(40).optional(),
-  visibility: z.enum(["private", "company"]).default("private"),
+  visibility: z.enum(["private", "company"]),
   state: ViewState,
 });
+// 只有新建才默认仅自己可见；PATCH 的省略字段不覆盖已保存的值。
+const CreateInput = ViewInput.extend({ visibility: ViewInput.shape.visibility.default("private"), object: z.enum(objects) });
 const IdParam = z.object({ id: z.uuid() });
 
 type Row = {
@@ -82,7 +84,7 @@ const create = defineRoute({
   path: "/v1/views",
   tags,
   summary: "保存为新视图（放在最后）",
-  request: body(Input.extend({ object: z.enum(objects) })),
+  request: body(CreateInput),
   responses: { 201: json(z.object({ data: SavedView })) },
 });
 const update = defineRoute({
@@ -90,7 +92,7 @@ const update = defineRoute({
   path: "/v1/views/{id}",
   tags,
   summary: "保存改动 / 改名 / 换图标 / 改可见范围（只有创建人）",
-  request: { params: IdParam, ...body(Input.partial()) },
+  request: { params: IdParam, ...body(ViewInput.partial()) },
   responses: { 200: json(z.object({ data: SavedView })) },
 });
 const remove = defineRoute({
