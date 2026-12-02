@@ -13,7 +13,7 @@ import { objects } from "../../../shared/objects.ts";
 import { getRecord, groupRecords, visibleNames, type GroupRow } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
-import { deleteRecord, updateRecord } from "./service.ts";
+import { bulkUpdate, deleteRecords } from "./bulk.ts";
 
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
@@ -97,7 +97,7 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     method: "post",
     path: `${base}/bulk`,
     tags,
-    summary: "批量修改或删除（一次最多 500 条，整批一个事务：任一条没权限或不合法则全部不改）",
+    summary: "批量修改或删除（一次最多 500 条，整批一个事务、集合式查询：任一条没权限或不合法则全部不改；删除照各对象规则；自定义字段不能批量改）",
     request: body(
       z
         .object({ ids: z.array(z.uuid()).min(1).max(500), action: z.enum(["update", "delete"]), patch: schemas[object].update.optional() })
@@ -111,12 +111,11 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     if (action === "update" && (!patch || !Object.keys(patch).length))
       throw new AppError("VALIDATION_FAILED", {}, [{ path: "patch", message: "批量修改要给出改什么" }]);
     const unique = [...new Set(ids)];
-    await inTenant(db, auth, async (trx) => {
-      for (const id of unique) {
-        if (action === "delete") await deleteRecord(trx, auth, object, id, c.var.requestId);
-        else await updateRecord(trx, auth, object, id, patch as Record<string, unknown>, c.var.requestId);
-      }
-    });
+    await inTenant(db, auth, (trx) =>
+      action === "delete"
+        ? deleteRecords(trx, auth, object, unique, c.var.requestId)
+        : bulkUpdate(trx, auth, object, unique, patch as Record<string, unknown>, c.var.requestId),
+    );
     return c.json({ ok: true as const, count: unique.length }, 200);
   });
 

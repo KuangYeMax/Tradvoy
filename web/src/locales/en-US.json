@@ -147,6 +147,7 @@
    "deleted": "deleted",
    "commented": "commented",
    "commentDeleted": "deleted a comment",
+   "contactRemoved": "removed a contact (contact deleted)",
    "from": "from",
    "to": "to",
    "deleteRecord": "Delete {{object}}",

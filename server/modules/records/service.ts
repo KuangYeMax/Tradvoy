@@ -7,7 +7,7 @@ import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { audit, diff } from "../audit/audit.ts";
 import { mergeCustom, type FieldDefRow } from "../custom-fields/values.ts";
-import { assertCanCreate, assertCanDelete, assertCanEdit, viewFilter } from "./scope.ts";
+import { assertCanCreate, assertCanEdit, viewFilter } from "./scope.ts";
 import { getRecord, loose, toApi, type RawRow } from "./repo.ts";
 
 type TenantAuth = Auth & { tenantId: string };
@@ -23,7 +23,7 @@ export async function fieldDefs(trx: Trx, object: ObjectKey): Promise<FieldDefRo
 }
 
 /** 选项字段：必须属于对应选项集；新值不能选已归档的选项；没填时用该集排第一的选项。 */
-async function resolveOptions(trx: Trx, object: ObjectKey, values: Record<string, unknown>, before: RawRow | null): Promise<void> {
+export async function resolveOptions(trx: Trx, object: ObjectKey, values: Record<string, unknown>, before: RawRow | null): Promise<void> {
   const optionFields = objects[object].fields.filter((f) => f.type === "option");
   const ids = optionFields.map((f) => values[f.column]).filter((v): v is string => typeof v === "string");
   const found = ids.length ? await trx.selectFrom("app.options").select(["id", "set_key", "archived_at"]).where("id", "in", ids).execute() : [];
@@ -47,7 +47,7 @@ async function resolveOptions(trx: Trx, object: ObjectKey, values: Record<string
   }
 }
 
-function toColumns(object: ObjectKey, input: Input): Record<string, unknown> {
+export function toColumns(object: ObjectKey, input: Input): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of objects[object].fields) if (input[f.key] !== undefined) out[f.column] = input[f.key];
   return out;
@@ -115,16 +115,4 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   delete changes.updatedAt;
   if (Object.keys(changes).length) await audit(trx, auth, { action: "record.update", object, recordId: id, changes }, requestId);
   return toApi(object, after);
-}
-
-/** 删除 = 放进回收站（软删除，DQ-01 底层）。连带规则（R-13）随各对象在 M1 补齐。 */
-export async function deleteRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, id: string, requestId: string): Promise<void> {
-  const row = await getRecord(trx, object, id, viewFilter(auth, object) as never, true);
-  assertCanDelete(auth, object, row);
-  await loose(trx)
-    .updateTable(objects[object].table)
-    .set({ deleted_at: sql`now()`, deleted_by: auth.userId })
-    .where("id", "=", id)
-    .execute();
-  await audit(trx, auth, { action: "record.delete", object, recordId: id }, requestId);
 }

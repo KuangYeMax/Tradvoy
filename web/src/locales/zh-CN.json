@@ -147,6 +147,7 @@
    "deleted": "删除了",
    "commented": "评论",
    "commentDeleted": "删除了评论",
+   "contactRemoved": "移除了一位联系人（联系人已删除）",
    "from": "从",
    "to": "改为",
    "deleteRecord": "删除{{object}}",

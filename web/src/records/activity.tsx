@@ -96,7 +96,9 @@ function AuditLine({ object, e }: { object: RecordObject; e: TimelineEntry }) {
       </>
     );
   }
-  const key = { "record.create": "created", "record.delete": "deleted", "comment.delete": "commentDeleted" }[e.action] ?? null;
+  const key =
+    { "record.create": "created", "record.delete": "deleted", "comment.delete": "commentDeleted", "opportunity.contactRemoved": "contactRemoved" }[e.action] ??
+    null;
   return <span className="text-muted-foreground">{key ? t(`records.detail.${key}`) : e.action}</span>;
 }
 

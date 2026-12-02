@@ -12,7 +12,8 @@ import { schemas } from "./schemas.ts";
 import { registerMore } from "./more-routes.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
 import { viewFilter } from "./scope.ts";
-import { createRecord, deleteRecord, updateRecord } from "./service.ts";
+import { deleteRecords } from "./bulk.ts";
+import { createRecord, updateRecord } from "./service.ts";
 
 const TimelineEntry = z
   .object({
@@ -115,7 +116,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
   });
   app.openapi(remove, async (c) => {
     const auth = requireTenant(c);
-    await inTenant(db, auth, (trx) => deleteRecord(trx, auth, object, c.req.valid("param").id, c.var.requestId));
+    await inTenant(db, auth, (trx) => deleteRecords(trx, auth, object, [c.req.valid("param").id], c.var.requestId));
     return c.json({ ok: true as const }, 200);
   });
   app.openapi(timeline, async (c) => {
