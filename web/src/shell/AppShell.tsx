@@ -1,6 +1,7 @@
 // 外壳：侧栏 + 顶栏 + 主区滚动容器（结构和类名照原版）。页面用 usePage 设置面包屑。
 import { createContext, useContext, useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
+import { setLocale } from "../i18n";
 import { useMe } from "../lib/session";
 import { N } from "../ui/noco.gen";
 import { Header, type Crumb } from "./Header";
@@ -32,7 +33,9 @@ export function AppShell({ mode }: { mode: "app" | "settings" | "profile" }) {
     const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.dataset.theme = density; // 原版默认紧凑
-    document.documentElement.lang = me?.user.locale ?? me?.tenant?.defaultLocale ?? "zh-CN";
+    const lng = me?.user.locale ?? me?.tenant?.defaultLocale ?? "zh-CN";
+    document.documentElement.lang = lng;
+    void setLocale(lng);
   }, [theme, density, me?.user.locale, me?.tenant?.defaultLocale]);
   if (isLoading) return null;
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;

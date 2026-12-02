@@ -1,5 +1,5 @@
 // 基础组件：类名全部来自原版（noco.gen.ts），只负责结构和交互。
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { Icon } from "./icons";
 import { N } from "./noco.gen";
 
@@ -33,17 +33,6 @@ export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLText
 }
 
 /** 关着时和原版下拉一模一样；展开用系统列表（M0 先这样，键盘和读屏都可用）。 */
-export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <span className="relative inline-flex w-full">
-      <select data-slot="select-trigger" data-size="default" className={cx(N.t_selectTrigger_select_trigger, "pr-8", className)} {...rest}>
-        {children}
-      </select>
-      <Icon name="chevron-down" className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground" />
-    </span>
-  );
-}
-
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
   return (

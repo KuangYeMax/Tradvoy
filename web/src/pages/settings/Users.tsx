@@ -1,4 +1,5 @@
 // 用户管理（原版 1:1）+ 邀请成员与待接受的邀请（新增，按公司）。
+import { useConfirm } from "../../ui/confirm";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
@@ -21,6 +22,7 @@ function RowActions({ member, onDialog }: { member: Member; onDialog: (d: Dialog
   const menu = useMenu();
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     try {
       await fn();
@@ -56,7 +58,10 @@ function RowActions({ member, onDialog }: { member: Member; onDialog: (d: Dialog
               text: "移出本公司",
               icon: "x",
               danger: true,
-              onSelect: () => confirm(`把 ${member.name} 移出本公司？`) && run(() => api.del(`/v1/members/${member.userId}`), `已移出 ${member.name}`),
+              onSelect: async () => {
+                if (await confirm({ title: `把 ${member.name} 移出本公司？`, body: "移出后 TA 不能再进入本公司。", confirmText: "移出", danger: true }))
+                  await run(() => api.del(`/v1/members/${member.userId}`), `已移出 ${member.name}`);
+              },
             },
           ]}
         />

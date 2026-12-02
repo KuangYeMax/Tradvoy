@@ -5,7 +5,8 @@ import { roleLabel } from "../../lib/roles";
 import { api, ApiError } from "../../lib/api";
 import type { Member, Role } from "../../lib/types";
 import { useToast } from "../../ui/feedback";
-import { Alert, Button, Dialog, Field, Input, Select, Textarea } from "../../ui/primitives";
+import { Alert, Button, Dialog, Field, Input, Textarea } from "../../ui/primitives";
+import { Select } from "../../ui/select";
 
 const roleHint = "管理员：配置一切、看一切 · 销售经理：看改全部销售记录、指派、导出 · 销售人员：看团队记录、改自己的";
 
@@ -54,15 +55,8 @@ function FormDialog(props: {
 
 function RoleSelect({ roles, value, name = "roleId" }: { roles: Role[]; value?: string; name?: string }) {
   const fallback = roles.find((r) => r.key === "sales-representative")?.id;
-  return (
-    <Select name={name} defaultValue={value ?? fallback} aria-label="角色">
-      {roles.map((r) => (
-        <option key={r.id} value={r.id}>
-          {roleLabel(r)}
-        </option>
-      ))}
-    </Select>
-  );
+  const [v, setV] = useState(value ?? fallback ?? "");
+  return <Select name={name} value={v || fallback} onValueChange={setV} options={roles.map((r) => [r.id, roleLabel(r)] as [string, string])} aria-label="角色" />;
 }
 
 export function InviteDialog({ roles, tenantName, onClose }: { roles: Role[]; tenantName: string; onClose: () => void }) {

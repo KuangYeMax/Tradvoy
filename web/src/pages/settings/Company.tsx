@@ -8,7 +8,8 @@ import type { Invitation, Member, Tenant } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
 import { Page } from "../../ui/page";
-import { Badge, Button, Card, Field, Input, Select } from "../../ui/primitives";
+import { Badge, Button, Card, Field, Input } from "../../ui/primitives";
+import { Select } from "../../ui/select";
 import { useTenant } from "./General";
 import { currencyOptions, localeOptions, timeZoneOptions } from "./options";
 
@@ -58,27 +59,13 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
           <Input readOnly value={String(tenant.no).padStart(4, "0")} className="text-muted-foreground" />
         </Field>
         <Field label="默认界面语言" hint="新成员默认用这个语言，个人可以自己改">
-          <Select value={form.defaultLocale} onChange={set("defaultLocale")}>
-            {localeOptions.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </Select>
+          <Select value={form.defaultLocale} onValueChange={(v) => setForm({ ...form, defaultLocale: v })} options={localeOptions} />
         </Field>
         <Field label="业务时区">
-          <Select value={form.timeZone} onChange={set("timeZone")}>
-            {timeZoneOptions.map((z) => (
-              <option key={z}>{z}</option>
-            ))}
-          </Select>
+          <Select value={form.timeZone} onValueChange={(v) => setForm({ ...form, timeZone: v })} options={timeZoneOptions} />
         </Field>
         <Field label="默认币种">
-          <Select value={form.currency} onChange={set("currency")}>
-            {currencyOptions.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </Select>
+          <Select value={form.currency} onValueChange={(v) => setForm({ ...form, currency: v })} options={currencyOptions} />
         </Field>
         <Field label="状态">
           <div className="flex h-9 items-center">{tenant.status === "active" ? <Badge variant="success">启用</Badge> : <Badge>停用</Badge>}</div>

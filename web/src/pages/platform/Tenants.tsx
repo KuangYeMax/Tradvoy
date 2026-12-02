@@ -1,4 +1,5 @@
 // 平台管理 → 公司开通（新增，MT-06）。平台管理员看不到任何公司的业务数据。
+import { useConfirm } from "../../ui/confirm";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "../../lib/api";
@@ -6,7 +7,8 @@ import type { PlatformTenant } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
 import { Page } from "../../ui/page";
-import { Alert, Badge, Button, Dialog, Field, Input, Select } from "../../ui/primitives";
+import { Alert, Badge, Button, Dialog, Field, Input } from "../../ui/primitives";
+import { Select } from "../../ui/select";
 import { DataTable, RowMenuButton } from "../../ui/table";
 import { Menu, useMenu } from "../../shell/Menu";
 import { currencyOptions, localeOptions, timeZoneOptions } from "../settings/options";
@@ -78,27 +80,13 @@ function ProvisionDialog({ onClose }: { onClose: () => void }) {
         </Field>
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="默认语言">
-            <Select value={form.defaultLocale} onChange={set("defaultLocale")}>
-              {localeOptions.map(([v, l]) => (
-                <option key={v} value={v}>
-                  {l}
-                </option>
-              ))}
-            </Select>
+            <Select value={form.defaultLocale} onValueChange={(v) => setForm({ ...form, defaultLocale: v })} options={localeOptions} />
           </Field>
           <Field label="业务时区">
-            <Select value={form.timeZone} onChange={set("timeZone")}>
-              {timeZoneOptions.map((z) => (
-                <option key={z}>{z}</option>
-              ))}
-            </Select>
+            <Select value={form.timeZone} onValueChange={(v) => setForm({ ...form, timeZone: v })} options={timeZoneOptions} />
           </Field>
           <Field label="默认币种">
-            <Select value={form.currency} onChange={set("currency")}>
-              {currencyOptions.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </Select>
+            <Select value={form.currency} onValueChange={(v) => setForm({ ...form, currency: v })} options={currencyOptions} />
           </Field>
         </div>
         <Field label="第一个管理员的邮箱" hint="系统生成邀请链接，一次有效，7 天过期。之后由这位管理员邀请其他成员。">
@@ -120,9 +108,10 @@ export function Tenants() {
   const [open, setOpen] = useState(false);
   const { data } = useQuery({ queryKey: ["platform-tenants"], queryFn: () => api.get<{ data: PlatformTenant[] }>("/v1/platform/tenants") });
   const rows = data?.data ?? [];
+  const confirm = useConfirm();
   const toggle = async (t: PlatformTenant) => {
     const stop = t.status === "active";
-    if (stop && !confirm(`停用「${t.name}」？停用后这家公司的成员都不能再登录，数据保留，重新启用后恢复。`)) return;
+    if (stop && !(await confirm({ title: `停用「${t.name}」？`, body: "停用后这家公司的成员都不能再登录，数据保留，重新启用后恢复。", confirmText: "停用", danger: true }))) return;
     try {
       await api.post(`/v1/platform/tenants/${t.id}/status`, { status: stop ? "disabled" : "active" });
       await qc.invalidateQueries({ queryKey: ["platform-tenants"] });

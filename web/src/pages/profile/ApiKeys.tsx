@@ -1,4 +1,5 @@
 // 个人设置 → API 密钥：新建时只显示一次完整密钥，之后只显示末 4 位。
+import { useConfirm } from "../../ui/confirm";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "../../lib/api";
@@ -13,6 +14,7 @@ export function ApiKeys() {
   usePage([{ label: "个人设置", to: "/profile" }, { label: "API 密钥" }]);
   const qc = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const { data } = useQuery({ queryKey: ["api-keys"], queryFn: () => api.get<{ data: ApiKey[] }>("/v1/me/api-keys") });
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
@@ -27,7 +29,7 @@ export function ApiKeys() {
     }
   };
   const revoke = async (k: ApiKey) => {
-    if (!confirm(`吊销「${k.name}」？用这个密钥的程序会立即失效。`)) return;
+    if (!(await confirm({ title: `吊销「${k.name}」？`, body: "用这个密钥的程序会立即失效。", confirmText: "吊销", danger: true }))) return;
     await api.del(`/v1/me/api-keys/${k.id}`);
     await qc.invalidateQueries({ queryKey: ["api-keys"] });
     toast("已吊销");
