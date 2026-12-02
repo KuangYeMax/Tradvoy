@@ -110,13 +110,14 @@ function ProfileCard({ tenant }: { tenant: Tenant }) {
 
 function MembersCard() {
   const navigate = useNavigate();
-  const members = useQuery({ queryKey: ["members"], queryFn: () => api.get<{ data: Member[] }>("/v1/members") });
+  // 成员总数用服务端聚合（meta.total），不拿列表长度
+  const members = useQuery({ queryKey: ["members", "count"], queryFn: () => api.get<{ data: Member[]; meta: { total: number } }>("/v1/members?pageSize=1") });
   const invitations = useQuery({ queryKey: ["invitations"], queryFn: () => api.get<{ data: Invitation[] }>("/v1/invitations") });
   return (
     <Card title="成员">
       <div className="flex items-center justify-between gap-4">
         <div className="text-sm leading-6">
-          <b className="font-medium">{members.data?.data.length ?? "–"}</b> 位成员 · <b className="font-medium">{invitations.data?.data.length ?? "–"}</b>{" "}
+          <b className="font-medium">{members.data?.meta.total ?? "–"}</b> 位成员 · <b className="font-medium">{invitations.data?.data.length ?? "–"}</b>{" "}
           个待接受的邀请
           <div className="text-muted-foreground">同一个人可以加入多家公司，在每家公司里的角色互不影响。</div>
         </div>

@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { buildApp } from "../server/app.ts";
 import { config } from "../server/config.ts";
-import { appPool } from "../server/db/pool.ts";
+import { adminClient, appPool } from "../server/db/pool.ts";
 import type { DB } from "../server/db/schema.ts";
 import { DEMO_PASSWORD } from "../scripts/fixtures.ts";
 
@@ -37,6 +37,8 @@ const call = async (name: string, path: string) => {
 };
 const enc = encodeURIComponent;
 const first = await call("线索列表第 1 页", "/v1/records/leads");
+await call("成员候选（前 50 个）", "/v1/members/options");
+await call("成员候选按姓名搜索", "/v1/members/options?q=a&limit=20");
 await call("线索列表末页", "/v1/records/leads?page=500");
 await call("线索名称搜索", "/v1/records/leads?q=Lead%20777");
 await call("线索按自定义字段筛选", `/v1/records/leads?custom=${enc(JSON.stringify({ cf_perf0001: "v7" }))}`);
@@ -83,6 +85,39 @@ for (const q of captured) {
   md += `## ${q.label}（${ms.toFixed(2)} ms）\n\n\`\`\`sql\n${q.sql}\n\`\`\`\n\n\`\`\`\n${plan}\n\`\`\`\n\n`;
 }
 c.release();
+
+// 特权函数（SECURITY DEFINER）内部的查询抓不到 SQL：用 auto_explain 把函数里每条语句的实际计划以 NOTICE 送回来。
+const su = adminClient("tradvoy_perf");
+await su.connect();
+const plans: string[] = [];
+su.on("notice", (n) => plans.push(String(n.message)));
+await su.query("LOAD 'auto_explain'");
+await su.query(
+  "SET auto_explain.log_min_duration = 0; SET auto_explain.log_analyze = on; SET auto_explain.log_buffers = on; SET auto_explain.log_nested_statements = on; SET auto_explain.log_level = notice",
+);
+const platformId = (await su.query("SELECT id FROM app.users WHERE is_platform_admin LIMIT 1")).rows[0]?.id as string | undefined;
+for (const [name, args] of [
+  ["平台公司列表第 1 页", "NULL, NULL, 20, 0"],
+  ["平台公司列表按名称搜索", "'Perf', NULL, 20, 0"],
+] as const) {
+  if (!platformId) break;
+  await su.query("BEGIN");
+  // 平台级规模：临时加 3000 家公司（事务结束回滚）
+  await su.query("INSERT INTO app.tenants (name) SELECT 'Perf 租户 ' || g FROM generate_series(1, 3000) g");
+  await su.query("ANALYZE app.tenants");
+  await su.query("SET LOCAL ROLE tradvoy_app");
+  await su.query("SELECT set_config('app.user_id', $1, true)", [platformId]);
+  plans.length = 0;
+  await su.query(`SELECT * FROM app.platform_list_tenants(${args})`);
+  await su.query("ROLLBACK");
+  const inner = plans.join("\n\n");
+  const ms = Math.max(0, ...[...inner.matchAll(/duration: ([\d.]+) ms/gi)].map((m) => Number(m[1])));
+  if (BIG.test(inner)) problems.push(`${name}：大表顺序扫描`);
+  if (ms > 200) problems.push(`${name}：执行 ${ms}ms`);
+  md += `## ${name}（特权函数内部，${ms.toFixed(2)} ms）\n\n\`\`\`\n${inner}\n\`\`\`\n\n`;
+  captured.push({ label: name, sql: "", params: [] });
+}
+await su.end();
 md += problems.length ? `**未通过**：${problems.join("；")}\n` : `**通过**：${captured.length} 条查询，没有大表顺序扫描，全部低于 200ms。\n`;
 writeFileSync(resolve(config.root, "docs/perf/explain.md"), md);
 await db.destroy();

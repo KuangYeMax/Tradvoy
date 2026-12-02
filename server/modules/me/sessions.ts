@@ -71,7 +71,7 @@ export function sessionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const n = await asUser(
       db,
       auth.userId,
-      async (trx) => (await sql<{ n: number }>`SELECT app.sessions_revoke_user(${auth.userId}, ${auth.sessionHash ?? null}) AS n`.execute(trx)).rows[0]?.n ?? 0,
+      async (trx) => (await sql<{ n: number }>`SELECT app.sessions_revoke_self(${auth.sessionHash ?? null}) AS n`.execute(trx)).rows[0]?.n ?? 0,
     );
     return c.json({ ok: true as const, revoked: n }, 200);
   });

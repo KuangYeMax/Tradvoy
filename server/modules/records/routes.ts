@@ -85,7 +85,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const q = c.req.valid("query");
     const out = await inTenant(db, auth, async (trx) => {
       const { rows, total } = await listRecords(trx, object, viewFilter(auth, object) as never, auth.userId, { ...q, mine: q.scope === "mine" });
-      return { data: rows.map((r) => toApi(object, r)), labels: await labelsFor(trx, object, rows), meta: { page: q.page, pageSize: q.pageSize, total } };
+      return { data: rows.map((r) => toApi(object, r)), labels: await labelsFor(trx, auth, object, rows), meta: { page: q.page, pageSize: q.pageSize, total } };
     });
     return c.json(out, 200);
   });
@@ -94,7 +94,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { id } = c.req.valid("param");
     const out = await inTenant(db, auth, async (trx) => {
       const row = await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      return { data: toApi(object, row), labels: await labelsFor(trx, object, [row]) };
+      return { data: toApi(object, row), labels: await labelsFor(trx, auth, object, [row]) };
     });
     return c.json(out, 200);
   });

@@ -2,7 +2,7 @@
 import { Fragment } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../lib/api";
-import { useMe, useResetSession } from "../lib/session";
+import { useMe, useResetSession, useSwitchTenant } from "../lib/session";
 import { Icon } from "../ui/icons";
 import { N } from "../ui/noco.gen";
 import { Logo } from "./Logo";
@@ -18,7 +18,7 @@ function initials(name: string) {
 function TenantSwitcher() {
   const { data: me } = useMe();
   const menu = useMenu();
-  const reset = useResetSession();
+  const switchTenant = useSwitchTenant();
   const navigate = useNavigate();
   if (!me?.tenant && !me?.user.isPlatformAdmin) return null;
   const isAdmin = me.role?.key === "admin";
@@ -35,9 +35,8 @@ function TenantSwitcher() {
       ),
       onSelect: async () => {
         if (t.id === me.tenant?.id) return;
-        await api.post("/v1/auth/switch-tenant", { tenantId: t.id });
-        reset();
-        navigate("/");
+        await switchTenant(t.id);
+        navigate("/", { replace: true });
       },
     })),
     ...(isAdmin

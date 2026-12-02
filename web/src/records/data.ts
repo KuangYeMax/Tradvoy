@@ -68,7 +68,8 @@ export function useComments(object: RecordObject, id: string) {
 export function useMemberOptions() {
   return useQuery({
     queryKey: ["member-options"],
-    queryFn: () => api.get<{ data: { id: string; name: string; status: string }[] }>("/v1/members/options"),
+    // 服务端最多给 200 个（§2.3 的 300 人规模内一般够用；更多时要改成边输边搜，见 PR 待确认）
+    queryFn: () => api.get<{ data: { id: string; name: string; status: string }[]; hasMore: boolean }>("/v1/members/options?limit=200"),
     staleTime: 60_000,
   });
 }

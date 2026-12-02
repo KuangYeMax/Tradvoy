@@ -33,7 +33,12 @@ const list = defineRoute({
   tags,
   summary: "成员列表：按姓名 / 用户名 / 邮箱搜，按角色、状态筛，分页（P-01）",
   request: {
-    query: Paging.extend({ q: z.string().trim().max(100).optional(), roleId: z.uuid().optional(), status: z.enum(["active", "disabled"]).optional() }),
+    query: Paging.extend({
+      q: z.string().trim().max(100).optional(),
+      roleId: z.uuid().optional(),
+      status: z.enum(["active", "disabled"]).optional(),
+      sort: z.enum(["name", "-name", "joinedAt", "-joinedAt"]).default("joinedAt").describe("排序：姓名 / 加入时间，前缀 - 为倒序"),
+    }),
   },
   responses: { 200: json(pageOf(Member, "MemberPage")) },
 });
@@ -41,8 +46,29 @@ const options = defineRoute({
   method: "get",
   path: "/v1/members/options",
   tags,
-  summary: "成员下拉（选负责人、参与人用）",
-  responses: { 200: json(z.object({ data: z.array(z.object({ id: z.string(), name: z.string(), status: z.string() })) }).openapi("MemberOptions")) },
+  summary: "成员下拉（选负责人、参与人用）：按姓名 / 用户名 / 邮箱搜，最多取 limit 个；ids 指定的（已选中的）总会带上",
+  request: {
+    query: z.object({
+      q: z.string().trim().max(100).optional(),
+      status: z.enum(["active", "disabled"]).optional(),
+      limit: z.coerce.number().int().min(1).max(200).default(50),
+      ids: z
+        .string()
+        .max(50 * 37)
+        .optional()
+        .describe("逗号分隔的成员编号"),
+    }),
+  },
+  responses: {
+    200: json(
+      z
+        .object({
+          data: z.array(z.object({ id: z.string(), name: z.string(), status: z.string() })),
+          hasMore: z.boolean().describe("还有更多匹配，需继续输入搜索"),
+        })
+        .openapi("MemberOptions"),
+    ),
+  },
 });
 const create = defineRoute({
   method: "post",
@@ -100,8 +126,10 @@ const resetPassword = defineRoute({
 export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireAdmin(c);
-    const { page, pageSize, q, roleId, status } = c.req.valid("query");
-    const rows = await inTenant(db, auth, async (trx) => {
+    const { page, pageSize, q, roleId, status, sort } = c.req.valid("query");
+    const desc = sort.startsWith("-");
+    const sortCol = sort.replace("-", "") === "name" ? "u.name" : "m.created_at";
+    const { rows, total } = await inTenant(db, auth, async (trx) => {
       let qb = trx.selectFrom("app.memberships as m").innerJoin("app.users as u", "u.id", "m.user_id").innerJoin("app.roles as r", "r.id", "m.role_id");
       if (q) qb = qb.where((eb) => eb.or([eb("u.name", "ilike", `%${q}%`), eb("u.email", "ilike", `%${q}%`), eb("u.username", "ilike", `%${q}%`)]));
       if (roleId) qb = qb.where("m.role_id", "=", roleId);
@@ -119,15 +147,22 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
           "m.created_at as joinedAt",
         ])
         .select(sql<number>`count(*) OVER ()`.as("total"))
-        .orderBy("m.created_at")
+        .orderBy(sortCol, desc ? "desc" : "asc")
+        .orderBy("u.id")
         .limit(pageSize)
         .offset((page - 1) * pageSize)
-        .execute();
+        .execute()
+        .then(async (found) => {
+          // 翻过了最后一页：这一页没有行，总数单独数一次
+          if (found.length || page === 1) return { rows: found, total: Number(found[0]?.total ?? 0) };
+          const n = await qb.select(sql<number>`count(*)`.as("n")).executeTakeFirstOrThrow();
+          return { rows: found, total: Number(n.n) };
+        });
     });
     return c.json(
       {
         data: rows.map(({ total: _t, joinedAt, ...r }) => ({ ...r, joinedAt: new Date(joinedAt).toISOString() })),
-        meta: { page, pageSize, total: rows[0]?.total ?? 0 },
+        meta: { page, pageSize, total },
       },
       200,
     );
@@ -135,15 +170,36 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
 
   app.openapi(options, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) =>
-      trx
-        .selectFrom("app.memberships as m")
-        .innerJoin("app.users as u", "u.id", "m.user_id")
-        .select(["u.id", "u.name", "m.status"])
+    const { q, status, limit, ids } = c.req.valid("query");
+    const wanted = (ids ?? "")
+      .split(",")
+      .filter((x) => /^[0-9a-f-]{36}$/i.test(x))
+      .slice(0, 50);
+    const out = await inTenant(db, auth, async (trx) => {
+      let qb = trx.selectFrom("app.memberships as m").innerJoin("app.users as u", "u.id", "m.user_id").select(["u.id", "u.name", "m.status"]);
+      if (status) qb = qb.where("m.status", "=", status);
+      if (q) {
+        const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+        qb = qb.where((eb) => eb.or([eb("u.name", "ilike", like), eb("u.username", "ilike", like), eb("u.email", "ilike", like)]));
+      }
+      const rows = await qb
         .orderBy("u.name")
-        .execute(),
-    );
-    return c.json({ data }, 200);
+        .orderBy("u.id")
+        .limit(limit + 1)
+        .execute();
+      const picked = wanted.length
+        ? await trx
+            .selectFrom("app.memberships as m")
+            .innerJoin("app.users as u", "u.id", "m.user_id")
+            .select(["u.id", "u.name", "m.status"])
+            .where("m.user_id", "in", wanted)
+            .execute()
+        : [];
+      const page = rows.slice(0, limit);
+      const seen = new Set(page.map((r) => r.id));
+      return { data: [...page, ...picked.filter((r) => !seen.has(r.id))], hasMore: rows.length > limit };
+    });
+    return c.json(out, 200);
   });
 
   app.openapi(create, async (c) => {
@@ -197,7 +253,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireAdmin(c);
     const { userId } = c.req.valid("param");
     const revoked = await inTenant(db, auth, async (trx) => {
-      const n = (await sql<{ n: number }>`SELECT app.sessions_revoke_user(${userId}) AS n`.execute(trx)).rows[0].n;
+      const n = (await sql<{ n: number }>`SELECT app.sessions_revoke_member(${userId}) AS n`.execute(trx)).rows[0].n;
       await audit(trx, auth, { action: "member.revokeSessions", object: "members", recordId: userId, changes: { revoked: n } }, c.var.requestId);
       return n;
     });
@@ -212,7 +268,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const t = await trx.selectFrom("app.tenants").select("settings").executeTakeFirstOrThrow();
       assertPassword(newPassword, policyOf(t.settings));
       await sql`SELECT app.auth_set_password(${userId}, ${await hashPassword(newPassword)})`.execute(trx);
-      await sql`SELECT app.sessions_revoke_user(${userId})`.execute(trx);
+      await sql`SELECT app.sessions_revoke_member(${userId})`.execute(trx);
       await audit(trx, auth, { action: "member.resetPassword", object: "members", recordId: userId }, c.var.requestId);
     });
     return c.json({ ok: true as const }, 200);

@@ -95,7 +95,14 @@ export const errorCatalog = {
     en: "Disable the field before deleting it",
     when: "彻底删除未停用的自定义字段（CF-06）",
   },
+  TENANT_MISMATCH: {
+    status: 409,
+    zh: "当前公司已在其他标签页切换，请刷新页面",
+    en: "The company was switched in another tab; please reload",
+    when: "请求头 X-Tenant-Id（界面所示公司）和会话当前公司不一致",
+  },
   FILE_TOO_LARGE: { status: 413, zh: "文件太大，最大 {{max}}", en: "File too large (max {{max}})", when: "上传超过大小限制" },
+  PAYLOAD_TOO_LARGE: { status: 413, zh: "提交的内容太大，最大 {{max}}", en: "Request body too large (max {{max}})", when: "请求体超过上限（普通接口 1MB）" },
   FILE_TYPE_NOT_ALLOWED: { status: 415, zh: "不支持这种文件类型", en: "File type not allowed", when: "上传了不允许的类型（如 Logo 不是图片）" },
   MAIL_NOT_CONFIGURED: {
     status: 503,

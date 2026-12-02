@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { admin, as, client, fixtures, j, login } from "./helpers.ts";
 
-const tokenOf = (link: string) => link.split("/invite/")[1];
+const tokenOf = (link: string) => link.split("/invite#")[1];
 
 describe("邀请加入（A-03）", () => {
   it("邀请 → 查看 → 新账号设姓名密码接受 → 已登录进该公司；链接一次有效", async () => {
@@ -13,13 +13,13 @@ describe("邀请加入（A-03）", () => {
       await boss.post("/v1/invitations", { email: "new.hire@example.com", roleId: repRole.id }),
     );
     const token = tokenOf(inv.link);
-    const peek = await j<{ tenantName: string; hasAccount: boolean }>(await client().get(`/v1/public/invitations/${token}`));
+    const peek = await j<{ tenantName: string; hasAccount: boolean }>(await client().post("/v1/public/invitations/peek", { token: token }));
     expect(peek).toMatchObject({ tenantName: "宁波远航贸易有限公司", hasAccount: false });
-    const res = await client().post(`/v1/public/invitations/${token}/accept`, { name: "新同事", password: "Welcome#2026" });
+    const res = await client().post("/v1/public/invitations/accept", { token: token, name: "新同事", password: "Welcome#2026" });
     expect(res.status).toBe(200);
     const me = await j<{ role: { key: string } }>(await client(res.headers.get("set-cookie")!.split(";")[0]).get("/v1/auth/me"));
     expect(me.role.key).toBe("sales-representative");
-    expect((await client().post(`/v1/public/invitations/${token}/accept`, { name: "x", password: "Welcome#2026" })).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/accept", { token: token, name: "x", password: "Welcome#2026" })).status).toBe(410);
     expect((await boss.post("/v1/invitations", { email: "new.hire@example.com", roleId: repRole.id })).status).toBe(409);
   });
 
@@ -29,13 +29,13 @@ describe("邀请加入（A-03）", () => {
     const roleId = roles.data.find((r) => r.key === "sales-manager")!.id;
     const first = await j<{ link: string; invitation: { id: string } }>(await boss.post("/v1/invitations", { email: "resend@example.com", roleId }));
     const second = await j<{ link: string; invitation: { id: string } }>(await boss.post(`/v1/invitations/${first.invitation.id}/resend`));
-    expect((await client().get(`/v1/public/invitations/${tokenOf(first.link)}`)).status).toBe(410);
-    expect((await client().get(`/v1/public/invitations/${tokenOf(second.link)}`)).status).toBe(200);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(first.link) })).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(second.link) })).status).toBe(200);
     expect((await boss.post(`/v1/invitations/${second.invitation.id}/revoke`)).status).toBe(200);
-    expect((await client().get(`/v1/public/invitations/${tokenOf(second.link)}`)).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(second.link) })).status).toBe(410);
     const third = await j<{ link: string; invitation: { id: string } }>(await boss.post("/v1/invitations", { email: "late@example.com", roleId }));
     await admin((c) => c.query("UPDATE app.invitations SET expires_at = now() - interval '1 second' WHERE id = $1", [third.invitation.id]));
-    expect((await client().get(`/v1/public/invitations/${tokenOf(third.link)}`)).status).toBe(410);
+    expect((await client().post("/v1/public/invitations/peek", { token: tokenOf(third.link) })).status).toBe(410);
   });
 
   it("已是别家公司成员的人也能被邀请，但须先登录本人账号再接受", async () => {
@@ -48,10 +48,10 @@ describe("邀请加入（A-03）", () => {
         roleId: roles.data.find((r) => r.key === "sales-representative")!.id,
       }),
     );
-    const anon = await client().post(`/v1/public/invitations/${tokenOf(inv.link)}/accept`, {});
+    const anon = await client().post("/v1/public/invitations/accept", { token: tokenOf(inv.link) });
     expect((await j<{ error: { code: string } }>(anon)).error.code).toBe("INVITATION_LOGIN_FIRST");
     const bMgr = await login(f.tenants.b.users["sales-manager"].email);
-    expect((await bMgr.post(`/v1/public/invitations/${tokenOf(inv.link)}/accept`, {})).status).toBe(200);
+    expect((await bMgr.post("/v1/public/invitations/accept", { token: tokenOf(inv.link) })).status).toBe(200);
     const me = await j<{ tenants: { id: string; roleKey: string }[]; tenant: { id: string } }>(await bMgr.get("/v1/auth/me"));
     expect(me.tenants.map((t) => t.roleKey).sort()).toEqual(["sales-manager", "sales-representative"]);
     expect(me.tenant.id).toBe(f.tenants.a.id);
@@ -99,5 +99,51 @@ describe("成员管理保护（P-04、A-08）", () => {
     expect((await boss.post(`/v1/members/${created.userId}/reset-password`, { newPassword: "Reset#20260" })).status).toBe(200);
     expect((await sess.get("/v1/auth/me")).status).toBe(401);
     await login("direct@example.com", "Reset#20260");
+  });
+
+  it("成员候选有上限：limit 截断并标 hasMore，按姓名搜索，已选中的 ids 总会带上", async () => {
+    const f = await fixtures();
+    const boss = await as("a", "admin");
+    type Opts = { data: { id: string; name: string }[]; hasMore: boolean };
+    const all = await j<Opts>(await boss.get("/v1/members/options?limit=200"));
+    expect(all.data.length).toBeGreaterThanOrEqual(3);
+    const one = await j<Opts>(await boss.get("/v1/members/options?limit=1"));
+    expect(one.data).toHaveLength(1);
+    expect(one.hasMore).toBe(true);
+    const last = all.data[all.data.length - 1];
+    const withPicked = await j<Opts>(await boss.get(`/v1/members/options?limit=1&ids=${last.id}`));
+    expect(withPicked.data.map((m) => m.id)).toContain(last.id);
+    const rep = f.tenants.a.users["sales-representative"];
+    const hit = await j<Opts>(await boss.get(`/v1/members/options?q=${encodeURIComponent(rep.email)}`));
+    expect(hit.data.map((m) => m.id)).toEqual([rep.id]);
+    expect((await boss.get("/v1/members/options?limit=500")).status).toBe(400);
+  });
+
+  it("成员列表真分页：超过默认一页的成员能翻到，总数是服务端聚合的，按姓名排序", async () => {
+    const boss = await as("b", "admin");
+    const roles = await j<{ data: { id: string; key: string }[] }>(await boss.get("/v1/roles"));
+    const repRole = roles.data.find((r) => r.key === "sales-representative")!.id;
+    const tag = Date.now().toString(36);
+    for (let i = 0; i < 23; i++)
+      expect(
+        (
+          await boss.post("/v1/members", {
+            name: `翻页${tag}-${String(i).padStart(2, "0")}`,
+            email: `page.${tag}.${i}@example.com`,
+            password: "Paging#2026",
+            roleId: repRole,
+          })
+        ).status,
+      ).toBe(201);
+    type MemberPage = { data: { name: string }[]; meta: { total: number } };
+    const p1 = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=name&pageSize=20`));
+    const p2 = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=name&pageSize=20&page=2`));
+    expect(p1.meta.total).toBe(23);
+    expect(p1.data).toHaveLength(20);
+    expect(p2.data.map((m) => m.name)).toEqual([`翻页${tag}-20`, `翻页${tag}-21`, `翻页${tag}-22`]);
+    const desc = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=-name&pageSize=1`));
+    expect(desc.data[0].name).toBe(`翻页${tag}-22`);
+    const beyond = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&page=9`));
+    expect(beyond).toMatchObject({ data: [], meta: { total: 23 } });
   });
 });
