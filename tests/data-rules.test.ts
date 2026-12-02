@@ -1,6 +1,6 @@
 // 数据规则（P-10）：默认访问只补范围不开操作、共享可开操作、限制优先级最高；条件 SQL 版和逐行判定同义；版本冲突、校验、权限检查带规则来源。
 import { describe, expect, it } from "vitest";
-import { matches, type Cond } from "../shared/data-rules.ts";
+import type { Cond } from "../shared/data-rules.ts";
 import { randomUUID } from "node:crypto";
 import { admin, as, j, login, type Client } from "./helpers.ts";
 
@@ -137,6 +137,17 @@ describe("数据规则（P-10）", () => {
     expect(await visible()).toEqual([expect.objectContaining({ changes: expect.objectContaining({ companyId: null }) })]);
   });
 
+  it("邮箱大小写不同仍按同一公司范围正常读、改和归档", async () => {
+    const boss = await as("a", "admin");
+    const { who, id } = await ownOnly(boss);
+    const lead = await j<Created>(await boss.post("/v1/records/leads", { name: "邮件范围", source: "website", email: "Sales@Example.test" }));
+    const emailScope = { type: "filter", filter: { field: "email", op: "eq", value: "sales@example.test" } };
+    await rule(boss, { kind: "share", userIds: [id], ops: { view: emailScope, edit: emailScope, delete: emailScope } });
+    expect((await who.get(`/v1/records/leads/${lead.data.id}`)).status).toBe(200);
+    expect((await who.patch(`/v1/records/leads/${lead.data.id}`, { name: "邮件范围更新" })).status).toBe(200);
+    expect((await who.del(`/v1/records/leads/${lead.data.id}`)).status).toBe(200);
+  });
+
   it("默认访问只给本来有这个操作的人补范围，不替没有的人打开", async () => {
     const boss = await as("a", "admin");
     const tag = `默认${Date.now() % 1e6}`;
@@ -159,7 +170,7 @@ describe("数据规则（P-10）", () => {
     expect((await none.who.get(`/v1/records/leads?q=${encodeURIComponent(tag)}`)).status).toBe(403);
   });
 
-  it("条件的 SQL 版和逐行判定结果一致（一组运算符 × 空值）", async () => {
+  it("数据库规则按照每组运算符和空值语义筛选", async () => {
     const boss = await as("a", "admin");
     const tag = `同义${Date.now() % 1e6}`;
     const seeded = await seed(boss, tag);
@@ -194,18 +205,29 @@ describe("数据规则（P-10）", () => {
         ],
       },
     ];
-    const raw = await admin(async (c) => (await c.query("select * from app.leads where name like $1 and deleted_at is null", [`${tag}%`])).rows);
+    const { expo, web, partner, partner2 } = seeded;
+    const expected = [
+      [partner, partner2],
+      [expo, web],
+      [web, partner],
+      [expo, web, partner2],
+      [],
+      [],
+      [],
+      [expo, web, partner, partner2],
+      [expo, partner, partner2],
+      [web],
+      [partner],
+      [expo, web, partner2],
+    ];
+    expect(conds).toHaveLength(expected.length);
     const r = await rule(boss, { kind: "share", userIds: [id], ops: { view: { type: "filter", filter: conds[0] } } });
     let version = r.version;
-    for (const filter of conds) {
+    for (const [i, filter] of conds.entries()) {
       const res = await boss.patch(`/v1/data-rules/${r.id}`, { version, ops: { view: { type: "filter", filter } } });
       expect(res.status).toBe(200);
       version = (await j<{ version: number }>(res)).version;
-      const expected = raw
-        .filter((row) => matches("leads", filter, row))
-        .map((row) => row.id as string)
-        .sort();
-      expect({ filter, got: await ids(who, tag) }).toEqual({ filter, got: expected });
+      expect({ filter, got: await ids(who, tag) }).toEqual({ filter, got: expected[i]!.sort() });
     }
   });
 

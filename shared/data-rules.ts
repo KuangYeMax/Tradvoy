@@ -4,7 +4,7 @@
 // - 共享规则可以替没有该操作的人打开（只限规则给的那批记录）；
 // - 限制规则优先级最高：范围外即使角色或共享允许也挡住；
 // - 管理员不受规则约束（「配置一切、看一切」，P-05）。
-// 条件只支持能在 SQL 和这里得出同一结果的写法：文本类 / 选项 / 固定取值 / 人 / 关联 / 国家 / 是否 字段的
+// 条件支持数据库能按字段类型比较的写法：文本类 / 选项 / 固定取值 / 人 / 关联 / 国家 / 是否 字段的
 // 等于、不等于、在列表中、为空、不为空，「且 / 或」成组（最多 3 层、20 个条件）。
 import { objects, systemColumns, type FieldDef } from "./objects.ts";
 import { objectPermission, type ObjectKey, type RolePermissions } from "./permissions.ts";
@@ -45,10 +45,6 @@ export function conditionField(object: ObjectKey, field: string): { column: stri
   return { column: f.column, kind: f.type === "boolean" ? "boolean" : ["option", "user", "relation"].includes(f.type) ? "uuid" : "text" };
 }
 
-export function condColumn(object: ObjectKey, field: string): string | undefined {
-  return conditionField(object, field)?.column;
-}
-
 /** 校验条件：字段在白名单里、层数和条件数不超限、值的形状和运算符对得上。返回第一个问题。 */
 export function condProblem(object: ObjectKey, c: Cond, depth = 1, count = { n: 0, values: 0 }): string | undefined {
   if (depth > MAX_DEPTH) return `条件最多 ${MAX_DEPTH} 层`;
@@ -77,44 +73,6 @@ export function condProblem(object: ObjectKey, c: Cond, depth = 1, count = { n: 
     return "比较值类型与字段不一致";
   }
   return undefined;
-}
-
-const canonical = (v: unknown, kind: StorageKind) => (kind === "uuid" && typeof v === "string" ? v.toLowerCase() : v);
-
-/** 在一行（列名 → 值）上判定条件，和 SQL 版（server/modules/records/scope.ts）同义。 */
-export function matches(object: ObjectKey, c: Cond, row: Record<string, unknown>): boolean {
-  if ("all" in c) return c.all.every((x) => matches(object, x, row));
-  if ("any" in c) return c.any.some((x) => matches(object, x, row));
-  const f = conditionField(object, c.field)!;
-  const v = canonical(row[f.column], f.kind);
-  const empty = v === null || v === undefined || (f.kind === "text" && v === "");
-  switch (c.op) {
-    case "eq":
-      return !empty && v === canonical(c.value, f.kind);
-    case "neq":
-      return empty || v !== canonical(c.value, f.kind);
-    case "in":
-      return !empty && (c.value as unknown[]).some((item) => v === canonical(item, f.kind));
-    case "empty":
-      return empty;
-    case "notEmpty":
-      return !empty;
-  }
-}
-
-export function scopeMatches(object: ObjectKey, s: RuleScope, row: Record<string, unknown>, userId: string): boolean {
-  switch (s.type) {
-    case "all":
-      return true;
-    case "own":
-      return row.owner_id === userId;
-    case "created":
-      return row.created_by === userId;
-    case "ids":
-      return s.ids.some((id) => id.toLowerCase() === row.id);
-    case "filter":
-      return matches(object, s.filter, row);
-  }
 }
 
 export type Effective = {
@@ -155,11 +113,4 @@ export function summarizeEffective(e: Effective): { result: "allow" | "scoped" |
   const kind = grants[0]?.type;
   const singleKind = kind && grants.every((scope) => scope.type === kind);
   return { result: "scoped", scope: !limits.length && singleKind ? kind : "rules" };
-}
-
-/** 一行记录是否在最终范围内（改、删前逐行判定用）。 */
-export function rowAllowed(e: Effective, object: ObjectKey, row: Record<string, unknown>, userId: string): boolean {
-  if (!e.allowed) return false;
-  const inAny = (e.base && scopeMatches(object, e.base, row, userId)) || e.grants.some((g) => scopeMatches(object, g.scope, row, userId));
-  return Boolean(inAny) && e.limits.every((l) => scopeMatches(object, l.scope, row, userId));
 }

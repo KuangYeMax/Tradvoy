@@ -14,9 +14,9 @@ import type { ObjectKey } from "../../../shared/permissions.ts";
 import { inTenant, loadRules, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
-import { getRecord } from "../records/repo.ts";
+import { getRecord, getRecordForWrite } from "../records/repo.ts";
 import { receiveUpload, UPLOAD_TIMEOUT_MS } from "./receive.ts";
-import { assertCanEdit, viewFilter } from "../records/scope.ts";
+import { viewFilter } from "../records/scope.ts";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_BYTES = MAX_UPLOAD_BYTES;
@@ -104,8 +104,9 @@ async function assertAccess(
   }
   if (!recordId) throw new AppError("VALIDATION_FAILED", {}, [{ path: "recordId", message: "请指定附件所属的记录" }]);
   if (RECORD_OBJECTS.has(object)) {
-    const row = await getRecord(trx, object as ObjectKey, recordId, viewFilter(auth, object as ObjectKey) as never, lock);
-    if (mode === "write") assertCanEdit(auth, object as ObjectKey, row as { owner_id: string; created_by: string });
+    const target = object as ObjectKey;
+    if (mode === "write") await getRecordForWrite(trx, auth, target, recordId, "edit", lock);
+    else await getRecord(trx, target, recordId, viewFilter(auth, target) as never, lock);
     return;
   }
   if (object === "comments") {

@@ -1,12 +1,11 @@
 // 记录范围（P-08/P-10/P-12）：权限在服务端生效，列表、详情、改、删都按当前人的角色和数据规则裁剪。
-// 最终范围 =（角色范围 ∪ 默认访问 ∪ 共享）∩ 每条限制规则，合成见 shared/data-rules.ts；这里把它变成 SQL 条件（列表）或逐行判定（改、删）。
+// 最终范围 =（角色范围 ∪ 默认访问 ∪ 共享）∩ 每条限制规则，合成见 shared/data-rules.ts；全部记录操作使用这里的 SQL 条件，不复制数据库字段的比较语义。
 import { sql, type Expression, type ExpressionBuilder, type SqlBool } from "kysely";
-import { conditionField, effective, rowAllowed, type Cond, type DataRule, type RuleOp, type RuleScope } from "../../../shared/data-rules.ts";
+import { conditionField, effective, type Cond, type DataRule, type RuleOp, type RuleScope } from "../../../shared/data-rules.ts";
 import { objectPermission, type ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 
-type Row = Record<string, unknown> & { owner_id: string; created_by: string };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type EB = ExpressionBuilder<any, any>;
 
@@ -80,16 +79,4 @@ export function relatedViewFilter(auth: Auth, object: ObjectKey) {
 
 export function assertCanCreate(auth: Auth, object: ObjectKey): void {
   if (!objectPermission(auth.permissions, object).create) throw new AppError("FORBIDDEN");
-}
-
-function assertRow(auth: Auth, object: ObjectKey, op: RuleOp, row: Row): void {
-  if (!rowAllowed(effective(auth.permissions, rulesOf(auth), object, op), object, row, auth.userId)) throw new AppError("FORBIDDEN");
-}
-
-export function assertCanEdit(auth: Auth, object: ObjectKey, row: Row): void {
-  assertRow(auth, object, "edit", row);
-}
-
-export function assertCanDelete(auth: Auth, object: ObjectKey, row: Row): void {
-  assertRow(auth, object, "delete", row);
 }

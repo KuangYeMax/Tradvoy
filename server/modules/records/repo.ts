@@ -5,7 +5,7 @@ import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
-import { relatedViewFilter, viewFilter } from "./scope.ts";
+import { opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
 
 // 动态表名只能在这里用；外面拿到的都是登记表里的对象。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -102,17 +102,33 @@ function visibleRef(trx: Trx, auth: Auth, source: (typeof objects)[ObjectKey], f
   return sql<string | null>`CASE WHEN ${col} IN (${readable}) THEN ${col} END`;
 }
 
-export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: (eb: never) => unknown, lock = false): Promise<RawRow> {
-  let qb = loose(trx)
+function recordById(trx: Trx, object: ObjectKey, id: string, scope: (eb: never) => unknown) {
+  return loose(trx)
     .selectFrom(objects[object].table)
     .selectAll()
     .where("id", "=", id)
     .where("deleted_at", "is", null)
     .where(scope as never);
-  if (lock) qb = qb.forUpdate();
+}
+
+export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: (eb: never) => unknown, lock = false): Promise<RawRow> {
+  const qb = recordById(trx, object, id, scope).$if(lock, (query) => query.forUpdate());
   const row = (await qb.executeTakeFirst()) as RawRow | undefined;
   if (!row) throw new AppError("NOT_FOUND");
   return row;
+}
+
+/** 读与写用同一数据库谓词（包括 citext 和数据库排序规则），在锁定的记录上判断。 */
+export async function getRecordForWrite(trx: Trx, auth: Auth, object: ObjectKey, id: string, op: "edit" | "delete", lock = true): Promise<RawRow> {
+  const allowed = opFilter(auth, object, op, "empty");
+  const result = (await recordById(trx, object, id, viewFilter(auth, object) as never)
+    .select((eb) => sql<boolean>`${allowed(eb as never)}`.as("rule_allows_write"))
+    .$if(lock, (query) => query.forUpdate())
+    .executeTakeFirst()) as (RawRow & { rule_allows_write: boolean | null }) | undefined;
+  if (!result) throw new AppError("NOT_FOUND");
+  const { rule_allows_write: allowedWrite, ...row } = result;
+  if (allowedWrite !== true) throw new AppError("FORBIDDEN");
+  return row as RawRow;
 }
 
 export type RefColumn = { column: string; key: string; target: ObjectKey };
