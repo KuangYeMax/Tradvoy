@@ -42,6 +42,7 @@ await call("成员候选按姓名搜索", "/v1/members/options?q=a&limit=20");
 await call("线索列表末页", "/v1/records/leads?page=500");
 await call("线索名称搜索", "/v1/records/leads?q=Lead%20777");
 await call("线索按自定义字段筛选", `/v1/records/leads?custom=${enc(JSON.stringify({ cf_perf0001: "v7" }))}`);
+await call("线索名称搜索", "/v1/records/leads?q=Lead%20777");
 await call("线索按来源筛选 + 名称排序", `/v1/records/leads?filter=${enc(JSON.stringify({ source: ["website", "ai"] }))}&sort=name`);
 await call("我负责的线索", "/v1/records/leads?scope=mine");
 const opp = await call("商机列表", "/v1/records/opportunities?pageSize=1");

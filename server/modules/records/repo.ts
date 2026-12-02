@@ -57,7 +57,15 @@ export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never
     .where("deleted_at", "is", null)
     .where(scope as never);
   if (q.mine) base = base.where("owner_id", "=", ownerId);
-  if (q.q) base = base.where("name", "ilike", `%${q.q.replace(/[%_\\]/g, "\\$&")}%`);
+  if (q.q) {
+    const pattern = `%${q.q.replace(/[%_\\]/g, "\\$&")}%`;
+    if (object === "leads" && /[\p{Script=Han}A-Za-z0-9 ]{3}$/u.test(q.q) && !/[%_\\]/.test(q.q)) {
+      // 仅对折叠后仍至少有三个字符的常见词尾走候选索引；其余原样 ILIKE。
+      const gram = sql<string>`right(trim(both '%' from lower(${pattern}::text)), 3)`;
+      base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${gram})`);
+    }
+    base = base.where("name", "ilike", pattern);
+  }
   for (const [k, v] of Object.entries(q.filter ?? {})) {
     const f = fields.get(k);
     if (!f) throw new AppError("VALIDATION_FAILED", {}, [{ path: `filter.${k}`, message: "不能按这个字段筛选" }]);
