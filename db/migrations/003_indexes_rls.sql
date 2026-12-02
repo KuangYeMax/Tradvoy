@@ -9,6 +9,7 @@ BEGIN
     EXECUTE format('CREATE TRIGGER touch BEFORE UPDATE ON app.%I FOR EACH ROW EXECUTE FUNCTION app.touch_updated_at()', t);
     EXECUTE format('CREATE INDEX %I ON app.%I (tenant_id, updated_at DESC, id DESC) WHERE deleted_at IS NULL', t || '_recent', t);
     EXECUTE format('CREATE INDEX %I ON app.%I (tenant_id, owner_id, updated_at DESC) WHERE deleted_at IS NULL', t || '_owner', t);
+    EXECUTE format('CREATE INDEX %I ON app.%I (tenant_id, name, id) WHERE deleted_at IS NULL', t || '_by_name', t);
     EXECUTE format('CREATE INDEX %I ON app.%I (tenant_id, created_by)', t || '_creator', t);
     EXECUTE format('CREATE INDEX %I ON app.%I (tenant_id, deleted_at DESC) WHERE deleted_at IS NOT NULL', t || '_trash', t);
     EXECUTE format('CREATE INDEX %I ON app.%I USING gin (name gin_trgm_ops)', t || '_name_trgm', t);
@@ -75,7 +76,7 @@ GRANT SELECT (id, email, username, name, locale, appearance, is_platform_admin, 
 GRANT UPDATE (name, locale, appearance) ON app.users TO tradvoy_app;
 GRANT UPDATE (name, default_locale, time_zone, currency, address, tax_id, logo_attachment_id, approvals_enabled, settings) ON app.tenants TO tradvoy_app;
 REVOKE UPDATE ON app.audit_log FROM tradvoy_app;
-GRANT DELETE ON app.opportunity_contacts, app.task_participants TO tradvoy_app;
+GRANT DELETE ON app.opportunity_contacts, app.task_participants, app.memberships, app.roles, app.custom_field_defs, app.options TO tradvoy_app;
 DO $$
 DECLARE r record;
 BEGIN

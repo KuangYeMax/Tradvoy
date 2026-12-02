@@ -93,6 +93,10 @@ BEGIN
       AND EXISTS (SELECT 1 FROM app.memberships m WHERE m.tenant_id = app.tenant_id() AND m.user_id = p_user)) THEN
     RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = 'P0001';
   END IF;
+  -- 账号是全平台共用的：还属于别家公司的人，本公司管理员不能替他改密码（否则能接管他在别家的账号）。
+  IF p_user <> app.user_id() AND EXISTS (SELECT 1 FROM app.memberships m WHERE m.user_id = p_user AND m.tenant_id <> app.tenant_id()) THEN
+    RAISE EXCEPTION 'MEMBER_IN_OTHER_COMPANY' USING ERRCODE = 'P0001';
+  END IF;
   UPDATE app.users SET password_hash = p_hash, password_changed_at = now() WHERE id = p_user;
 END $$;
 

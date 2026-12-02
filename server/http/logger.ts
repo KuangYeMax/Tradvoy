@@ -3,9 +3,24 @@ import pino from "pino";
 import { config } from "../config.ts";
 
 export const redactPaths = [
-  "password", "*.password", "newPassword", "*.newPassword", "currentPassword", "*.currentPassword",
-  "token", "*.token", "apiKey", "*.apiKey", "authorization", "*.authorization", "headers.cookie", "*.headers.cookie",
-  "body", "*.body", "secret", "*.secret",
+  "password",
+  "*.password",
+  "newPassword",
+  "*.newPassword",
+  "currentPassword",
+  "*.currentPassword",
+  "token",
+  "*.token",
+  "apiKey",
+  "*.apiKey",
+  "authorization",
+  "*.authorization",
+  "headers.cookie",
+  "*.headers.cookie",
+  "body",
+  "*.body",
+  "secret",
+  "*.secret",
 ];
 
 export const logger = pino({

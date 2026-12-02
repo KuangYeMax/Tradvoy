@@ -9,7 +9,15 @@ import type { AppEnv, Auth } from "./env.ts";
 import { AppError } from "./errors.ts";
 import { tokenHash } from "./secrets.ts";
 
-type Resolved = { user_id: string; tenant_id: string | null; role_id: string | null; role_key: string | null; permissions: RolePermissions | null; is_platform_admin?: boolean; locale: string | null };
+type Resolved = {
+  user_id: string;
+  tenant_id: string | null;
+  role_id: string | null;
+  role_key: string | null;
+  permissions: RolePermissions | null;
+  is_platform_admin?: boolean;
+  locale: string | null;
+};
 
 export const API_KEY_PREFIX = "tvk_";
 

@@ -6,7 +6,11 @@ import { defineRoute, json, z } from "../../http/openapi.ts";
 import type { Deps } from "../deps.ts";
 
 const health = defineRoute({
-  method: "get", path: "/v1/health", tags: ["系统"], public: true, summary: "健康检查",
+  method: "get",
+  path: "/v1/health",
+  tags: ["系统"],
+  public: true,
+  summary: "健康检查",
   responses: { 200: json(z.object({ ok: z.boolean(), version: z.string() }).openapi("Health")) },
 });
 

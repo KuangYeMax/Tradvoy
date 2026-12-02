@@ -1,7 +1,7 @@
 // Kysely 表类型：和 db/migrations 一一对应（列名保持 snake_case）。numeric 以字符串返回，避免金额精度丢失。
 import type { ColumnType, Generated } from "kysely";
 
-type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>;
+type Timestamp = ColumnType<Date, Date | string | undefined, Date | string>; // 有默认值的时间列插入时可省略
 type Json<T = Record<string, unknown>> = ColumnType<T, T | string | undefined, T | string>;
 type Num = ColumnType<string | null, string | number | null | undefined, string | number | null>;
 
@@ -15,8 +15,8 @@ interface RecordBase extends TenantScoped {
   owner_id: string;
   custom: Json;
   created_by: string;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
   deleted_at: Timestamp | null;
   deleted_by: string | null;
 }
@@ -34,8 +34,8 @@ export interface TenantsTable {
   logo_attachment_id: string | null;
   approvals_enabled: Generated<boolean>;
   settings: Json;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface UsersTable {
@@ -46,8 +46,8 @@ export interface UsersTable {
   locale: string | null;
   appearance: Json;
   is_platform_admin: Generated<boolean>;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface RolesTable extends TenantScoped {
@@ -55,8 +55,8 @@ export interface RolesTable extends TenantScoped {
   name: string;
   builtin: Generated<boolean>;
   permissions: Json;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface MembershipsTable {
@@ -64,8 +64,8 @@ export interface MembershipsTable {
   user_id: string;
   role_id: string;
   status: Generated<"active" | "disabled">;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface InvitationsTable extends TenantScoped {
@@ -73,7 +73,7 @@ export interface InvitationsTable extends TenantScoped {
   role_id: string;
   token_hash: string;
   invited_by: string | null;
-  created_at: Generated<Timestamp>;
+  created_at: Timestamp;
   expires_at: Timestamp;
   accepted_at: Timestamp | null;
   revoked_at: Timestamp | null;
@@ -84,7 +84,7 @@ export interface ApiKeysTable extends TenantScoped {
   name: string;
   token_hash: string;
   last4: string;
-  created_at: Generated<Timestamp>;
+  created_at: Timestamp;
   last_used_at: Timestamp | null;
   expires_at: Timestamp | null;
   revoked_at: Timestamp | null;
@@ -99,7 +99,7 @@ export interface AuditLogTable {
   record_id: string | null;
   changes: Json;
   request_id: string | null;
-  at: Generated<Timestamp>;
+  at: Timestamp;
 }
 
 export interface AttachmentsTable extends TenantScoped {
@@ -110,7 +110,7 @@ export interface AttachmentsTable extends TenantScoped {
   size: number;
   storage_key: string;
   created_by: string | null;
-  created_at: Generated<Timestamp>;
+  created_at: Timestamp;
 }
 
 export interface OptionsTable extends TenantScoped {
@@ -124,8 +124,8 @@ export interface OptionsTable extends TenantScoped {
   kind: Generated<string>;
   probability: Num;
   archived_at: Timestamp | null;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface LeadsTable extends RecordBase {
@@ -241,8 +241,8 @@ export interface CommentsTable extends TenantScoped {
   record_id: string;
   body: string;
   created_by: string;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
   deleted_at: Timestamp | null;
 }
 
@@ -259,8 +259,8 @@ export interface CustomFieldDefsTable extends TenantScoped {
   sort: Generated<number>;
   disabled_at: Timestamp | null;
   created_by: string | null;
-  created_at: Generated<Timestamp>;
-  updated_at: Generated<Timestamp>;
+  created_at: Timestamp;
+  updated_at: Timestamp;
 }
 
 export interface DB {

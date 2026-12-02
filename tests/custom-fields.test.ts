@@ -1,0 +1,110 @@
+// 自定义字段数据层（CF-01/02/06/09/10）+ 唯一值（DQ-07 底层）。
+import { describe, expect, it } from "vitest";
+import { as, j } from "./helpers.ts";
+
+type Def = { data: { id: string; key: string } };
+
+describe("自定义字段", () => {
+  it("12 种类型都能建、写、读；类型不对给中文字段级提示", async () => {
+    const boss = await as("a", "admin");
+    const mk = async (name: string, type: string, config: object = {}) =>
+      (await j<Def>(await boss.post("/v1/custom-fields", { object: "companies", name, type, config }))).data.key;
+    const k = {
+      text: await mk("HS 编码", "text"),
+      longText: await mk("备注", "longText"),
+      number: await mk("年采购量", "number"),
+      currency: await mk("信用额度", "currency"),
+      date: await mk("首单日期", "date"),
+      datetime: await mk("最近拜访", "datetime"),
+      boolean: await mk("已寄样", "boolean"),
+      select: await mk("样品状态", "select", {
+        options: [
+          { key: "sent", label: "已寄出" },
+          { key: "got", label: "已收到" },
+        ],
+      }),
+      multi: await mk("目标市场", "multiSelect", {
+        options: [
+          { key: "eu", label: "欧洲" },
+          { key: "us", label: "北美" },
+        ],
+      }),
+      link: await mk("展会链接", "link"),
+      rating: await mk("评分", "rating"),
+      address: await mk("仓库地址", "address"),
+    };
+    const custom = {
+      [k.text]: "8207.19",
+      [k.longText]: "长文本",
+      [k.number]: 1200,
+      [k.currency]: { amount: 50000, currency: "USD" },
+      [k.date]: "2026-12-01",
+      [k.datetime]: "2026-12-01T10:00:00+08:00",
+      [k.boolean]: true,
+      [k.select]: "sent",
+      [k.multi]: ["eu", "us"],
+      [k.link]: { url: "https://example.com", label: "广交会" },
+      [k.rating]: 4,
+      [k.address]: { city: "Hamburg", country: "DE" },
+    };
+    const created = await j<{ data: { id: string; custom: Record<string, unknown> } }>(
+      await boss.post("/v1/records/companies", { name: "带自定义字段的客户", source: "exhibition", custom }),
+    );
+    expect(created.data.custom).toEqual(custom);
+    const bad = await boss.post("/v1/records/companies", { name: "错的", source: "exhibition", custom: { [k.rating]: 9, [k.select]: "nope" } });
+    expect(bad.status).toBe(400);
+    const body = await j<{ error: { details: { path: string; message: string }[] } }>(bad);
+    expect(body.error.details.map((d) => d.message).join("|")).toMatch(/评分.*\|样品状态：不是可选的选项|样品状态：不是可选的选项\|评分/);
+  });
+
+  it("按自定义字段筛选；停用后接口仍读到值但不能再录入；彻底删除要先停用", async () => {
+    const boss = await as("a", "admin");
+    const def = await j<Def>(await boss.post("/v1/custom-fields", { object: "leads", name: "展会", type: "text" }));
+    const lead = await j<{ data: { id: string } }>(
+      await boss.post("/v1/records/leads", { name: "展会来的", source: "exhibition", custom: { [def.data.key]: "广交会 2026" } }),
+    );
+    await boss.post("/v1/records/leads", { name: "别的", source: "exhibition", custom: { [def.data.key]: "汉诺威" } });
+    const hit = await j<{ data: { id: string }[] }>(
+      await boss.get(`/v1/records/leads?custom=${encodeURIComponent(JSON.stringify({ [def.data.key]: "广交会 2026" }))}`),
+    );
+    expect(hit.data.map((r) => r.id)).toEqual([lead.data.id]);
+    expect((await j<{ error: { code: string } }>(await boss.del(`/v1/custom-fields/${def.data.id}`))).error.code).toBe("FIELD_NOT_DISABLED");
+    await boss.patch(`/v1/custom-fields/${def.data.id}`, { disabled: true });
+    const read = await j<{ data: { custom: Record<string, unknown> } }>(await boss.get(`/v1/records/leads/${lead.data.id}`));
+    expect(read.data.custom[def.data.key]).toBe("广交会 2026");
+    expect((await boss.patch(`/v1/records/leads/${lead.data.id}`, { custom: { [def.data.key]: "改" } })).status).toBe(400);
+    expect((await boss.del(`/v1/custom-fields/${def.data.id}`)).status).toBe(200);
+    const after = await j<{ data: { custom: Record<string, unknown> } }>(await boss.get(`/v1/records/leads/${lead.data.id}`));
+    expect(after.data.custom[def.data.key]).toBeUndefined();
+  });
+
+  it("唯一字段：同公司未删除的记录不能重复；删除后可再用；必填与默认值生效", async () => {
+    const boss = await as("a", "admin");
+    const uniq = await j<Def>(await boss.post("/v1/custom-fields", { object: "contacts", name: "WhatsApp 号", type: "text", uniqueValue: true }));
+    const req = await j<Def>(await boss.post("/v1/custom-fields", { object: "contacts", name: "等级", type: "text", required: true, defaultValue: "B" }));
+    const company = await j<{ data: { id: string } }>(await boss.post("/v1/records/companies", { name: "唯一测试客户", source: "ai" }));
+    const c1 = await j<{ data: { id: string; custom: Record<string, unknown> } }>(
+      await boss.post("/v1/records/contacts", { name: "甲", companyId: company.data.id, gender: "male", custom: { [uniq.data.key]: "+8613800000000" } }),
+    );
+    expect(c1.data.custom[req.data.key]).toBe("B");
+    const dup = await boss.post("/v1/records/contacts", {
+      name: "乙",
+      companyId: company.data.id,
+      gender: "male",
+      custom: { [uniq.data.key]: "+8613800000000" },
+    });
+    expect((await j<{ error: { code: string; message: string } }>(dup)).error).toMatchObject({ code: "CONFLICT", message: "已有相同的WhatsApp 号，请换一个" });
+    await boss.del(`/v1/records/contacts/${c1.data.id}`);
+    expect(
+      (await boss.post("/v1/records/contacts", { name: "乙", companyId: company.data.id, gender: "male", custom: { [uniq.data.key]: "+8613800000000" } }))
+        .status,
+    ).toBe(201);
+  });
+
+  it("每类记录最多 50 个自定义字段", async () => {
+    const boss = await as("b", "admin");
+    for (let i = 0; i < 50; i++) expect((await boss.post("/v1/custom-fields", { object: "tasks", name: `字段${i}`, type: "text" })).status).toBe(201);
+    const over = await boss.post("/v1/custom-fields", { object: "tasks", name: "第51个", type: "text" });
+    expect((await j<{ error: { code: string } }>(over)).error.code).toBe("FIELD_LIMIT_REACHED");
+  });
+});

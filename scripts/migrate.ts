@@ -11,7 +11,9 @@ export async function migrate(database = config.pg.database, quiet = false): Pro
     await c.query("CREATE TABLE IF NOT EXISTS public.schema_migrations(name text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())");
     const done = new Set((await c.query<{ name: string }>("SELECT name FROM public.schema_migrations")).rows.map((r) => r.name));
     const dir = resolve(config.root, "db/migrations");
-    for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
+    for (const f of readdirSync(dir)
+      .filter((x) => x.endsWith(".sql"))
+      .sort()) {
       if (done.has(f)) continue;
       await c.query("BEGIN");
       try {
@@ -22,7 +24,7 @@ export async function migrate(database = config.pg.database, quiet = false): Pro
         if (!quiet) console.log("迁移完成", f);
       } catch (e) {
         await c.query("ROLLBACK");
-        throw new Error(`迁移 ${f} 失败：${(e as Error).message}`);
+        throw new Error(`迁移 ${f} 失败：${(e as Error).message}`, { cause: e });
       }
     }
     const pw = config.pg.appPassword().replace(/'/g, "''");

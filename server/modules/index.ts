@@ -2,7 +2,30 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { AppEnv } from "../http/env.ts";
 import type { Deps } from "./deps.ts";
+import { attachmentRoutes } from "./attachments/routes.ts";
 import { authRoutes } from "./auth/routes.ts";
+import { customFieldRoutes } from "./custom-fields/routes.ts";
 import { healthRoutes } from "./health/routes.ts";
+import { invitationRoutes } from "./invitations/routes.ts";
+import { meRoutes } from "./me/routes.ts";
+import { memberRoutes } from "./members/routes.ts";
+import { optionRoutes } from "./options/routes.ts";
+import { platformRoutes } from "./platform/routes.ts";
+import { recordRoutes } from "./records/routes.ts";
+import { roleRoutes } from "./roles/routes.ts";
+import { tenantRoutes } from "./tenant/routes.ts";
 
-export const routeModules: ((app: OpenAPIHono<AppEnv>, deps: Deps) => void)[] = [healthRoutes, authRoutes];
+export const routeModules: ((app: OpenAPIHono<AppEnv>, deps: Deps) => void)[] = [
+  healthRoutes,
+  authRoutes,
+  meRoutes,
+  tenantRoutes,
+  memberRoutes,
+  invitationRoutes,
+  roleRoutes,
+  platformRoutes,
+  optionRoutes,
+  customFieldRoutes,
+  recordRoutes,
+  attachmentRoutes,
+];

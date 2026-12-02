@@ -16,7 +16,7 @@ export class AppError extends Error {
   }
 }
 
-type PgError = { code?: string; message?: string; constraint?: string; column?: string };
+type PgError = { code?: string; message?: string; detail?: string; constraint?: string; column?: string };
 
 const raisedCodes = new Set<string>(Object.keys(errorCatalog));
 
@@ -27,7 +27,7 @@ export function fromDatabase(e: unknown): unknown {
   if (pe.code === "P0001" && pe.message && raisedCodes.has(pe.message)) return new AppError(pe.message as ErrorCode);
   if (pe.code === "23505") return new AppError("CONFLICT", { field: fieldOf(pe.constraint) });
   if (pe.code === "23503") {
-    const referenced = /is still referenced/.test(pe.message ?? "");
+    const referenced = /is still referenced/.test(pe.detail ?? "") || /^update or delete on table/.test(pe.message ?? "");
     return referenced ? new AppError("STILL_REFERENCED") : new AppError("REFERENCE_INVALID", { field: fieldOf(pe.constraint) });
   }
   if (pe.code === "23514" || pe.code === "22P02" || pe.code === "23502") return new AppError("VALIDATION_FAILED");

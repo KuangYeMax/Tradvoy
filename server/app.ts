@@ -6,7 +6,7 @@ import type { DB } from "./db/schema.ts";
 import { authMiddleware } from "./http/auth.ts";
 import type { AppEnv } from "./http/env.ts";
 import { AppError, errorBody, fromDatabase } from "./http/errors.ts";
-import { logger } from "./http/logger.ts";
+import { logger as defaultLogger, type Logger } from "./http/logger.ts";
 import { routeModules } from "./modules/index.ts";
 
 export function pickLocale(header: string | undefined): string {
@@ -14,7 +14,8 @@ export function pickLocale(header: string | undefined): string {
   return first || "zh-CN";
 }
 
-export function buildApp(db: Kysely<DB>): OpenAPIHono<AppEnv> {
+export function buildApp(db: Kysely<DB>, opts: { logger?: Logger } = {}): OpenAPIHono<AppEnv> {
+  const logger = opts.logger ?? defaultLogger;
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result) => {
       if (!result.success) {
@@ -46,6 +47,7 @@ export function buildApp(db: Kysely<DB>): OpenAPIHono<AppEnv> {
   });
 
   for (const register of routeModules) register(app, { db });
+  app.notFound((c) => c.json(errorBody(new AppError("NOT_FOUND"), c.var.locale, c.var.requestId), 404));
 
   app.openAPIRegistry.registerComponent("securitySchemes", "session", { type: "apiKey", in: "cookie", name: "tv_session" });
   app.openAPIRegistry.registerComponent("securitySchemes", "apiKey", { type: "http", scheme: "bearer", description: "个人 API 密钥（tvk_ 开头）" });

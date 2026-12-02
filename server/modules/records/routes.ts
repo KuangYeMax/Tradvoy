@@ -1,0 +1,175 @@
+// /v1/records/{对象}：六类记录共用一套列表 / 详情 / 新建 / 修改 / 删除 / 动态时间线接口（R-01/R-02/R-04/R-08/R-12）。
+// 每类对象单独注册路由，OpenAPI 里各有自己的字段 schema。
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { objectKeys, type ObjectKey } from "../../../shared/permissions.ts";
+import { requireTenant } from "../../http/auth.ts";
+import type { AppEnv } from "../../http/env.ts";
+import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
+import { inTenant } from "../../db/tx.ts";
+import type { Deps } from "../deps.ts";
+import { getRecord, labelsFor, listRecords, toApi } from "./repo.ts";
+import { schemas } from "./schemas.ts";
+import { viewFilter } from "./scope.ts";
+import { createRecord, deleteRecord, updateRecord } from "./service.ts";
+
+const jsonParam = (what: string) =>
+  z
+    .string()
+    .max(4000)
+    .optional()
+    .transform((s, ctx) => {
+      if (!s) return undefined;
+      try {
+        const v: unknown = JSON.parse(s);
+        if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+      } catch {
+        /* 落到下面统一报错 */
+      }
+      ctx.addIssue({ code: "custom", message: `${what}必须是 JSON 对象` });
+      return z.NEVER;
+    });
+
+const ListQuery = Paging.extend({
+  sort: z.string().max(40).optional().describe("字段名，降序前加 -；默认 -updatedAt"),
+  q: z.string().trim().max(100).optional().describe("按名称模糊搜"),
+  scope: z.enum(["team", "mine"]).default("team").describe("团队 / 我负责的（R-01）"),
+  filter: jsonParam("filter").describe('内置字段条件，JSON：{"statusId":"…","source":["website","ai"]}'),
+  custom: jsonParam("custom").describe('自定义字段等值条件，JSON：{"cf_xxx":"值"}'),
+});
+const Labels = z.record(z.string(), z.record(z.string(), z.string()));
+const IdParam = z.object({ id: z.uuid() });
+const TimelineEntry = z
+  .object({
+    id: z.number(),
+    action: z.string(),
+    actorId: z.string().nullable(),
+    actorName: z.string().nullable(),
+    changes: z.record(z.string(), z.unknown()),
+    at: z.string(),
+  })
+  .openapi("TimelineEntry");
+
+function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): void {
+  const s = schemas[object];
+  const tags = [`记录：${object}`];
+  const base = `/v1/records/${object}`;
+  const list = defineRoute({
+    method: "get",
+    path: base,
+    tags,
+    summary: "列表：服务端分页、排序、筛选",
+    request: { query: ListQuery },
+    responses: {
+      200: json(z.object({ data: z.array(s.record), labels: Labels, meta: z.object({ page: z.number(), pageSize: z.number(), total: z.number() }) })),
+    },
+  });
+  const get = defineRoute({
+    method: "get",
+    path: `${base}/{id}`,
+    tags,
+    summary: "详情",
+    request: { params: IdParam },
+    responses: { 200: json(z.object({ data: s.record, labels: Labels })) },
+  });
+  const create = defineRoute({
+    method: "post",
+    path: base,
+    tags,
+    summary: "新建",
+    request: body(s.create),
+    responses: { 201: json(z.object({ data: s.record })) },
+  });
+  const update = defineRoute({
+    method: "patch",
+    path: `${base}/{id}`,
+    tags,
+    summary: "修改（只传要改的字段）",
+    request: { params: IdParam, ...body(s.update) },
+    responses: { 200: json(z.object({ data: s.record })) },
+  });
+  const remove = defineRoute({
+    method: "delete",
+    path: `${base}/{id}`,
+    tags,
+    summary: "删除（放入回收站）",
+    request: { params: IdParam },
+    responses: { 200: json(Ok) },
+  });
+  const timeline = defineRoute({
+    method: "get",
+    path: `${base}/{id}/timeline`,
+    tags,
+    summary: "动态时间线：创建、字段变更（含旧值）等，倒序分页",
+    request: { params: IdParam, query: Paging },
+    responses: { 200: json(z.object({ data: z.array(TimelineEntry), meta: z.object({ page: z.number(), pageSize: z.number() }) })) },
+  });
+
+  app.openapi(list, async (c) => {
+    const auth = requireTenant(c);
+    const q = c.req.valid("query");
+    const out = await inTenant(db, auth, async (trx) => {
+      const { rows, total } = await listRecords(trx, object, viewFilter(auth, object) as never, auth.userId, { ...q, mine: q.scope === "mine" });
+      return { data: rows.map((r) => toApi(object, r)), labels: await labelsFor(trx, object, rows), meta: { page: q.page, pageSize: q.pageSize, total } };
+    });
+    return c.json(out, 200);
+  });
+  app.openapi(get, async (c) => {
+    const auth = requireTenant(c);
+    const { id } = c.req.valid("param");
+    const out = await inTenant(db, auth, async (trx) => {
+      const row = await getRecord(trx, object, id, viewFilter(auth, object) as never);
+      return { data: toApi(object, row), labels: await labelsFor(trx, object, [row]) };
+    });
+    return c.json(out, 200);
+  });
+  app.openapi(create, async (c) => {
+    const auth = requireTenant(c);
+    const data = await inTenant(db, auth, (trx) => createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId));
+    return c.json({ data }, 201);
+  });
+  app.openapi(update, async (c) => {
+    const auth = requireTenant(c);
+    const data = await inTenant(db, auth, (trx) =>
+      updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId),
+    );
+    return c.json({ data }, 200);
+  });
+  app.openapi(remove, async (c) => {
+    const auth = requireTenant(c);
+    await inTenant(db, auth, (trx) => deleteRecord(trx, auth, object, c.req.valid("param").id, c.var.requestId));
+    return c.json({ ok: true as const }, 200);
+  });
+  app.openapi(timeline, async (c) => {
+    const auth = requireTenant(c);
+    const { id } = c.req.valid("param");
+    const { page, pageSize } = c.req.valid("query");
+    const rows = await inTenant(db, auth, async (trx) => {
+      await getRecord(trx, object, id, viewFilter(auth, object) as never);
+      return trx
+        .selectFrom("app.audit_log as a")
+        .leftJoin("app.users as u", "u.id", "a.actor_id")
+        .select(["a.id", "a.action", "a.actor_id", "u.name", "a.changes", "a.at"])
+        .where("a.object", "=", object)
+        .where("a.record_id", "=", id)
+        .orderBy("a.at", "desc")
+        .orderBy("a.id", "desc")
+        .limit(pageSize)
+        .offset((page - 1) * pageSize)
+        .execute();
+    });
+    return c.json(
+      {
+        data: rows.map((r) => ({ id: r.id, action: r.action, actorId: r.actor_id, actorName: r.name, changes: r.changes, at: new Date(r.at).toISOString() })),
+        meta: { page, pageSize },
+      },
+      200,
+    );
+  });
+}
+
+export function recordRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
+  for (const object of objectKeys) {
+    if (object === "approvals") continue; // 审批在 M2 做，且公司开关默认关（AP-14）：此前不暴露接口
+    register(app, db, object);
+  }
+}

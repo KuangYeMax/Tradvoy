@@ -1,0 +1,217 @@
+// 邀请加入（A-03）：管理员按邮箱发邀请并选角色；链接一次有效、7 天过期；可重发、撤销、复制链接。
+// 公开接口：凭令牌查看邀请、接受邀请（新账号设姓名和密码；已有账号须先登录）。
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { setCookie } from "hono/cookie";
+import { sql } from "kysely";
+import { config } from "../../config.ts";
+import { requireAdmin } from "../../http/auth.ts";
+import type { AppEnv } from "../../http/env.ts";
+import { AppError } from "../../http/errors.ts";
+import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
+import { hashPassword, newToken, tokenHash } from "../../http/secrets.ts";
+import { asUser, inTenant, type Trx } from "../../db/tx.ts";
+import { audit } from "../audit/audit.ts";
+import { assertPassword, defaultPolicy } from "../auth/password-policy.ts";
+import type { Deps } from "../deps.ts";
+
+const tags = ["用户与角色"];
+const Invitation = z
+  .object({
+    id: z.string(),
+    email: z.string(),
+    roleId: z.string(),
+    roleKey: z.string(),
+    createdAt: z.string(),
+    expiresAt: z.string(),
+  })
+  .openapi("Invitation");
+const WithLink = z.object({ invitation: Invitation, link: z.string() }).openapi("InvitationWithLink");
+const IdParam = z.object({ id: z.uuid() });
+const TokenParam = z.object({ token: z.string().min(20).max(100) });
+
+export const inviteLink = (token: string) => `${config.publicOrigin}/invite/${token}`;
+
+const list = defineRoute({
+  method: "get",
+  path: "/v1/invitations",
+  tags,
+  summary: "待接受的邀请",
+  responses: { 200: json(z.object({ data: z.array(Invitation) })) },
+});
+const create = defineRoute({
+  method: "post",
+  path: "/v1/invitations",
+  tags,
+  summary: "邀请用户（只对当前公司有效）",
+  request: body(z.object({ email: z.email().max(200), roleId: z.uuid() })),
+  responses: { 201: json(WithLink) },
+});
+const resend = defineRoute({
+  method: "post",
+  path: "/v1/invitations/{id}/resend",
+  tags,
+  summary: "重发：旧链接作废，生成新链接并重新计 7 天",
+  request: { params: IdParam },
+  responses: { 200: json(WithLink) },
+});
+const revoke = defineRoute({
+  method: "post",
+  path: "/v1/invitations/{id}/revoke",
+  tags,
+  summary: "撤销邀请",
+  request: { params: IdParam },
+  responses: { 200: json(Ok) },
+});
+const peek = defineRoute({
+  method: "get",
+  path: "/v1/public/invitations/{token}",
+  tags,
+  public: true,
+  summary: "凭链接查看邀请",
+  request: { params: TokenParam },
+  responses: { 200: json(z.object({ tenantName: z.string(), email: z.string(), roleKey: z.string(), hasAccount: z.boolean() }).openapi("InvitationPeek")) },
+});
+const accept = defineRoute({
+  method: "post",
+  path: "/v1/public/invitations/{token}/accept",
+  tags,
+  public: true,
+  summary: "接受邀请",
+  request: { params: TokenParam, ...body(z.object({ name: z.string().trim().max(80).optional(), password: z.string().max(200).optional() })) },
+  responses: { 200: json(z.object({ tenantId: z.string() })) },
+});
+
+async function issue(trx: Trx, tenantId: string, invitedBy: string, email: string, roleId: string) {
+  const { token, hash } = newToken();
+  const row = await trx
+    .insertInto("app.invitations")
+    .values({ tenant_id: tenantId, email, role_id: roleId, token_hash: hash, invited_by: invitedBy, expires_at: sql<Date>`now() + interval '7 days'` })
+    .returning(["id", "email", "role_id", "created_at", "expires_at"])
+    .executeTakeFirstOrThrow();
+  const role = await trx.selectFrom("app.roles").select("key").where("id", "=", roleId).executeTakeFirstOrThrow();
+  return { invitation: shape({ ...row, role_key: role.key }), link: inviteLink(token) };
+}
+
+function shape(r: { id: string; email: string; role_id: string; role_key: string; created_at: Date; expires_at: Date }) {
+  return {
+    id: r.id,
+    email: r.email,
+    roleId: r.role_id,
+    roleKey: r.role_key,
+    createdAt: new Date(r.created_at).toISOString(),
+    expiresAt: new Date(r.expires_at).toISOString(),
+  };
+}
+
+export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
+  app.openapi(list, async (c) => {
+    const auth = requireAdmin(c);
+    const rows = await inTenant(db, auth, (trx) =>
+      trx
+        .selectFrom("app.invitations as i")
+        .innerJoin("app.roles as r", "r.id", "i.role_id")
+        .select(["i.id", "i.email", "i.role_id", "r.key as role_key", "i.created_at", "i.expires_at"])
+        .where("i.accepted_at", "is", null)
+        .where("i.revoked_at", "is", null)
+        .orderBy("i.created_at", "desc")
+        .execute(),
+    );
+    return c.json({ data: rows.map(shape) }, 200);
+  });
+
+  app.openapi(create, async (c) => {
+    const auth = requireAdmin(c);
+    const { email, roleId } = c.req.valid("json");
+    const out = await inTenant(db, auth, async (trx) => {
+      const member = await trx
+        .selectFrom("app.memberships as m")
+        .innerJoin("app.users as u", "u.id", "m.user_id")
+        .select("u.id")
+        .where("u.email", "=", email)
+        .executeTakeFirst();
+      if (member) throw new AppError("ALREADY_MEMBER");
+      const res = await issue(trx, auth.tenantId, auth.userId, email, roleId);
+      await audit(trx, auth, { action: "invitation.create", object: "invitations", recordId: res.invitation.id, changes: { email, roleId } }, c.var.requestId);
+      return res;
+    });
+    return c.json(out, 201);
+  });
+
+  app.openapi(resend, async (c) => {
+    const auth = requireAdmin(c);
+    const { id } = c.req.valid("param");
+    const out = await inTenant(db, auth, async (trx) => {
+      const old = await trx
+        .updateTable("app.invitations")
+        .set({ revoked_at: new Date() })
+        .where("id", "=", id)
+        .where("accepted_at", "is", null)
+        .where("revoked_at", "is", null)
+        .returning(["email", "role_id"])
+        .executeTakeFirst();
+      if (!old) throw new AppError("NOT_FOUND");
+      const res = await issue(trx, auth.tenantId, auth.userId, old.email, old.role_id);
+      await audit(trx, auth, { action: "invitation.resend", object: "invitations", recordId: res.invitation.id, changes: { replaced: id } }, c.var.requestId);
+      return res;
+    });
+    return c.json(out, 200);
+  });
+
+  app.openapi(revoke, async (c) => {
+    const auth = requireAdmin(c);
+    const { id } = c.req.valid("param");
+    await inTenant(db, auth, async (trx) => {
+      const r = await trx
+        .updateTable("app.invitations")
+        .set({ revoked_at: new Date() })
+        .where("id", "=", id)
+        .where("accepted_at", "is", null)
+        .where("revoked_at", "is", null)
+        .executeTakeFirst();
+      if (!r.numUpdatedRows) throw new AppError("NOT_FOUND");
+      await audit(trx, auth, { action: "invitation.revoke", object: "invitations", recordId: id }, c.var.requestId);
+    });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(peek, async (c) => {
+    const { token } = c.req.valid("param");
+    const r = (
+      await sql<{ tenant_name: string; email: string; role_key: string; has_account: boolean }>`SELECT * FROM app.invitation_peek(${tokenHash(token)})`.execute(
+        db,
+      )
+    ).rows[0];
+    if (!r) throw new AppError("INVITATION_INVALID");
+    return c.json({ tenantName: r.tenant_name, email: r.email, roleKey: r.role_key, hasAccount: r.has_account }, 200);
+  });
+
+  app.openapi(accept, async (c) => {
+    const { token } = c.req.valid("param");
+    const { name, password } = c.req.valid("json");
+    if (password) assertPassword(password, defaultPolicy);
+    const hash = password ? await hashPassword(password) : null;
+    const userId = c.var.auth?.userId ?? null;
+    const r = await asUser(
+      db,
+      userId,
+      async (trx) =>
+        (await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(${tokenHash(token)}, ${name ?? null}, ${hash})`.execute(trx))
+          .rows[0],
+    );
+    if (!userId) {
+      // 新账号接受后直接登录进这家公司
+      const s = newToken();
+      await sql`SELECT * FROM app.session_open(${r.user_id}, ${s.hash}, ${config.session.ttlSeconds})`.execute(db);
+      setCookie(c, config.session.cookie, s.token, {
+        httpOnly: true,
+        sameSite: "Lax",
+        path: "/",
+        secure: config.publicOrigin.startsWith("https://"),
+        maxAge: config.session.ttlSeconds,
+      });
+    } else if (c.var.auth?.sessionHash) {
+      await asUser(db, userId, (trx) => sql`SELECT app.session_switch(${c.var.auth?.sessionHash}, ${r.tenant_id})`.execute(trx));
+    }
+    return c.json({ tenantId: r.tenant_id }, 200);
+  });
+}

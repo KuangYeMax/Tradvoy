@@ -11,6 +11,5 @@ export function policyOf(settings: Record<string, unknown> | undefined): Passwor
 
 export function assertPassword(pw: string, policy: PasswordPolicy): void {
   if (pw.length < policy.minLength) throw new AppError("PASSWORD_TOO_WEAK", { rule: `至少 ${policy.minLength} 位` });
-  if (policy.requireLetterAndDigit && !(/[A-Za-z]/.test(pw) && /\d/.test(pw)))
-    throw new AppError("PASSWORD_TOO_WEAK", { rule: "同时包含字母和数字" });
+  if (policy.requireLetterAndDigit && !(/[A-Za-z]/.test(pw) && /\d/.test(pw))) throw new AppError("PASSWORD_TOO_WEAK", { rule: "同时包含字母和数字" });
 }

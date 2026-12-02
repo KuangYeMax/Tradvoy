@@ -8,7 +8,7 @@ import { config } from "./config.ts";
 import { appPool, kyselyFor } from "./db/pool.ts";
 import { logger } from "./http/logger.ts";
 
-const pool = appPool(config.pg.database, Number(process.env.TV_PG_POOL ?? 20));
+const pool = appPool(config.pg.database, Number(process.env.TV_PG_POOL ?? 30));
 const db = kyselyFor(pool);
 const app = buildApp(db);
 

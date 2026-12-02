@@ -1,7 +1,10 @@
 // 密码摘要（scrypt，Node 自带，不需要编译原生模块）和随机令牌。令牌只存 sha256 摘要。
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 
-const N = 16384, R = 8, P = 1, LEN = 32;
+const N = 16384,
+  R = 8,
+  P = 1,
+  LEN = 32;
 
 function scryptAsync(pw: string, salt: Buffer, n: number, r: number, p: number): Promise<Buffer> {
   return new Promise((ok, fail) => scrypt(pw, salt, LEN, { N: n, r, p, maxmem: 64 * 1024 * 1024 }, (e, k) => (e ? fail(e) : ok(k))));

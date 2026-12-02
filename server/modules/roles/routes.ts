@@ -1,0 +1,178 @@
+// 角色与权限（P-05–P-09、P-11）：三个内置角色 + 自定义角色；每类记录的查看 / 新建 / 编辑 / 删除及范围；四项销售能力；页面访问。
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { sql } from "kysely";
+import { capabilities, objectKeys, objectPermission, hasCapability, type RolePermissions } from "../../../shared/permissions.ts";
+import { requireAdmin } from "../../http/auth.ts";
+import type { AppEnv } from "../../http/env.ts";
+import { AppError } from "../../http/errors.ts";
+import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
+import { inTenant } from "../../db/tx.ts";
+import { audit } from "../audit/audit.ts";
+import type { Deps } from "../deps.ts";
+
+const tags = ["用户与角色"];
+const ObjectPerm = z.object({
+  view: z.enum(["all", "own", "none"]),
+  create: z.boolean(),
+  edit: z.enum(["all", "own", "none"]),
+  delete: z.enum(["all", "own", "created", "none"]),
+});
+export const PermissionsSchema = z
+  .object({
+    admin: z.boolean().optional(),
+    pages: z.array(z.string().max(60)).max(100).optional(),
+    objects: z.partialRecord(z.enum(objectKeys), ObjectPerm).optional(),
+    capabilities: z.array(z.enum(capabilities)).optional(),
+  })
+  .openapi("RolePermissions");
+const Role = z
+  .object({
+    id: z.string(),
+    key: z.string(),
+    name: z.string(),
+    builtin: z.boolean(),
+    permissions: PermissionsSchema,
+    memberCount: z.number(),
+  })
+  .openapi("Role");
+const IdParam = z.object({ id: z.uuid() });
+
+const list = defineRoute({ method: "get", path: "/v1/roles", tags, summary: "角色列表", responses: { 200: json(z.object({ data: z.array(Role) })) } });
+const create = defineRoute({
+  method: "post",
+  path: "/v1/roles",
+  tags,
+  summary: "新建角色：名称 + 标识（P-06）",
+  request: body(z.object({ key: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/), name: z.string().trim().min(1).max(60), permissions: PermissionsSchema })),
+  responses: { 201: json(z.object({ id: z.string() })) },
+});
+const update = defineRoute({
+  method: "patch",
+  path: "/v1/roles/{id}",
+  tags,
+  summary: "改角色名称和权限（管理员角色的权限不能改）",
+  request: { params: IdParam, ...body(z.object({ name: z.string().trim().min(1).max(60).optional(), permissions: PermissionsSchema.optional() })) },
+  responses: { 200: json(Ok) },
+});
+const remove = defineRoute({
+  method: "delete",
+  path: "/v1/roles/{id}",
+  tags,
+  summary: "删除自定义角色（还有成员在用时不能删）",
+  request: { params: IdParam },
+  responses: { 200: json(Ok) },
+});
+const check = defineRoute({
+  method: "get",
+  path: "/v1/roles/check",
+  tags,
+  summary: "权限检查：某人对某类记录的某操作是允许、限范围还是禁止，来自哪个角色（P-11）",
+  request: { query: z.object({ userId: z.uuid(), object: z.enum(objectKeys), action: z.enum(["view", "create", "edit", "delete", ...capabilities]) }) },
+  responses: {
+    200: json(
+      z
+        .object({ result: z.enum(["allow", "scoped", "deny"]), scope: z.string().nullable(), roleKey: z.string(), roleName: z.string() })
+        .openapi("PermissionCheck"),
+    ),
+  },
+});
+
+export function roleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
+  app.openapi(list, async (c) => {
+    const auth = requireAdmin(c);
+    const rows = await inTenant(db, auth, (trx) =>
+      trx
+        .selectFrom("app.roles as r")
+        .select(["r.id", "r.key", "r.name", "r.builtin", "r.permissions"])
+        .select((eb) =>
+          eb
+            .selectFrom("app.memberships as m")
+            .whereRef("m.role_id", "=", "r.id")
+            .select(sql<number>`count(*)::int`.as("n"))
+            .as("memberCount"),
+        )
+        .orderBy("r.builtin", "desc")
+        .orderBy("r.created_at")
+        .execute(),
+    );
+    return c.json({ data: rows.map((r) => ({ ...r, permissions: r.permissions as RolePermissions, memberCount: r.memberCount ?? 0 })) }, 200);
+  });
+
+  app.openapi(create, async (c) => {
+    const auth = requireAdmin(c);
+    const v = c.req.valid("json");
+    const id = await inTenant(db, auth, async (trx) => {
+      const r = await trx
+        .insertInto("app.roles")
+        .values({ tenant_id: auth.tenantId, key: v.key, name: v.name, permissions: JSON.stringify({ ...v.permissions, admin: false }) })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await audit(trx, auth, { action: "role.create", object: "roles", recordId: r.id, changes: v }, c.var.requestId);
+      return r.id;
+    });
+    return c.json({ id }, 201);
+  });
+
+  app.openapi(update, async (c) => {
+    const auth = requireAdmin(c);
+    const { id } = c.req.valid("param");
+    const v = c.req.valid("json");
+    await inTenant(db, auth, async (trx) => {
+      const role = await trx.selectFrom("app.roles").select(["key", "permissions"]).where("id", "=", id).executeTakeFirst();
+      if (!role) throw new AppError("NOT_FOUND");
+      if (role.key === "admin" && v.permissions) throw new AppError("BUILTIN_PROTECTED");
+      await trx
+        .updateTable("app.roles")
+        .set({
+          ...(v.name ? { name: v.name } : {}),
+          ...(v.permissions ? { permissions: JSON.stringify({ ...v.permissions, admin: false }) } : {}),
+        })
+        .where("id", "=", id)
+        .execute();
+      await audit(trx, auth, { action: "role.update", object: "roles", recordId: id, changes: { before: role.permissions, after: v } }, c.var.requestId);
+    });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(remove, async (c) => {
+    const auth = requireAdmin(c);
+    const { id } = c.req.valid("param");
+    await inTenant(db, auth, async (trx) => {
+      const role = await trx.selectFrom("app.roles").select("builtin").where("id", "=", id).executeTakeFirst();
+      if (!role) throw new AppError("NOT_FOUND");
+      if (role.builtin) throw new AppError("BUILTIN_PROTECTED");
+      await trx.deleteFrom("app.roles").where("id", "=", id).execute();
+      await audit(trx, auth, { action: "role.delete", object: "roles", recordId: id }, c.var.requestId);
+    });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(check, async (c) => {
+    const auth = requireAdmin(c);
+    const { userId, object, action } = c.req.valid("query");
+    const role = await inTenant(db, auth, (trx) =>
+      trx
+        .selectFrom("app.memberships as m")
+        .innerJoin("app.roles as r", "r.id", "m.role_id")
+        .select(["r.key", "r.name", "r.permissions"])
+        .where("m.user_id", "=", userId)
+        .executeTakeFirst(),
+    );
+    if (!role) throw new AppError("NOT_FOUND");
+    const p = role.permissions as RolePermissions;
+    let result: "allow" | "scoped" | "deny";
+    let scope: string | null = null;
+    if ((capabilities as readonly string[]).includes(action)) {
+      result = hasCapability(p, action as (typeof capabilities)[number]) ? "allow" : "deny";
+    } else {
+      const op = objectPermission(p, object);
+      const v = op[action as "view" | "create" | "edit" | "delete"];
+      if (typeof v === "boolean") result = v ? "allow" : "deny";
+      else {
+        scope = v;
+        result = v === "all" ? "allow" : v === "none" ? "deny" : "scoped";
+      }
+    }
+    return c.json({ result, scope, roleKey: role.key, roleName: role.name }, 200);
+  });
+}

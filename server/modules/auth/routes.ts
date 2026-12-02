@@ -16,24 +16,40 @@ import { assertPassword, policyOf } from "./password-policy.ts";
 const tags = ["账号与登录"];
 
 const login = defineRoute({
-  method: "post", path: "/v1/auth/login", tags, public: true, summary: "账号密码登录（用户名或邮箱）",
+  method: "post",
+  path: "/v1/auth/login",
+  tags,
+  public: true,
+  summary: "账号密码登录（用户名或邮箱）",
   request: body(z.object({ identifier: z.string().trim().min(1).max(200), password: z.string().min(1).max(200) })),
   responses: { 200: json(MeSchema) },
 });
 const logout = defineRoute({ method: "post", path: "/v1/auth/logout", tags, summary: "退出登录", responses: { 200: json(Ok) } });
 const me = defineRoute({ method: "get", path: "/v1/auth/me", tags, summary: "当前用户、公司、角色和权限", responses: { 200: json(MeSchema) } });
 const switchTenant = defineRoute({
-  method: "post", path: "/v1/auth/switch-tenant", tags, summary: "切换当前公司（MT-05）",
-  request: body(z.object({ tenantId: z.uuid() })), responses: { 200: json(MeSchema) },
+  method: "post",
+  path: "/v1/auth/switch-tenant",
+  tags,
+  summary: "切换当前公司（MT-05）",
+  request: body(z.object({ tenantId: z.uuid() })),
+  responses: { 200: json(MeSchema) },
 });
 const changePassword = defineRoute({
-  method: "post", path: "/v1/auth/password", tags, summary: "修改自己的密码（其他设备上的登录随之失效）",
+  method: "post",
+  path: "/v1/auth/password",
+  tags,
+  summary: "修改自己的密码（其他设备上的登录随之失效）",
   request: body(z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(1).max(200) })),
   responses: { 200: json(Ok) },
 });
 const forgot = defineRoute({
-  method: "post", path: "/v1/auth/forgot-password", tags, public: true, summary: "忘记密码：通过系统发信邮箱发送重置链接（A-02）",
-  request: body(z.object({ identifier: z.string().trim().min(1).max(200) })), responses: { 200: json(Ok) },
+  method: "post",
+  path: "/v1/auth/forgot-password",
+  tags,
+  public: true,
+  summary: "忘记密码：通过系统发信邮箱发送重置链接（A-02）",
+  request: body(z.object({ identifier: z.string().trim().min(1).max(200) })),
+  responses: { 200: json(Ok) },
 });
 
 export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
@@ -47,12 +63,30 @@ export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       throw fromDatabase(e);
     });
     setCookie(c, config.session.cookie, token, {
-      httpOnly: true, sameSite: "Lax", path: "/", secure: config.publicOrigin.startsWith("https://"), maxAge: config.session.ttlSeconds,
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/",
+      secure: config.publicOrigin.startsWith("https://"),
+      maxAge: config.session.ttlSeconds,
     });
-    const resolved = (await sql<{ tenant_id: string | null; role_id: string | null; role_key: string | null; permissions: Record<string, unknown> | null; is_platform_admin: boolean }>`SELECT * FROM app.session_resolve(${hash})`.execute(db)).rows[0];
+    const resolved = (
+      await sql<{
+        tenant_id: string | null;
+        role_id: string | null;
+        role_key: string | null;
+        permissions: Record<string, unknown> | null;
+        is_platform_admin: boolean;
+      }>`SELECT * FROM app.session_resolve(${hash})`.execute(db)
+    ).rows[0];
     const auth = {
-      userId: found.user_id, tenantId: resolved.tenant_id, roleId: resolved.role_id, roleKey: resolved.role_key,
-      permissions: resolved.permissions ?? {}, isPlatformAdmin: resolved.is_platform_admin, via: "session" as const, sessionHash: hash,
+      userId: found.user_id,
+      tenantId: resolved.tenant_id,
+      roleId: resolved.role_id,
+      roleKey: resolved.role_key,
+      permissions: resolved.permissions ?? {},
+      isPlatformAdmin: resolved.is_platform_admin,
+      via: "session" as const,
+      sessionHash: hash,
     };
     c.var.log.info({ event: "auth.login", userId: found.user_id, tenantId: auth.tenantId }, "登录成功");
     return c.json(await loadMe(db, auth), 200);
@@ -71,10 +105,20 @@ export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireAuth(c);
     if (!auth.sessionHash) throw new AppError("FORBIDDEN");
     const { tenantId } = c.req.valid("json");
-    const switched = await asUser(db, auth.userId, async (trx) =>
-      (await sql<{ ok: boolean }>`SELECT app.session_switch(${auth.sessionHash}, ${tenantId}) AS ok`.execute(trx)).rows[0].ok);
+    const switched = await asUser(
+      db,
+      auth.userId,
+      async (trx) => (await sql<{ ok: boolean }>`SELECT app.session_switch(${auth.sessionHash}, ${tenantId}) AS ok`.execute(trx)).rows[0].ok,
+    );
     if (!switched) throw new AppError("NOT_FOUND");
-    const r = (await sql<{ tenant_id: string; role_id: string; role_key: string; permissions: Record<string, unknown> }>`SELECT * FROM app.session_resolve(${auth.sessionHash})`.execute(db)).rows[0];
+    const r = (
+      await sql<{
+        tenant_id: string;
+        role_id: string;
+        role_key: string;
+        permissions: Record<string, unknown>;
+      }>`SELECT * FROM app.session_resolve(${auth.sessionHash})`.execute(db)
+    ).rows[0];
     return c.json(await loadMe(db, { ...auth, tenantId: r.tenant_id, roleId: r.role_id, roleKey: r.role_key, permissions: r.permissions }), 200);
   });
 

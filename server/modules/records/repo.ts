@@ -1,0 +1,123 @@
+// 通用记录读写：表名和列名都来自字段登记表（不拼接用户输入）；列表服务端分页、走索引；关联名一次取回（不做 N+1）。
+import { sql, type Kysely } from "kysely";
+import { objects, type FieldDef } from "../../../shared/objects.ts";
+import type { ObjectKey } from "../../../shared/permissions.ts";
+import { AppError } from "../../http/errors.ts";
+import type { Trx } from "../../db/tx.ts";
+
+// 动态表名只能在这里用；外面拿到的都是登记表里的对象。
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const loose = (trx: Trx) => trx as unknown as Kysely<any>;
+
+export type ListQuery = {
+  page: number;
+  pageSize: number;
+  sort?: string;
+  q?: string;
+  mine?: boolean;
+  filter?: Record<string, unknown>;
+  custom?: Record<string, unknown>;
+};
+export type RawRow = Record<string, unknown> & { id: string; owner_id: string; created_by: string; custom: Record<string, unknown> };
+
+const SORTABLE_SYSTEM = new Set(["createdAt", "updatedAt", "name"]);
+const camel = (c: string) => c.replace(/_([a-z])/g, (_, x: string) => x.toUpperCase());
+
+export function fieldsOf(object: ObjectKey): Map<string, FieldDef> {
+  return new Map(objects[object].fields.map((f) => [f.key, f]));
+}
+
+const HIDDEN = new Set(["id", "owner_id", "created_by", "custom", "tenant_id", "deleted_at", "deleted_by"]);
+// 列名 → 接口字段名，每类对象只算一次（列表每行每列都要查，热点路径）。
+const apiNames = new Map<ObjectKey, Map<string, string>>();
+function apiNameOf(object: ObjectKey, column: string): string {
+  let m = apiNames.get(object);
+  if (!m) apiNames.set(object, (m = new Map(objects[object].fields.map((f) => [f.column, f.key]))));
+  let name = m.get(column);
+  if (name === undefined) m.set(column, (name = camel(column)));
+  return name;
+}
+
+export function toApi(object: ObjectKey, r: RawRow): Record<string, unknown> {
+  const out: Record<string, unknown> = { id: r.id, ownerId: r.owner_id, createdBy: r.created_by, custom: r.custom ?? {} };
+  for (const k in r) {
+    if (HIDDEN.has(k)) continue;
+    const v = r[k];
+    out[apiNameOf(object, k)] = v instanceof Date ? v.toISOString() : v;
+  }
+  return out;
+}
+
+export async function listRecords(trx: Trx, object: ObjectKey, scope: (eb: never) => unknown, ownerId: string, q: ListQuery) {
+  const def = objects[object];
+  const fields = fieldsOf(object);
+  let base = loose(trx)
+    .selectFrom(def.table)
+    .where("deleted_at", "is", null)
+    .where(scope as never);
+  if (q.mine) base = base.where("owner_id", "=", ownerId);
+  if (q.q) base = base.where("name", "ilike", `%${q.q.replace(/[%_\\]/g, "\\$&")}%`);
+  for (const [k, v] of Object.entries(q.filter ?? {})) {
+    const f = fields.get(k);
+    if (!f) throw new AppError("VALIDATION_FAILED", {}, [{ path: `filter.${k}`, message: "不能按这个字段筛选" }]);
+    base = Array.isArray(v) ? base.where(f.column, "in", v.length ? v : [null]) : v === null ? base.where(f.column, "is", null) : base.where(f.column, "=", v);
+  }
+  // 自定义字段等值筛选走 GIN（custom @> {...}）
+  if (q.custom && Object.keys(q.custom).length) base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
+  const desc = q.sort ? q.sort.startsWith("-") : true;
+  const key = q.sort?.replace(/^-/, "") || "updatedAt";
+  const col = SORTABLE_SYSTEM.has(key) ? key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) : fields.get(key)?.column;
+  if (!col) throw new AppError("VALIDATION_FAILED", {}, [{ path: "sort", message: "不能按这个字段排序" }]);
+  // 取页和计数分两条：count(*) OVER () 会把所有命中行（含宽的 custom 列）读出来再排序，1 万行时慢 500 倍；
+  // 分开后取页走 (tenant_id, 排序列, id) 索引只读 pageSize 行，计数走仅索引扫描。
+  const offset = (q.page - 1) * q.pageSize;
+  const rows = (await base
+    .selectAll()
+    .orderBy(col, desc ? "desc" : "asc")
+    .orderBy("id", desc ? "desc" : "asc")
+    .limit(q.pageSize)
+    .offset(offset)
+    .execute()) as RawRow[];
+  const total =
+    rows.length > 0 && rows.length < q.pageSize
+      ? offset + rows.length
+      : Number(((await base.select(sql<string>`count(*)`.as("n")).executeTakeFirst()) as { n: string }).n);
+  return { rows, total };
+}
+
+export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: (eb: never) => unknown, lock = false): Promise<RawRow> {
+  let qb = loose(trx)
+    .selectFrom(objects[object].table)
+    .selectAll()
+    .where("id", "=", id)
+    .where("deleted_at", "is", null)
+    .where(scope as never);
+  if (lock) qb = qb.forUpdate();
+  const row = (await qb.executeTakeFirst()) as RawRow | undefined;
+  if (!row) throw new AppError("NOT_FOUND");
+  return row;
+}
+
+/** 列表里要显示的关联名称：负责人、选项、关联记录，一次 IN 查询各取一遍。 */
+export async function labelsFor(trx: Trx, object: ObjectKey, rows: RawRow[]): Promise<Record<string, Record<string, string>>> {
+  const out: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
+  const ids = (cols: string[]) => [...new Set(rows.flatMap((r) => cols.map((c) => r[c] as string | null)).filter((x): x is string => Boolean(x)))];
+  const fields = objects[object].fields;
+  const userIds = ids(["owner_id", "created_by", ...fields.filter((f) => f.type === "user").map((f) => f.column)]);
+  const optionIds = ids(fields.filter((f) => f.type === "option").map((f) => f.column));
+  // 负责人和选项名合成一条查询（少一次往返）
+  if (userIds.length || optionIds.length) {
+    const found = await sql<{ kind: "u" | "o"; id: string; label: string }>`
+      SELECT 'u' AS kind, id, name AS label FROM app.users WHERE id = ANY(${userIds}::uuid[])
+      UNION ALL
+      SELECT 'o', id, coalesce(nullif(label, ''), key) FROM app.options WHERE id = ANY(${optionIds}::uuid[])`.execute(trx);
+    for (const r of found.rows) (r.kind === "u" ? out.users : out.options)[r.id] = r.label;
+  }
+  for (const f of fields.filter((x) => x.type === "relation" && x.relation)) {
+    const rel = ids([f.column]);
+    if (!rel.length) continue;
+    const found = await loose(trx).selectFrom(objects[f.relation!].table).select(["id", "name"]).where("id", "in", rel).execute();
+    for (const r of found as { id: string; name: string }[]) out.records[r.id] = r.name;
+  }
+  return out;
+}
