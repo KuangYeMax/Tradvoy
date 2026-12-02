@@ -100,4 +100,22 @@ describe("成员管理保护（P-04、A-08）", () => {
     expect((await sess.get("/v1/auth/me")).status).toBe(401);
     await login("direct@example.com", "Reset#20260");
   });
+
+  it("成员候选有上限：limit 截断并标 hasMore，按姓名搜索，已选中的 ids 总会带上", async () => {
+    const f = await fixtures();
+    const boss = await as("a", "admin");
+    type Opts = { data: { id: string; name: string }[]; hasMore: boolean };
+    const all = await j<Opts>(await boss.get("/v1/members/options?limit=200"));
+    expect(all.data.length).toBeGreaterThanOrEqual(3);
+    const one = await j<Opts>(await boss.get("/v1/members/options?limit=1"));
+    expect(one.data).toHaveLength(1);
+    expect(one.hasMore).toBe(true);
+    const last = all.data[all.data.length - 1];
+    const withPicked = await j<Opts>(await boss.get(`/v1/members/options?limit=1&ids=${last.id}`));
+    expect(withPicked.data.map((m) => m.id)).toContain(last.id);
+    const rep = f.tenants.a.users["sales-representative"];
+    const hit = await j<Opts>(await boss.get(`/v1/members/options?q=${encodeURIComponent(rep.email)}`));
+    expect(hit.data.map((m) => m.id)).toEqual([rep.id]);
+    expect((await boss.get("/v1/members/options?limit=500")).status).toBe(400);
+  });
 });

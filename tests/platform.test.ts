@@ -63,4 +63,19 @@ describe("公司信息与审批开关（MT-01、AP-14）", () => {
     expect((await j<{ approvalsEnabled: boolean }>(await boss.patch("/v1/tenant", { approvalsEnabled: false }))).approvalsEnabled).toBe(false);
     expect((await boss.patch("/v1/tenant", { timeZone: "Mars/Base" })).status).toBe(400);
   });
+
+  it("公司列表服务端分页：总数是聚合出来的，翻页拿到不同的公司；按名称搜索", async () => {
+    const f = await fixtures();
+    const plat = await login(f.platformAdmin.email);
+    type Page = { data: { id: string; name: string; memberCount: number }[]; meta: { total: number; page: number; pageSize: number } };
+    const p1 = await j<Page>(await plat.get("/v1/platform/tenants?pageSize=1&page=1"));
+    const p2 = await j<Page>(await plat.get("/v1/platform/tenants?pageSize=1&page=2"));
+    expect(p1.data).toHaveLength(1);
+    expect(p1.meta.total).toBeGreaterThanOrEqual(2);
+    expect(p2.data[0].id).not.toBe(p1.data[0].id);
+    const found = await j<Page>(await plat.get(`/v1/platform/tenants?q=${encodeURIComponent(p1.data[0].name)}`));
+    expect(found.data.map((t) => t.id)).toContain(p1.data[0].id);
+    expect(found.meta.total).toBeLessThanOrEqual(p1.meta.total);
+    expect((await plat.get("/v1/platform/tenants?pageSize=500")).status).toBe(400);
+  });
 });
