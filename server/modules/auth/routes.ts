@@ -131,7 +131,7 @@ export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const tenant = await trx.selectFrom("app.tenants").select("settings").executeTakeFirstOrThrow();
       assertPassword(newPassword, policyOf(tenant.settings));
       await sql`SELECT app.auth_set_password(${auth.userId}, ${await hashPassword(newPassword)})`.execute(trx);
-      await sql`SELECT app.sessions_revoke_user(${auth.userId}, ${auth.sessionHash ?? null})`.execute(trx);
+      await sql`SELECT app.sessions_revoke_self(${auth.sessionHash ?? null})`.execute(trx);
     });
     return c.json({ ok: true as const }, 200);
   });

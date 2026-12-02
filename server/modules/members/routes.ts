@@ -197,7 +197,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireAdmin(c);
     const { userId } = c.req.valid("param");
     const revoked = await inTenant(db, auth, async (trx) => {
-      const n = (await sql<{ n: number }>`SELECT app.sessions_revoke_user(${userId}) AS n`.execute(trx)).rows[0].n;
+      const n = (await sql<{ n: number }>`SELECT app.sessions_revoke_member(${userId}) AS n`.execute(trx)).rows[0].n;
       await audit(trx, auth, { action: "member.revokeSessions", object: "members", recordId: userId, changes: { revoked: n } }, c.var.requestId);
       return n;
     });
@@ -212,7 +212,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const t = await trx.selectFrom("app.tenants").select("settings").executeTakeFirstOrThrow();
       assertPassword(newPassword, policyOf(t.settings));
       await sql`SELECT app.auth_set_password(${userId}, ${await hashPassword(newPassword)})`.execute(trx);
-      await sql`SELECT app.sessions_revoke_user(${userId})`.execute(trx);
+      await sql`SELECT app.sessions_revoke_member(${userId})`.execute(trx);
       await audit(trx, auth, { action: "member.resetPassword", object: "members", recordId: userId }, c.var.requestId);
     });
     return c.json({ ok: true as const }, 200);
