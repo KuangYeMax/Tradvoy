@@ -15,7 +15,7 @@ export type FieldDefRow = {
 
 const choices = (cfg: Record<string, unknown>) => (cfg.options as { key: string; archived?: boolean }[] | undefined) ?? [];
 
-function schemaFor(def: FieldDefRow): z.ZodTypeAny {
+function schemaFor(def: Pick<FieldDefRow, "type" | "config">): z.ZodTypeAny {
   const cfg = def.config ?? {};
   switch (def.type) {
     case "text":
@@ -54,6 +54,14 @@ function schemaFor(def: FieldDefRow): z.ZodTypeAny {
     default:
       return z.never();
   }
+}
+
+/** 定义和记录共用值校验；null 表示无默认值。 */
+export function validateCustomDefault(def: { type: string; config: Record<string, unknown> }, value: unknown): unknown {
+  if (value === null || value === undefined) return null;
+  const result = schemaFor(def).safeParse(value);
+  if (!result.success) throw new AppError("VALIDATION_FAILED", {}, [{ path: "defaultValue", message: result.error.issues[0]?.message ?? "默认值格式不对" }]);
+  return result.data;
 }
 
 /** 返回合并后的 custom 对象。停用的字段不能再录入（CF-06），但已有值保留。 */
