@@ -7,7 +7,7 @@ import { config } from "../../config.ts";
 import { requireAdmin } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
-import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
+import { body, defineRoute, json, Ok, pageOf, Paging, z } from "../../http/openapi.ts";
 import { hashPassword, newToken, tokenHash } from "../../http/secrets.ts";
 import { asUser, inTenant, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
@@ -36,8 +36,9 @@ const list = defineRoute({
   method: "get",
   path: "/v1/invitations",
   tags,
-  summary: "待接受的邀请",
-  responses: { 200: json(z.object({ data: z.array(Invitation) })) },
+  summary: "待接受及已过期的邀请（按页）",
+  request: { query: Paging.extend({ page: z.coerce.number().int().min(1).max(1_000_000).default(1) }) },
+  responses: { 200: json(pageOf(Invitation, "InvitationPage")) },
 });
 const create = defineRoute({
   method: "post",
@@ -107,17 +108,25 @@ function shape(r: { id: string; email: string; role_id: string; role_key: string
 export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireAdmin(c);
-    const rows = await inTenant(db, auth, (trx) =>
-      trx
+    const { page, pageSize } = c.req.valid("query");
+    const result = await inTenant(db, auth, async (trx) => {
+      const pending = trx
         .selectFrom("app.invitations as i")
-        .innerJoin("app.roles as r", "r.id", "i.role_id")
-        .select(["i.id", "i.email", "i.role_id", "r.key as role_key", "i.created_at", "i.expires_at"])
+        .where("i.tenant_id", "=", auth.tenantId)
         .where("i.accepted_at", "is", null)
-        .where("i.revoked_at", "is", null)
+        .where("i.revoked_at", "is", null);
+      const rows = await pending
+        .innerJoin("app.roles as r", (join) => join.onRef("r.tenant_id", "=", "i.tenant_id").onRef("r.id", "=", "i.role_id"))
+        .select(["i.id", "i.email", "i.role_id", "r.key as role_key", "i.created_at", "i.expires_at"])
         .orderBy("i.created_at", "desc")
-        .execute(),
-    );
-    return c.json({ data: rows.map(shape) }, 200);
+        .orderBy("i.id", "desc")
+        .offset((page - 1) * pageSize)
+        .limit(pageSize)
+        .execute();
+      const { total } = await pending.select(sql<string>`count(*)`.as("total")).executeTakeFirstOrThrow();
+      return { data: rows.map(shape), meta: { page, pageSize, total: Number(total) } };
+    });
+    return c.json(result, 200);
   });
 
   app.openapi(create, async (c) => {
