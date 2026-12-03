@@ -33,7 +33,12 @@ const list = defineRoute({
   tags,
   summary: "成员列表：按姓名 / 用户名 / 邮箱搜，按角色、状态筛，分页（P-01）",
   request: {
-    query: Paging.extend({ q: z.string().trim().max(100).optional(), roleId: z.uuid().optional(), status: z.enum(["active", "disabled"]).optional() }),
+    query: Paging.extend({
+      page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+      q: z.string().trim().max(100).optional(),
+      roleId: z.uuid().optional(),
+      status: z.enum(["active", "disabled"]).optional(),
+    }),
   },
   responses: { 200: json(pageOf(Member, "MemberPage")) },
 });
@@ -122,12 +127,16 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireAdmin(c);
     const { page, pageSize, q, roleId, status } = c.req.valid("query");
-    const rows = await inTenant(db, auth, async (trx) => {
-      let qb = trx.selectFrom("app.memberships as m").innerJoin("app.users as u", "u.id", "m.user_id").innerJoin("app.roles as r", "r.id", "m.role_id");
+    const result = await inTenant(db, auth, async (trx) => {
+      let qb = trx
+        .selectFrom("app.memberships as m")
+        .innerJoin("app.users as u", "u.id", "m.user_id")
+        .innerJoin("app.roles as r", "r.id", "m.role_id")
+        .where("m.tenant_id", "=", auth.tenantId);
       if (q) qb = qb.where((eb) => eb.or([eb("u.name", "ilike", `%${q}%`), eb("u.email", "ilike", `%${q}%`), eb("u.username", "ilike", `%${q}%`)]));
       if (roleId) qb = qb.where("m.role_id", "=", roleId);
       if (status) qb = qb.where("m.status", "=", status);
-      return qb
+      const rows = await qb
         .select([
           "u.id as userId",
           "u.name",
@@ -139,19 +148,18 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
           "m.status",
           "m.created_at as joinedAt",
         ])
-        .select(sql<number>`count(*) OVER ()`.as("total"))
         .orderBy("m.created_at")
+        .orderBy("m.user_id")
         .limit(pageSize)
         .offset((page - 1) * pageSize)
         .execute();
+      const { total } = await qb.select(sql<string>`count(*)`.as("total")).executeTakeFirstOrThrow();
+      return {
+        data: rows.map(({ joinedAt, ...r }) => ({ ...r, joinedAt: new Date(joinedAt).toISOString() })),
+        meta: { page, pageSize, total: Number(total) },
+      };
     });
-    return c.json(
-      {
-        data: rows.map(({ total: _t, joinedAt, ...r }) => ({ ...r, joinedAt: new Date(joinedAt).toISOString() })),
-        meta: { page, pageSize, total: rows[0]?.total ?? 0 },
-      },
-      200,
-    );
+    return c.json(result, 200);
   });
 
   app.openapi(options, async (c) => {

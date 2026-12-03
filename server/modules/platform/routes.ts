@@ -31,7 +31,13 @@ const list = defineRoute({
   path: "/v1/platform/tenants",
   tags,
   summary: "公司开通列表：按名称 / 编号搜、按状态筛，服务端分页",
-  request: { query: Paging.extend({ q: z.string().trim().max(100).optional(), status: z.enum(["active", "disabled"]).optional() }) },
+  request: {
+    query: Paging.extend({
+      page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+      q: z.string().trim().max(100).optional(),
+      status: z.enum(["active", "disabled"]).optional(),
+    }),
+  },
   responses: { 200: json(pageOf(PlatformTenant, "PlatformTenantPage")) },
 });
 const provision = defineRoute({
@@ -85,23 +91,29 @@ export function platformRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       db,
       auth.userId,
       async (trx) =>
-        (await sql<Row>`SELECT * FROM app.platform_list_tenants(${q ?? null}, ${status ?? null}, ${pageSize}, ${(page - 1) * pageSize})`.execute(trx)).rows,
+        (
+          await sql<
+            Row | { id: null; total: number }
+          >`SELECT * FROM app.platform_list_tenants(${q ?? null}, ${status ?? null}, ${pageSize}, ${(page - 1) * pageSize})`.execute(trx)
+        ).rows,
     );
     return c.json(
       {
-        data: rows.map((r) => ({
-          id: r.id,
-          no: r.no,
-          name: r.name,
-          status: r.status,
-          defaultLocale: r.default_locale,
-          timeZone: r.time_zone,
-          currency: r.currency,
-          createdAt: new Date(r.created_at).toISOString(),
-          memberCount: r.member_count,
-          firstAdminEmail: r.first_admin_email,
-          pendingAdminEmail: r.pending_admin_email,
-        })),
+        data: rows
+          .filter((r) => r.id !== null)
+          .map((r) => ({
+            id: r.id,
+            no: r.no,
+            name: r.name,
+            status: r.status,
+            defaultLocale: r.default_locale,
+            timeZone: r.time_zone,
+            currency: r.currency,
+            createdAt: new Date(r.created_at).toISOString(),
+            memberCount: r.member_count,
+            firstAdminEmail: r.first_admin_email,
+            pendingAdminEmail: r.pending_admin_email,
+          })),
         meta: { page, pageSize, total: rows[0]?.total ?? 0 },
       },
       200,
