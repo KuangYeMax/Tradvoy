@@ -66,7 +66,8 @@ async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
   const def = objects[object];
   const fields = fieldsOf(object);
   const telephone = q.q ? contactSearch(object, q.q) : undefined;
-  const linked = q.q && !telephone ? (object === "contacts" ? contactWordSearch(trx, auth, q.q) : relatedCompanySearch(trx, auth, object, q.q)) : undefined;
+  const contactWords = q.q && !telephone && object === "contacts" ? contactWordSearch(trx, auth, q.q) : undefined;
+  const linked = contactWords ?? (q.q && object === "opportunities" ? relatedCompanySearch(trx, auth, object, q.q) : undefined);
   let base = loose(trx)
     .selectFrom(def.table)
     .where("deleted_at", "is", null)
@@ -86,8 +87,18 @@ async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
       base = base.where("id", "in", sql`(SELECT record_id FROM ${leadWords.candidates} AS short_hits)`);
     }
   }
+  if (contactWords?.shortOnly) {
+    const observed = await sql<{ n: string }>`
+      SELECT count(*) AS n FROM (SELECT 1 FROM ${contactWords.probeCandidates} AS hits LIMIT ${MAX_LATERAL_SHORT_WORD_MATCHES + 1}) cap
+    `.execute(trx);
+    if (Number(observed.rows[0]?.n) > MAX_LATERAL_SHORT_WORD_MATCHES) {
+      // 热词保留排序索引路径，按当前行直接查精确派生键和真实可见的公司，不构建宽结果集合。
+      base = base.where(contactWords.exact);
+      lookup = undefined;
+    }
+  }
   if (lookup) base = base.where(lookup.exact);
-  else if (q.q && !leadWords?.shortOnly) {
+  else if (q.q && !leadWords?.shortOnly && !contactWords?.shortOnly) {
     if (object === "leads" && indexableName(q.q)) {
       base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${nameGram(q.q)})`);
     }

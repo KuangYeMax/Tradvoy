@@ -70,6 +70,10 @@ try {
           await row.waitFor();
         }
         if (object === "contacts") {
+          await search("原版");
+          await row.waitFor();
+          await search("错词");
+          await row.waitFor({ state: "hidden" });
           await search(`BoreFriend${width}，原版`);
           await row.waitFor();
           await search(`BoreFriend${width} 错误公司`);
