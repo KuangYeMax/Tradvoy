@@ -54,6 +54,12 @@ export function useListKeyword(applied: string, write: Write) {
       composition.current = true;
       cancel();
     },
+    cancelComposition() {
+      if (!composition.current) return;
+      composition.current = false;
+      cancel();
+      setDraft(applied);
+    },
     endComposition(value: string) {
       composition.current = false;
       edit(value);
