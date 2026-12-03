@@ -64,6 +64,18 @@
   }
  },
  "records": {
+  "savedViewForm": {
+   "new": "新建视图",
+   "copy": "另存为视图",
+   "name": "视图名称",
+   "visibility": "可见范围",
+   "private": "仅自己",
+   "company": "公司全员",
+   "sharingNotice": "公司同事可看到这个视图，但仍按各自权限使用。",
+   "saved": "视图已保存",
+   "savedRestricted": "视图已保存，部分配置暂不可用。",
+   "failed": "保存失败"
+  },
   "savedViews": {
    "label": "已保存视图",
    "loading": "正在读取视图",

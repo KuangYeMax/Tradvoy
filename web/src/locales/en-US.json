@@ -64,6 +64,18 @@
   }
  },
  "records": {
+  "savedViewForm": {
+   "new": "New view",
+   "copy": "Save as a new view",
+   "name": "View name",
+   "visibility": "Visibility",
+   "private": "Only me",
+   "company": "Everyone in the company",
+   "sharingNotice": "Colleagues can see the view, but can only use it with their own permissions.",
+   "saved": "View saved",
+   "savedRestricted": "View saved. Some settings are not yet available.",
+   "failed": "Could not save view"
+  },
   "savedViews": {
    "label": "Saved views",
    "loading": "Loading views",

@@ -64,6 +64,53 @@ try {
       await viewer.close();
     }
   }
+  for (const width of [1440, 390]) {
+    const editor = await browser.newPage({ locale: "zh-CN", viewport: { width, height: 844 } });
+    const colleague = await browser.newPage({ locale: "zh-CN" });
+    try {
+      await login(editor, "admin.a@tradvoy.local");
+      const viewerHeaders = await login(colleague, "manager.a@tradvoy.local");
+      const start = new URL("/leads", base);
+      start.searchParams.set("f", JSON.stringify({ source: ["website"] }));
+      await editor.goto(start.href);
+      const dialog = editor.getByRole("dialog");
+      const create = async (label: string, name: string, share: boolean) => {
+        await editor.getByRole("button", { name: label, exact: true }).click();
+        const save = dialog.getByRole("button", { name: "保存", exact: true });
+        assert(await save.isDisabled());
+        await dialog.getByRole("textbox", { name: "视图名称" }).fill(name);
+        const visibility = dialog.getByRole("combobox", { name: "可见范围" });
+        assert.match(await visibility.innerText(), /仅自己/);
+        if (share) {
+          await visibility.click();
+          await editor.getByRole("option", { name: "公司全员", exact: true }).click();
+          await dialog.getByText("公司同事可看到这个视图，但仍按各自权限使用。").waitFor();
+        }
+        const response = editor.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/v1/views");
+        await save.click();
+        const r = await response;
+        assert.equal(r.status(), 201, await r.text());
+        await dialog.waitFor({ state: "hidden" });
+        assert.equal(editor.url(), start.href);
+        return ((await r.json()) as { data: { id: string; visibility: string; state: Record<string, unknown> } }).data;
+      };
+      const blank = await create("新建视图", "默认私有 " + width, false);
+      assert.equal(blank.visibility, "private");
+      assert.equal(blank.state.filter, undefined);
+      const shared = await create("另存为视图", "明确共享 " + width, true);
+      assert.equal(shared.visibility, "company");
+      assert.deepEqual(shared.state.filter, { source: ["website"] });
+      const seen = await colleague.request.get(new URL("/v1/views?object=leads", base).href, { headers: viewerHeaders });
+      assert.equal(seen.status(), 200);
+      const views = ((await seen.json()) as { data: { id: string; state: Record<string, unknown> }[] }).data;
+      assert(!views.some((view) => view.id === blank.id));
+      assert.deepEqual(views.find((view) => view.id === shared.id)?.state.filter, { source: ["website"] });
+      console.log(`✓ ${width}px：新建默认私有，明确另存共享才对同事可见；当前筛选未改`);
+    } finally {
+      await editor.close();
+      await colleague.close();
+    }
+  }
 } finally {
   await browser.close();
 }
