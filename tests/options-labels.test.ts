@@ -53,4 +53,47 @@ describe("管理员修改选项显示名", () => {
       rows.every((r) => r.actor_id === me.user.id && r.tenant_id === me.tenant.id && Object.keys(r.changes).every((k) => ["label", "labels"].includes(k))),
     ).toBe(true);
   });
+  it("管理员分组分页：同排序值有稳定次序，各公司独立并保留内置与已归档项", async () => {
+    const owner = await as("a", "admin");
+    const sales = await as("a", "sales-manager");
+    const outsider = await as("b", "admin");
+    const me = (await j<{ tenant: { id: string } }>(await owner.get("/v1/auth/me"))).tenant;
+    await admin((db) =>
+      db.query(
+        "insert into app.options(tenant_id,set_key,key,label,sort,archived_at) values ($1,'leadStatus','manageArchived','我的已归档项',990, now()),($1,'leadStatus','manageActive','我的启用项',990,null)",
+        [me.id],
+      ),
+    );
+    const url = "/v1/options/manage?set=leadStatus";
+    const old = await owner.get("/v1/options?set=leadStatus");
+    expect(old.status).toBe(200);
+    const { data: legacy } = await j<{ data: Option[] }>(old);
+    const full = await j<{ data: Option[]; meta: { hasMore: boolean } }>(await owner.get(url + "&pageSize=100"));
+    expect(full.meta.hasMore).toBe(false);
+    expect(new Set(full.data.map((r) => r.id))).toEqual(new Set(legacy.map((r) => r.id)));
+    expect(full.data.find((r) => r.key === "new")?.builtin).toBe(true);
+    expect(full.data.find((r) => r.key === "manageArchived")?.archived).toBe(true);
+    expect(full.data.find((r) => r.key === "manageActive")?.archived).toBe(false);
+    const collect = async () => {
+      const ids: string[] = [];
+      for (let page = 1; page <= full.data.length; page++) {
+        const response = await owner.get(url + "&pageSize=1&page=" + page);
+        expect(response.status).toBe(200);
+        const item = await j<{ data: Option[]; meta: { page: number; pageSize: number; hasMore: boolean } }>(response);
+        expect(item.meta).toEqual({ page, pageSize: 1, hasMore: page < full.data.length });
+        expect(item.data).toHaveLength(1);
+        ids.push(item.data[0]!.id);
+      }
+      return ids;
+    };
+    expect(await collect()).toEqual(full.data.map((r) => r.id));
+    expect(await collect()).toEqual(full.data.map((r) => r.id));
+    expect((await sales.get(url)).status).toBe(403);
+    const outside = await j<{ data: Option[] }>(await outsider.get(url));
+    const ownIds = new Set(full.data.map((r) => r.id));
+    expect(outside.data.some((r) => ownIds.has(r.id))).toBe(false);
+    expect((await owner.get("/v1/options/manage")).status).toBe(400);
+    expect((await owner.get(url + "&pageSize=101")).status).toBe(400);
+    expect((await owner.get(url + "&page=0")).status).toBe(400);
+  });
 });

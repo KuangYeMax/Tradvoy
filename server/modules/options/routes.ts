@@ -54,6 +54,27 @@ const list = defineRoute({
   responses: { 200: json(z.object({ data: z.array(Option) })) },
 });
 
+const management = defineRoute({
+  method: "get",
+  path: "/v1/options/manage",
+  tags: ["业务配置"],
+  summary: "管理员按选项集分页读取配置，包含已归档和内置项",
+  request: {
+    query: z.object({
+      set: z.enum(sets),
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(20),
+    }),
+  },
+  responses: {
+    200: json(
+      z.object({
+        data: z.array(Option),
+        meta: z.object({ page: z.number(), pageSize: z.number(), hasMore: z.boolean() }),
+      }),
+    ),
+  },
+});
 const displayName = z.string().trim().min(1).max(80);
 const rename = defineRoute({
   method: "patch",
@@ -84,6 +105,24 @@ export function optionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       return q.orderBy("set_key").orderBy("sort").execute();
     });
     return c.json({ data: rows.map(toOption) }, 200);
+  });
+
+  app.openapi(management, async (c) => {
+    const auth = requireAdmin(c);
+    const { set, page, pageSize } = c.req.valid("query");
+    const rows = await inTenant(db, auth, (trx) =>
+      trx
+        .selectFrom("app.options")
+        .select(COLS)
+        .where("tenant_id", "=", auth.tenantId)
+        .where("set_key", "=", set)
+        .orderBy("sort")
+        .orderBy("id")
+        .limit(pageSize + 1)
+        .offset((page - 1) * pageSize)
+        .execute(),
+    );
+    return c.json({ data: rows.slice(0, pageSize).map(toOption), meta: { page, pageSize, hasMore: rows.length > pageSize } }, 200);
   });
 
   app.openapi(rename, async (c) => {

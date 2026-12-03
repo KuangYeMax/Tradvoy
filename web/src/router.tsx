@@ -20,6 +20,7 @@ export const router = createBrowserRouter([
     children: [
       { path: "/settings", element: <General /> },
       { path: "/settings/company", element: <Company /> },
+      { path: "/settings/options", lazy: () => import("./pages/settings/BusinessOptions").then((m) => ({ Component: m.BusinessOptions })) },
       { path: "/settings/users", element: <Users /> },
       { path: "/platform", element: <Tenants /> },
       { path: "/settings/*", element: <Placeholder /> },
