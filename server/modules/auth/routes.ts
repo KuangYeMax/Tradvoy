@@ -1,5 +1,6 @@
 // 登录、退出、我、切换公司、改密码、忘记密码（A-01/A-02/A-04/MT-05）。
 import { clientMeta } from "../../http/client.ts";
+import { releaseLogin, reserveLogin } from "../../http/limits.ts";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { deleteCookie, setCookie } from "hono/cookie";
 import { sql } from "kysely";
@@ -56,9 +57,12 @@ const forgot = defineRoute({
 export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(login, async (c) => {
     const { identifier, password } = c.req.valid("json");
+    // 先原子地占一次登录额度（共享计数），再查账号、算摘要：并发打进来的请求也受同一配额限制
+    const keys = await reserveLogin(db, clientMeta(c).ip ?? "unknown", identifier);
     const found = (await sql<{ user_id: string; password_hash: string | null }>`SELECT * FROM app.auth_lookup(${identifier})`.execute(db)).rows[0];
     const ok = await verifyPassword(password, found?.password_hash ?? null);
     if (!found || !ok) throw new AppError("AUTH_INVALID_CREDENTIALS");
+    await releaseLogin(db, keys);
     const { token, hash } = newToken();
     const meta = clientMeta(c);
     await sql`SELECT * FROM app.session_open(${found.user_id}, ${hash}, ${config.session.ttlSeconds}, ${meta.userAgent}, ${meta.ip}::inet)`
@@ -135,7 +139,7 @@ export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const tenant = await trx.selectFrom("app.tenants").select("settings").executeTakeFirstOrThrow();
       assertPassword(newPassword, policyOf(tenant.settings));
       await sql`SELECT app.auth_set_password(${auth.userId}, ${await hashPassword(newPassword)})`.execute(trx);
-      await sql`SELECT app.sessions_revoke_user(${auth.userId}, ${auth.sessionHash ?? null})`.execute(trx);
+      await sql`SELECT app.sessions_revoke_self(${auth.sessionHash ?? null})`.execute(trx);
     });
     return c.json({ ok: true as const }, 200);
   });

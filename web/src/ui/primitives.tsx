@@ -1,5 +1,7 @@
 // 基础组件：类名全部来自原版（noco.gen.ts），只负责结构和交互。
 import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
+import { useOverlayHost } from "./overlayHost";
 import { Icon } from "./icons";
 import { N } from "./noco.gen";
 
@@ -145,12 +147,18 @@ export function Dialog({
   footer?: ReactNode;
   width?: number;
 }) {
+  const host = useOverlayHost();
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return (
+  // 挂到 body 上：放在批量条这类有 transform 的容器里时，fixed 定位不会跟着容器跑出视野
+  return createPortal(
     <div className="tv-layer">
       <div data-slot="dialog-overlay" data-open="" className={N.c_dialog_overlay} onClick={onClose} />
       <div role="dialog" aria-modal="true" data-slot="dialog-content" data-open="" className={cx(N.c_dialog_content, "tv-dlg")} style={{ maxWidth: width }}>
@@ -167,7 +175,8 @@ export function Dialog({
         )}
         <IconButton icon="x" label="关闭" className="absolute top-2 right-2" onClick={onClose} />
       </div>
-    </div>
+    </div>,
+    host,
   );
 }
 

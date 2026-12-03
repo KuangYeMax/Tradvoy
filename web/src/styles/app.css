@@ -1,7 +1,10 @@
-/* 原版样式表（noco.css，NocoCRM 演示站的 Tailwind 4 编译产物，类名 1:1 复用）+ 原型补充样式（extra.css）+ 字体。 */
+/* 样式入口：Tailwind 4 按源码类名编译工具类 + 自有主题（theme.css）+ 原型补充样式（extra.css）+ 字体。 */
 @import "@fontsource-variable/inter/wght.css";
 @import "@fontsource-variable/noto-sans-sc/wght.css";
-@import "./noco.css";
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./theme.css";
+@import "./components.css";
 @import "./extra.css";
 @import "./tv.css";
 

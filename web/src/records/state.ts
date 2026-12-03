@@ -1,4 +1,6 @@
 // 列表 / 看板的界面状态都放在地址栏：视图模式、团队 / 我的、关键词、筛选、分组、列、页码、排序、批量。
+import { boundTenantId } from "../lib/api";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { ui, type RecordObject } from "./config";
 
@@ -14,7 +16,8 @@ export type ListState = {
   bulk: boolean;
 };
 
-const colsKey = (o: RecordObject) => `tv.cols.${o}`;
+// 列配置按公司分开存（自定义字段是各公司自己的）。公司 id 在页面挂载时取定（切公司会整页重挂），之后不再读全局绑定
+const colsKey = (tenant: string, o: RecordObject) => `tv.cols.${tenant}.${o}`;
 
 function parseFilter(s: string | null): Record<string, string[]> {
   if (!s) return {};
@@ -29,7 +32,8 @@ function parseFilter(s: string | null): Record<string, string[]> {
 export function useListState(object: RecordObject) {
   const [sp, setSp] = useSearchParams();
   const cfg = ui[object];
-  const savedCols = typeof localStorage !== "undefined" ? localStorage.getItem(colsKey(object)) : null;
+  const [tenant] = useState(() => boundTenantId() ?? "-");
+  const savedCols = typeof localStorage !== "undefined" ? localStorage.getItem(colsKey(tenant, object)) : null;
   const state: ListState = {
     mode: cfg.board && (sp.get("view") ?? cfg.defaultMode) === "kanban" ? "kanban" : "list",
     scope: sp.get("scope") === "mine" ? "mine" : "team",
@@ -53,7 +57,7 @@ export function useListState(object: RecordObject) {
     if (next.page > 1) out.set("page", String(next.page));
     if (next.sort) out.set("sort", next.sort);
     if (next.bulk) out.set("bulk", "1");
-    if ("cols" in patch) localStorage.setItem(colsKey(object), next.cols.join(","));
+    if ("cols" in patch) localStorage.setItem(colsKey(tenant, object), next.cols.join(","));
     setSp(out, { replace: true });
   };
   const dirty = Boolean(state.q || Object.keys(state.filter).length || state.group || state.sort);

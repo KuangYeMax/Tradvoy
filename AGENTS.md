@@ -42,7 +42,10 @@ pnpm check                        # 提交前：lint、format、typecheck、行�
 
 ## 接口
 
-- 一律 `/v1` 前缀，用 `defineRoute` 定义（自动带上统一错误响应），输入输出都是 zod schema，必须写 `summary`。
+- 当前公开接口统一用 `/v1` 前缀，用 `defineRoute` 定义（自动带上统一错误响应），输入输出都是 zod schema，必须写 `summary`。
+- **同一主版本保持向后兼容**：可新增接口、可选请求字段和不破坏既有解析的响应字段。删除或重命名字段、改类型或含义、增加必填项、改变既有状态码或错误码含义，均按破坏性变更处理；扩充响应枚举也要检查旧客户端。
+- **破坏性变更另开主版本**（如 `/v2`）。PR 说明受影响的调用方、旧新接口并行期、迁移步骤和下线条件；通知并确认迁移之后，才能移除旧版本。安全修复不能为了兼容而继续放行越权，需记录影响并补回归。
+- **契约变更需测现有调用**：测试输出形状、状态码、错误码和主要行为；同一主版本的旧调用不应需要改代码。
 - 改了接口跑 `pnpm gen:contract`，把 `docs/openapi.json`、`docs/error-codes.md` 一起提交；CI 的 `check:contract` 发现漂移就失败。
 
 ## 测试
@@ -58,5 +61,5 @@ pnpm check                        # 提交前：lint、format、typecheck、行�
 
 ## 前端样式
 
-- 只用原版类名：结构类从 `web/src/ui/noco.gen.ts` 取；手写类名提交前跑 `pnpm check:classes`，原版样式表里没有的补到 `web/src/styles/tv.css`。
+- 只用原版类名：结构类从 `web/src/ui/noco.gen.ts` 取；手写类名提交前跑 `pnpm check:classes`（Tailwind 生成不了、自有样式里也没有的会报错）；不引入原版的编译样式表，主题变量在 `web/src/styles/theme.css`。
 - 原版页面改动要附并排对照截图（`pnpm screenshots` + `scripts/design/side_by_side.py`）。

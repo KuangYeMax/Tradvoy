@@ -2,6 +2,7 @@
 // 下拉框、筛选、列配置等都用它，不会被表格、弹窗的 overflow 裁掉。
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayHost } from "./overlayHost";
 
 type Props = {
   anchor: RefObject<HTMLElement | null>;
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export function Popover({ anchor, open, onClose, children, align = "start", matchWidth, className = "tv-menu" }: Props) {
+  const host = useOverlayHost();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; minWidth?: number; maxHeight: number }>();
   useLayoutEffect(() => {
@@ -45,6 +47,7 @@ export function Popover({ anchor, open, onClose, children, align = "start", matc
     const close = (e: MouseEvent | KeyboardEvent) => {
       if (e instanceof KeyboardEvent) {
         if (e.key === "Escape") {
+          e.preventDefault();
           e.stopPropagation();
           onClose();
         }
@@ -69,6 +72,6 @@ export function Popover({ anchor, open, onClose, children, align = "start", matc
     >
       {children}
     </div>,
-    document.body,
+    host,
   );
 }

@@ -50,7 +50,7 @@ export const ui: Record<RecordObject, UiConfig> = {
       },
     ],
     body: "message",
-    form: ["name", "company", "email", "phone", "jobTitle", "country", "source", "statusId", "ownerId", "message"],
+    form: ["name", "company", "email", "phone", "jobTitle", "country", "source", "ownerId", "message"], // 状态固定新线索（L-03）
     tabs: ["activity", "tasks", "mail", "whatsapp", "attachments"],
     groupable: ["statusId", "source", "ownerId", "country", "industry"],
     filters: ["statusId", "source", "ownerId"],

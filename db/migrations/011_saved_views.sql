@@ -5,7 +5,7 @@ SET ROLE tradvoy_owner;
 CREATE TABLE app.saved_views (
   tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
   id uuid NOT NULL DEFAULT gen_random_uuid(),
-  object text NOT NULL CHECK (object IN ('leads', 'companies', 'contacts', 'opportunities', 'tasks', 'approvals')),
+  object text NOT NULL CHECK (object IN ('leads', 'companies', 'contacts', 'opportunities', 'tasks')),
   name text NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
   icon text NOT NULL DEFAULT 'bookmark' CHECK (length(icon) <= 40),
   visibility text NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'company')),
@@ -18,7 +18,7 @@ CREATE TABLE app.saved_views (
   UNIQUE (tenant_id, id),
   FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id) ON DELETE CASCADE
 );
-CREATE INDEX saved_views_object ON app.saved_views (tenant_id, object, sort);
+CREATE INDEX saved_views_object ON app.saved_views (tenant_id, object, sort, created_at, id);
 CREATE INDEX saved_views_creator ON app.saved_views (tenant_id, created_by);
 
 ALTER TABLE app.saved_views ENABLE ROW LEVEL SECURITY;

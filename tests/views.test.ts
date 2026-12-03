@@ -22,14 +22,25 @@ describe("保存视图", () => {
 
     expect((await mgr.patch(`/v1/views/${shared.data.id}`, { name: "改名" })).status).toBe(404);
     expect((await mgr.del(`/v1/views/${shared.data.id}`)).status).toBe(404);
-    const renamed = await j<{ data: View }>(await rep.patch(`/v1/views/${shared.data.id}`, { name: "全员视图 2" }));
-    expect(renamed.data).toMatchObject({ name: "全员视图 2", visibility: "company", state });
-    const afterRename = await j<{ data: View[] }>(await mgr.get("/v1/views?object=leads"));
-    expect(afterRename.data.find((v) => v.id === shared.data.id)).toMatchObject({ name: "全员视图 2", visibility: "company" });
-    const changed = await j<{ data: View }>(await rep.patch(`/v1/views/${shared.data.id}`, { state: { mode: "kanban" } }));
-    expect(changed.data).toMatchObject({ name: "全员视图 2", visibility: "company", state: { mode: "kanban" } });
+    const rename = await rep.patch(`/v1/views/${shared.data.id}`, { name: "全员视图 2" });
+    expect(rename.status).toBe(200);
+    expect((await j<{ data: View }>(rename)).data).toMatchObject({ name: "全员视图 2", visibility: "company", state });
+    const switchLayout = await rep.patch(`/v1/views/${shared.data.id}`, { state: { mode: "kanban", cols: ["name"] } });
+    expect(switchLayout.status).toBe(200);
+    expect((await j<{ data: View }>(switchLayout)).data).toMatchObject({
+      name: "全员视图 2",
+      visibility: "company",
+      state: { mode: "kanban", cols: ["name"] },
+    });
+    const byColleague = async () => (await j<{ data: View[] }>(await mgr.get("/v1/views?object=leads"))).data.find((v) => v.id === shared.data.id);
+    expect(await byColleague()).toMatchObject({ name: "全员视图 2", visibility: "company", state: { mode: "kanban" } });
 
-    await rep.post("/v1/views/reorder", { ids: [shared.data.id, mine.data.id] });
+    expect((await rep.patch(`/v1/views/${shared.data.id}`, { visibility: "private" })).status).toBe(200);
+    expect(await byColleague()).toBeUndefined();
+    expect((await rep.patch(`/v1/views/${shared.data.id}`, { visibility: "company" })).status).toBe(200);
+    expect(await byColleague()).toMatchObject({ visibility: "company" });
+
+    await rep.post("/v1/views/reorder", { object: "leads", ids: [shared.data.id, mine.data.id] });
     const after = await j<{ data: View[] }>(await rep.get("/v1/views?object=leads"));
     const mineOnly = after.data.filter((v) => v.mine).map((v) => v.id);
     expect(mineOnly.indexOf(shared.data.id)).toBeLessThan(mineOnly.indexOf(mine.data.id));
@@ -49,5 +60,59 @@ describe("保存视图", () => {
     expect((await a.post("/v1/views", { object: "companies", name: "坏", state: { mode: "grid" } })).status).toBe(400);
     expect((await a.post("/v1/views", { object: "audit", name: "坏", state })).status).toBe(400);
     await a.del(`/v1/views/${v.data.id}`);
+  });
+  it("分页有上限；同一人并发新建有序，重排只移动本对象选中的本人视图", async () => {
+    const a = await as("a", "admin");
+    const manager = await as("a", "sales-manager");
+    const b = await as("b", "admin");
+    const add = async (who: typeof a, object: string, name: string) => {
+      const r = await who.post("/v1/views", { object, name, state: { mode: "list" }, visibility: "company" });
+      expect(r.status).toBe(201);
+      return (await j<{ data: View }>(r)).data;
+    };
+    const [one, two, three] = (await Promise.all(["甲", "乙", "丙"].map((name) => add(a, "tasks", name)))).sort((x, y) => x.sort - y.sort);
+    expect(new Set([one.sort, two.sort, three.sort]).size).toBe(3);
+    const other = await add(a, "opportunities", "同一公司另一对象");
+    const teammate = await add(manager, "tasks", "同事的共享视图");
+    const tenantB = await add(b, "tasks", "另一家公司");
+    expect((await a.get("/v1/views?object=tasks&pageSize=101")).status).toBe(400);
+    expect(
+      (
+        await a.post("/v1/views/reorder", {
+          object: "tasks",
+          ids: [tenantB.id, three.id, teammate.id, other.id, one.id, three.id],
+        })
+      ).status,
+    ).toBe(200);
+    type Page = { data: View[]; meta: { hasMore: boolean; pageSize: number } };
+    const first = await j<Page>(await a.get("/v1/views?object=tasks&pageSize=2"));
+    const second = await j<Page>(await a.get("/v1/views?object=tasks&pageSize=2&page=2"));
+    expect(first.meta).toMatchObject({ hasMore: true, pageSize: 2 });
+    expect(second.meta.hasMore).toBe(false);
+    expect([...first.data, ...second.data].map((v) => v.id)).toEqual([three.id, two.id, one.id, teammate.id]);
+    expect((await j<Page>(await a.get("/v1/views?object=opportunities"))).data).toEqual([expect.objectContaining({ id: other.id, sort: other.sort })]);
+    expect((await j<Page>(await b.get("/v1/views?object=tasks"))).data).toEqual([expect.objectContaining({ id: tenantB.id, sort: tenantB.sort })]);
+  });
+  it("共享配置不向同事返回自由文本、自定义条件或关联；固定选项可用，原配置仍可由本人打开", async () => {
+    const owner = await as("a", "admin");
+    const colleague = await as("a", "sales-manager");
+    const input = {
+      mode: "list",
+      q: "内部备注字样",
+      sort: "companyId",
+      group: "stageId",
+      cols: ["name", "companyId", "cf_private"],
+      filter: { source: ["website"], companyId: ["内部关联编号"], cf_private: ["内部配置"], description: ["内部值"] },
+    };
+    const hot = await owner.post("/v1/views", { object: "opportunities", name: "共享安全示例", visibility: "company", state: input });
+    expect(hot.status).toBe(201);
+    const created = (await j<{ data: View }>(hot)).data;
+    expect(created.state.q).toBe(input.q);
+    const result = await j<{ data: View[] }>(await colleague.get("/v1/views?object=opportunities"));
+    const seen = result.data.find((row) => row.id === created.id)!;
+    expect(seen.state).toEqual({ mode: "list", group: "stageId", cols: ["name"], filter: { source: ["website"] } });
+    const again = await j<{ data: View[] }>(await owner.get("/v1/views?object=opportunities"));
+    expect(again.data.find((row) => row.id === created.id)?.state.q).toBe(input.q);
+    await owner.del("/v1/views/" + created.id);
   });
 });

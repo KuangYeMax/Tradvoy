@@ -3,6 +3,8 @@ import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FieldDef } from "../../../shared/objects";
+import { api, ApiError } from "../lib/api";
+import { useConfirm } from "../ui/confirm";
 import { useDict } from "../lib/dict";
 import { useToast } from "../ui/feedback";
 import { Icon } from "../ui/icons";
@@ -11,6 +13,7 @@ import { FieldValue } from "./cells";
 import { fieldOf, type RecordObject } from "./config";
 import { useRecordMutations, type Labels, type Row } from "./data";
 import { FieldInput, fromApi, toApi } from "./editors";
+import { statusFieldOf, useLocked, useStatusChange } from "./status";
 
 const ICONS: Record<string, string> = {
   ownerId: "user-round",
@@ -55,18 +58,42 @@ const placeholder = (t: TFunction, pick: boolean, label: string) =>
   t(pick ? "records.detail.pick" : "records.detail.fill", { field: /^[A-Za-z]/.test(label) ? ` ${label}` : label }).replace(/\s+/g, " ");
 const isPick = (f: FieldDef) => ["option", "select", "user", "boolean", "country", "relation"].includes(f.type);
 
-function Editor({ object, row, field, onDone }: { object: RecordObject; row: Row; field: FieldDef; onDone: () => void }) {
+type Request = ReturnType<typeof useStatusChange>["request"];
+
+function Editor({ object, row, field, onDone, request }: { object: RecordObject; row: Row; field: FieldDef; onDone: () => void; request: Request }) {
   const d = useDict();
+  const { t } = useTranslation();
+  const confirm = useConfirm();
   const toast = useToast();
   const { patch } = useRecordMutations(object);
   const [v, setV] = useState(fromApi(row[field.key]));
   const commit = async (next = v) => {
     onDone();
     if (next === fromApi(row[field.key])) return;
+    // 改状态 / 阶段：要原因的先弹框（取消就不改）
+    const body = field.key === statusFieldOf(object) ? await request(next) : { [field.key]: toApi(field, next) };
+    if (!body) return;
     try {
-      await patch.mutateAsync({ id: row.id, patch: { [field.key]: toApi(field, next) } });
+      if (object === "opportunities" && field.key === "companyId") {
+        const impact = await api.get<{ names: string[]; truncated: boolean }>(`/v1/records/opportunities/${row.id}/company-change`);
+        const prompt = [
+          t("records.detail.moveCompanyHint"),
+          ...(impact.names.length ? [impact.names.join(t("records.detail.contactSeparator"))] : []),
+          ...(impact.truncated ? [t("records.detail.moreImpactedContacts")] : []),
+        ].join("\n");
+        if (
+          !(await confirm({
+            title: t("records.detail.moveCompany"),
+            body: <span className="whitespace-pre-line">{prompt}</span>,
+            confirmText: t("common.confirm"),
+          }))
+        )
+          return;
+      }
+      await patch.mutateAsync({ id: row.id, patch: body });
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
+      const hint = e instanceof ApiError ? e.details.find((detail) => detail.path === field.key)?.message : undefined;
+      toast(hint ?? (e instanceof Error ? e.message : String(e)), "error");
     }
   };
   return (
@@ -76,14 +103,37 @@ function Editor({ object, row, field, onDone }: { object: RecordObject; row: Row
   );
 }
 
+function PrimaryToggle({ row, label }: { row: Row; label: string }) {
+  const { patch } = useRecordMutations("contacts");
+  const toast = useToast();
+  const on = row.primary === true;
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted"
+      aria-label={label}
+      aria-pressed={on}
+      disabled={patch.isPending}
+      onClick={() =>
+        patch.mutate({ id: row.id, patch: { primary: !on } }, { onError: (error) => toast(error instanceof Error ? error.message : String(error), "error") })
+      }
+    >
+      <Icon name="star" className={on ? "size-4 fill-current" : "size-4"} />
+      {label}
+    </button>
+  );
+}
+
 export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordObject; row: Row; labels?: Labels; k: string; canEdit: boolean }) {
   const { t } = useTranslation();
   const d = useDict();
   const field = fieldOf(object, k);
   const [editing, setEditing] = useState(false);
+  const status = useStatusChange(object);
+  const locked = useLocked(object, row);
   const label = d.field(k, object);
   const empty = row[k] === null || row[k] === undefined || row[k] === "";
-  const readOnly = field.readOnly || !canEdit;
+  const readOnly = field.readOnly || !canEdit || locked;
   // 原因类字段只在有值时出现（状态改成无效 / 流失 / 输单 / 暂停时由流程填写）。
   if (empty && /ReasonId$|^resumeAt$/.test(k)) return null;
   return (
@@ -98,8 +148,10 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
             <div className={N.d_readonly}>
               {empty ? <span className="text-muted-foreground">{t("common.none")}</span> : <FieldValue field={field} row={row} labels={labels} />}
             </div>
+          ) : object === "contacts" && k === "primary" ? (
+            <PrimaryToggle row={row} label={label} />
           ) : editing ? (
-            <Editor object={object} row={row} field={field} onDone={() => setEditing(false)} />
+            <Editor object={object} row={row} field={field} onDone={() => setEditing(false)} request={status.request} />
           ) : (
             <div
               role="button"
@@ -122,6 +174,7 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
             </div>
           )}
         </div>
+        {status.node}
       </dd>
     </div>
   );

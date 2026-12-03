@@ -3,7 +3,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { sql } from "kysely";
 import { requirePlatformAdmin } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
-import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
+import { body, defineRoute, json, Ok, pageOf, Paging, z } from "../../http/openapi.ts";
 import { newToken } from "../../http/secrets.ts";
 import { asUser } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
@@ -30,8 +30,15 @@ const list = defineRoute({
   method: "get",
   path: "/v1/platform/tenants",
   tags,
-  summary: "公司开通列表",
-  responses: { 200: json(z.object({ data: z.array(PlatformTenant) })) },
+  summary: "公司开通列表：按名称 / 编号搜、按状态筛，服务端分页",
+  request: {
+    query: Paging.extend({
+      page: z.coerce.number().int().min(1).max(1_000_000).default(1),
+      q: z.string().trim().max(100).optional(),
+      status: z.enum(["active", "disabled"]).optional(),
+    }),
+  },
+  responses: { 200: json(pageOf(PlatformTenant, "PlatformTenantPage")) },
 });
 const provision = defineRoute({
   method: "post",
@@ -73,27 +80,41 @@ type Row = {
   member_count: number;
   first_admin_email: string | null;
   pending_admin_email: string | null;
+  total: number;
 };
 
 export function platformRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requirePlatformAdmin(c);
-    const rows = await asUser(db, auth.userId, async (trx) => (await sql<Row>`SELECT * FROM app.platform_list_tenants()`.execute(trx)).rows);
+    const { page, pageSize, q, status } = c.req.valid("query");
+    const rows = await asUser(
+      db,
+      auth.userId,
+      async (trx) =>
+        (
+          await sql<
+            Row | { id: null; total: number }
+          >`SELECT * FROM app.platform_list_tenants(${q ?? null}, ${status ?? null}, ${pageSize}, ${(page - 1) * pageSize})`.execute(trx)
+        ).rows,
+    );
     return c.json(
       {
-        data: rows.map((r) => ({
-          id: r.id,
-          no: r.no,
-          name: r.name,
-          status: r.status,
-          defaultLocale: r.default_locale,
-          timeZone: r.time_zone,
-          currency: r.currency,
-          createdAt: new Date(r.created_at).toISOString(),
-          memberCount: r.member_count,
-          firstAdminEmail: r.first_admin_email,
-          pendingAdminEmail: r.pending_admin_email,
-        })),
+        data: rows
+          .filter((r) => r.id !== null)
+          .map((r) => ({
+            id: r.id,
+            no: r.no,
+            name: r.name,
+            status: r.status,
+            defaultLocale: r.default_locale,
+            timeZone: r.time_zone,
+            currency: r.currency,
+            createdAt: new Date(r.created_at).toISOString(),
+            memberCount: r.member_count,
+            firstAdminEmail: r.first_admin_email,
+            pendingAdminEmail: r.pending_admin_email,
+          })),
+        meta: { page, pageSize, total: rows[0]?.total ?? 0 },
       },
       200,
     );
