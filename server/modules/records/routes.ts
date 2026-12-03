@@ -11,6 +11,7 @@ import type { Deps } from "../deps.ts";
 import { getRecord, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
 import { projectRecord, projectTimeline } from "./project.ts";
 import { schemas } from "./schemas.ts";
+import { registerOpportunityContacts } from "./opportunity-contacts.ts";
 import { registerMore } from "./more-routes.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
 import { viewFilter } from "./scope.ts";
@@ -177,6 +178,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
 export function recordRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   for (const object of objectKeys) {
     if (object === "approvals") continue; // 审批在 M2 做，且公司开关默认关（AP-14）：此前不暴露接口
+    if (object === "opportunities") registerOpportunityContacts(app, db);
     registerMore(app, db, object); // /groups、/bulk 要在 /{id} 之前注册
     register(app, db, object);
   }

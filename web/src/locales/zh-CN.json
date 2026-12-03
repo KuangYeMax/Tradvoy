@@ -132,6 +132,21 @@
    "create": "创建",
    "created": "已创建"
   },
+  "dealContacts": {
+   "setPrimary": "将「{{name}}」设为主要联系人",
+   "setPrimaryHint": "每家公司最多一位主要联系人。设置后，原主要联系人会自动取消。",
+   "unsetPrimary": "取消「{{name}}」的主要联系人标记",
+   "unsetPrimaryHint": "只取消星标，不删除联系人，也不改变商机角色。",
+   "assigned": "参与此商机的人",
+   "available": "公司的其他在职联系人",
+   "loading": "正在加载联系人…",
+   "empty": "暂无联系人",
+   "add": "加入商机",
+   "remove": "移除",
+   "removeHint": "将「{{name}}」从商机中移除？联系人资料不会被删除。",
+   "chooseRole": "为「{{name}}」选择角色",
+   "roleFor": "{{name}} 的商机角色"
+  },
   "detail": {
    "notAvailable": "记录不存在或无权查看",
    "loading": "正在加载记录…",
@@ -158,6 +173,8 @@
    "deleted": "删除了",
    "commented": "评论",
    "commentDeleted": "删除了评论",
+   "contactAdded": "添加了一位商机联系人",
+   "contactRoleChanged": "修改了商机联系人角色",
    "contactRemoved": "移除了一位商机联系人",
    "attachmentUploaded": "上传了附件",
    "cascadeDeleted": "随关联记录一起删除",

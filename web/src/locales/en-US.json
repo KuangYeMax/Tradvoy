@@ -132,6 +132,21 @@
    "create": "Create",
    "created": "Created"
   },
+  "dealContacts": {
+   "setPrimary": "Set {{name}} as primary contact",
+   "setPrimaryHint": "A company can have one primary contact. This replaces the previous primary contact.",
+   "unsetPrimary": "Unset {{name}} as primary contact",
+   "unsetPrimaryHint": "This removes the star without deleting the contact or changing the opportunity role.",
+   "assigned": "On this opportunity",
+   "available": "Other active company contacts",
+   "loading": "Loading contacts…",
+   "empty": "No contacts",
+   "add": "Add to opportunity",
+   "remove": "Remove",
+   "removeHint": "Remove {{name}} from this opportunity? Their contact record will be kept.",
+   "chooseRole": "Choose a role for {{name}}",
+   "roleFor": "Opportunity role for {{name}}"
+  },
   "detail": {
    "notAvailable": "Record not found or access denied",
    "loading": "Loading record…",
@@ -158,6 +173,8 @@
    "deleted": "deleted",
    "commented": "commented",
    "commentDeleted": "deleted a comment",
+   "contactAdded": "added an opportunity contact",
+   "contactRoleChanged": "changed an opportunity contact’s role",
    "contactRemoved": "removed an opportunity contact",
    "attachmentUploaded": "uploaded an attachment",
    "cascadeDeleted": "deleted along with its linked record",

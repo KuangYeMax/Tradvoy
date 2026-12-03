@@ -99,6 +99,8 @@ export async function projectTimeline<T extends Entry>(
       }
       case "record.delete":
         return typeof ch.batchSize === "number" ? { batchSize: ch.batchSize } : {};
+      case "opportunity.contactAdded":
+      case "opportunity.contactRoleChanged":
       case "opportunity.contactRemoved":
         want(ids, "contacts", ch.contactId);
         return { contactId: ch.contactId ?? null, roleId: ch.roleId ?? null };
@@ -121,7 +123,7 @@ export async function projectTimeline<T extends Entry>(
       const name = nameOf(seen, target, id);
       if (name !== undefined) (recordLabels[key] ??= {})[id] = name;
     };
-    if (r.action === "opportunity.contactRemoved") {
+    if (["opportunity.contactAdded", "opportunity.contactRoleChanged", "opportunity.contactRemoved"].includes(r.action)) {
       ch.contactId = keep(seen, "contacts", ch.contactId);
       // 只为换公司时操作者可见、当前查看人仍可见的联系人补名称。旧、删除或隐藏项维持原来的通用提示。
       if ((r.changes as Record<string, unknown> | null)?.showContactName === true) label("contactId", "contacts", ch.contactId);
