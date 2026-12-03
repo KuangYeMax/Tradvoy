@@ -120,4 +120,55 @@ describe("选项名历史快照", () => {
       expect(item.optionLabels?.[target]?.label).toBe("批量目标旧名");
     }
   });
+  it("商机整批进入赢单时同公司只记一次历史，并保留各自原状态名", async () => {
+    const a = await as("a", "admin");
+    const b = await as("b", "admin");
+    const me = await j<{ tenant: { id: string } }>(await a.get("/v1/auth/me"));
+    const prior = await admin(
+      async (db) =>
+        (
+          await db.query<{ id: string; key: string }>(
+            "insert into app.options(tenant_id,set_key,key,label,sort) values ($1,'companyStatus','wonHistoryLeft','回写前公司甲',911),($1,'companyStatus','wonHistoryRight','回写前公司乙',912) returning id,key",
+            [me.tenant.id],
+          )
+        ).rows,
+    );
+    const stages = (await j<{ data: Array<{ id: string; key: string }> }>(await a.get("/v1/options?set=stage"))).data;
+    const won = stages.find((o) => o.key === "won")!.id;
+    const current = (await j<{ data: Array<{ id: string; key: string }> }>(await a.get("/v1/options?set=companyStatus"))).data.find(
+      (o) => o.key === "customer",
+    )!.id;
+    const created: Array<{ id: string; status: { id: string; key: string } }> = [];
+    const opportunities: string[] = [];
+    for (const status of prior) {
+      const company = await a.post("/v1/records/companies", { name: "回写历史客户 " + status.key, source: "website", statusId: status.id });
+      expect(company.status).toBe(201);
+      const id = (await j<{ data: { id: string } }>(company)).data.id;
+      created.push({ id, status });
+      for (const n of [1, 2]) {
+        const made = await a.post("/v1/records/opportunities", { name: "回写历史商机 " + status.key + n, source: "website", companyId: id });
+        expect(made.status).toBe(201);
+        opportunities.push((await j<{ data: { id: string } }>(made)).data.id);
+      }
+    }
+    const run = () => a.post("/v1/records/opportunities/bulk", { action: "update", ids: opportunities, patch: { stageId: won } });
+    expect((await run()).status).toBe(200);
+    expect((await run()).status).toBe(200);
+    await admin((db) =>
+      db.query("update app.options set label = '已改名' where tenant_id = $1 and id = any($2::uuid[])", [me.tenant.id, prior.map((o) => o.id)]),
+    );
+    type Event = { action: string; changes: Record<string, unknown>; optionLabels?: Record<string, { key: string; label: string }> };
+    for (const { id, status } of created) {
+      const path = "/v1/records/companies/" + id;
+      expect((await j<{ data: { statusId: string } }>(await a.get(path))).data.statusId).toBe(current);
+      const timeline = await j<{ data: Event[] }>(await a.get(path + "/timeline"));
+      const changes = timeline.data.filter((e) => e.action === "record.update");
+      expect(changes).toHaveLength(1);
+      expect(changes[0]?.changes).toEqual({ statusId: [status.id, current] });
+      expect(changes[0]?.optionLabels?.[status.id]?.label).toBe(status.key === "wonHistoryLeft" ? "回写前公司甲" : "回写前公司乙");
+      expect(changes[0]?.optionLabels?.[current]?.key).toBe("customer");
+      expect(Object.keys(changes[0]?.optionLabels ?? {}).sort()).toEqual([status.id, current].sort());
+      expect((await b.get(path + "/timeline")).status).toBe(404);
+    }
+  });
 });

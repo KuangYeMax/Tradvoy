@@ -9,6 +9,7 @@ import { STATUS_REASONS } from "../../../shared/status.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
+import { optionHistoryKey } from "./option-history.ts";
 import type { RawRow } from "./repo.ts";
 
 type TenantAuth = Auth & { tenantId: string };
@@ -120,11 +121,22 @@ async function markCustomers(trx: Trx, auth: TenantAuth, companyIds: string[], r
       UPDATE app.companies c SET status_id = cust.id, churn_reason_id = NULL, updated_at = now()
       FROM o, cust WHERE c.id = o.id
       RETURNING c.id, o.old, cust.id AS new
+    ), touched_options AS (
+      SELECT old AS id FROM u UNION SELECT new AS id FROM u
+    ), captions AS MATERIALIZED (
+      SELECT opt.id, jsonb_build_object('set', opt.set_key, 'key', opt.key, 'label', opt.label, 'labels', opt.labels) AS value
+      FROM touched_options wanted JOIN app.options opt USING (id)
+      WHERE opt.set_key = 'companyStatus'
     )
     INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
     SELECT ${auth.tenantId}, ${auth.userId}, 'record.update', 'companies', u.id,
-           jsonb_build_object('statusId', jsonb_build_array(u.old, u.new), 'via', 'opportunity.won'), ${requestId}
-    FROM u`.execute(trx);
+           jsonb_build_object(
+             'statusId', jsonb_build_array(u.old, u.new), 'via', 'opportunity.won',
+             ${optionHistoryKey}::text, jsonb_strip_nulls(jsonb_build_object(u.old::text, before_name.value, u.new::text, after_name.value))
+           ), ${requestId}
+    FROM u
+    LEFT JOIN captions before_name ON before_name.id = u.old
+    LEFT JOIN captions after_name ON after_name.id = u.new`.execute(trx);
 }
 
 /** L-03：新建线索的状态固定为内置「新线索」（按内置标识，不看排序；选项可以重排）。在 resolveOptions 之前调用。 */
