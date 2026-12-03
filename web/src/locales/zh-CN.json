@@ -89,6 +89,13 @@
    "failed": "保存失败"
   },
   "savedViews": {
+   "drag": "拖动调整本页视图顺序",
+   "moveUp": "上移 {{name}}",
+   "moveDown": "下移 {{name}}",
+   "orderSaved": "视图顺序已保存。",
+   "orderChanged": "视图列表已变更，请按新顺序重试。",
+   "orderError": "未能保存顺序，请刷新列表后再试。",
+   "orderReadError": "顺序已保存，但未能刷新列表，请重新打开。",
    "label": "已保存视图",
    "loading": "正在读取视图",
    "error": "未能读取视图",
