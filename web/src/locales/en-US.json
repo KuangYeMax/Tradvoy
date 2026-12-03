@@ -104,6 +104,10 @@
    "failed": "Could not save view"
   },
   "savedViews": {
+   "copyLink": "Copy current view link",
+   "linkCopied": "View link copied. Access still depends on the viewer's permissions.",
+   "copyManually": "Clipboard is unavailable. Copy the link manually.",
+   "linkLabel": "View link",
    "saveOriginal": "Save to original view",
    "originalSaved": "Saved to original view",
    "discard": "Discard changes",

@@ -3,7 +3,15 @@ import { apiFilter, type ListState } from "./state";
 
 type ViewConfig = Pick<ListState, "mode"> & Partial<Pick<ListState, "scope" | "q" | "filter" | "sort" | "group" | "cols">>;
 export type SavedViewDetail = { data: SavedView; stateVersion?: string };
-export type SavedView = { id: string; name: string; icon: string; configurationRestricted: boolean; mine: boolean; state: ViewConfig };
+export type SavedView = {
+  id: string;
+  name: string;
+  icon: string;
+  visibility: "private" | "company";
+  configurationRestricted: boolean;
+  mine: boolean;
+  state: ViewConfig;
+};
 
 export function viewListState(object: RecordObject, source: ViewConfig): ListState {
   return {
