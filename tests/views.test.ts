@@ -22,8 +22,23 @@ describe("保存视图", () => {
 
     expect((await mgr.patch(`/v1/views/${shared.data.id}`, { name: "改名" })).status).toBe(404);
     expect((await mgr.del(`/v1/views/${shared.data.id}`)).status).toBe(404);
-    const renamed = await j<{ data: View }>(await rep.patch(`/v1/views/${shared.data.id}`, { name: "全员视图 2", state: { mode: "kanban" } }));
-    expect(renamed.data).toMatchObject({ name: "全员视图 2", state: { mode: "kanban" } });
+    const rename = await rep.patch(`/v1/views/${shared.data.id}`, { name: "全员视图 2" });
+    expect(rename.status).toBe(200);
+    expect((await j<{ data: View }>(rename)).data).toMatchObject({ name: "全员视图 2", visibility: "company", state });
+    const switchLayout = await rep.patch(`/v1/views/${shared.data.id}`, { state: { mode: "kanban", cols: ["name"] } });
+    expect(switchLayout.status).toBe(200);
+    expect((await j<{ data: View }>(switchLayout)).data).toMatchObject({
+      name: "全员视图 2",
+      visibility: "company",
+      state: { mode: "kanban", cols: ["name"] },
+    });
+    const byColleague = async () => (await j<{ data: View[] }>(await mgr.get("/v1/views?object=leads"))).data.find((v) => v.id === shared.data.id);
+    expect(await byColleague()).toMatchObject({ name: "全员视图 2", visibility: "company", state: { mode: "kanban" } });
+
+    expect((await rep.patch(`/v1/views/${shared.data.id}`, { visibility: "private" })).status).toBe(200);
+    expect(await byColleague()).toBeUndefined();
+    expect((await rep.patch(`/v1/views/${shared.data.id}`, { visibility: "company" })).status).toBe(200);
+    expect(await byColleague()).toMatchObject({ visibility: "company" });
 
     await rep.post("/v1/views/reorder", { object: "leads", ids: [shared.data.id, mine.data.id] });
     const after = await j<{ data: View[] }>(await rep.get("/v1/views?object=leads"));

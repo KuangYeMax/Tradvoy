@@ -17629,8 +17629,7 @@
                     "enum": [
                       "private",
                       "company"
-                    ],
-                    "default": "private"
+                    ]
                   },
                   "state": {
                     "$ref": "#/components/schemas/ViewState"
