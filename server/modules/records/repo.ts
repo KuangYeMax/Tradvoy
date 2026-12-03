@@ -1,4 +1,4 @@
-import type { SnapshotAggregate, SnapshotCount } from "./snapshot-count.ts";
+import type { SnapshotCount } from "./snapshot-count.ts";
 // 通用记录读写：表名和列名都来自字段登记表（不拼接用户输入）；列表服务端分页、走索引；关联名一次取回（不做 N+1）。
 import { sql, type Kysely } from "kysely";
 import { objects, type FieldDef } from "../../../shared/objects.ts";
@@ -6,7 +6,7 @@ import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
-import { listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
+import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
 
 // 动态表名只能在这里用；外面拿到的都是登记表里的对象。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -166,16 +166,26 @@ export type GroupAmount = { currency: string | null; amount: string };
 export type GroupRow = { value: string | null; count: number; amounts?: GroupAmount[] };
 
 /** 按字段分组计数（看板列头、列表分组）：一条 GROUP BY，走 (tenant_id, 分组列) 索引；商机按币种分别合计金额（不同币种不相加）。 */
-export async function groupRecords(
-  trx: Trx,
-  auth: Auth,
-  object: ObjectKey,
-  by: string,
-  q: Filters,
-  snapshot?: SnapshotAggregate<GroupRow[]>,
-): Promise<GroupRow[]> {
+export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: string, q: Filters): Promise<GroupRow[]> {
   const f = fieldsOf(object).get(by);
   if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
+  if (
+    object === "opportunities" &&
+    by === "stageId" &&
+    !q.mine &&
+    !q.q &&
+    !Object.keys(q.filter ?? {}).length &&
+    !Object.keys(q.custom ?? {}).length &&
+    canReadAll(auth, object)
+  ) {
+    const rows = await sql<{ value: string; count: number; currency: string; amount: string | null }>`
+      SELECT stage_id::text AS value, record_count AS count, currency,
+             CASE WHEN amount_count > 0 THEN amount_total END AS amount
+      FROM app.opportunity_stage_totals
+      WHERE tenant_id = ${auth.tenantId}
+    `.execute(trx);
+    return collectGroups(rows.rows, true);
+  }
   const hasAmount = fieldsOf(object).has("amount");
   // 隐藏的关联在数据库里就并入空组，不把原始标识符传出。
   const value = f.relation ? visibleRef(trx, auth, objects[object], f) : sql.ref(f.column);
@@ -184,14 +194,14 @@ export async function groupRecords(
     .select([sql<string | null>`(${value})::text`.as("value"), sql<string>`count(*)`.as("count")])
     .$if(hasAmount, (qb) => qb.select([sql<string | null>`currency`.as("currency"), sql<string | null>`sum(amount)`.as("amount")]).groupBy("currency"))
     .groupBy(sql`1`);
-  const compute = async () => {
-    const rows = (await aggregate.execute()) as { value: string | null; count: string; currency?: string | null; amount?: string | null }[];
-    return collectGroups(rows, hasAmount);
-  };
-  return snapshot ? snapshot.read(trx, auth, aggregate.compile(), compute) : compute();
+  const rows = (await aggregate.execute()) as { value: string | null; count: string | number; currency?: string | null; amount?: string | null }[];
+  return collectGroups(rows, hasAmount);
 }
 
-function collectGroups(rows: { value: string | null; count: string; currency?: string | null; amount?: string | null }[], hasAmount: boolean): GroupRow[] {
+function collectGroups(
+  rows: { value: string | null; count: string | number; currency?: string | null; amount?: string | null }[],
+  hasAmount: boolean,
+): GroupRow[] {
   const out = new Map<string | null, GroupRow>();
   for (const r of rows) {
     let g = out.get(r.value);
