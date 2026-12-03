@@ -1,10 +1,14 @@
 // 字段名、固定取值、可配置选项的显示名：自建选项用公司自己起的名字，内置的按当前语言翻译。
 import { useQuery } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { objects, type FieldDef } from "../../../shared/objects";
 import type { ObjectKey } from "../../../shared/permissions";
 import { api } from "./api";
 import type { OptionItem } from "./types";
+
+export const optionDisplayName = (o: Pick<OptionItem, "set" | "key" | "label" | "labels">, language: string, t: TFunction): string =>
+  o.labels[language] || o.label || t(`options.${o.set}.${o.key}`, { defaultValue: o.key });
 
 export function useOptions() {
   return useQuery({ queryKey: ["options"], queryFn: () => api.get<{ data: OptionItem[] }>("/v1/options"), staleTime: 60_000 });
@@ -14,8 +18,7 @@ export function useDict() {
   const { t, i18n } = useTranslation();
   const options = useOptions().data?.data ?? [];
   const byId = new Map(options.map((o) => [o.id, o]));
-  const optionLabel = (o: Pick<OptionItem, "set" | "key" | "label" | "labels"> | undefined) =>
-    o ? o.labels[i18n.language] || o.label || t(`options.${o.set}.${o.key}`, { defaultValue: o.key }) : "";
+  const optionLabel = (o: Pick<OptionItem, "set" | "key" | "label" | "labels"> | undefined) => (o ? optionDisplayName(o, i18n.language, t) : "");
   /** 字段名；线索、联系人的 name 叫「姓名」，其余叫「名称」（原版用词）。 */
   const field = (key: string, object?: string) =>
     key === "name" && (object === "leads" || object === "contacts")
