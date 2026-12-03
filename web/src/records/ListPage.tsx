@@ -1,7 +1,8 @@
 // 线索 / 公司 / 联系人 / 商机的列表页：原版 05 快照的页头和表格，加上原型 50～54 的视图栏、筛选、分组、列、批量。
 import { hasCapability, objectPermission, type RolePermissions } from "../../../shared/permissions";
 import { useMe } from "../lib/session";
-import { useLeadDownload } from "./lead-download";
+import { canExportCsv } from "../../../shared/csv-export";
+import { useCsvDownload } from "./csv-download";
 import { Placeholder } from "../pages/Placeholder";
 import { usePage } from "../shell/AppShell";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -31,8 +32,9 @@ function ListPage({ object }: { object: RecordObject }) {
   const { t } = useTranslation();
   const { data: me } = useMe();
   const permission = (me?.permissions ?? {}) as RolePermissions;
-  const canExport = Boolean(me?.tenant && object === "leads" && hasCapability(permission, "export") && objectPermission(permission, "leads").view !== "none");
-  const exporter = useLeadDownload();
+  const exportObject =
+    me?.tenant && canExportCsv(object) && hasCapability(permission, "export") && objectPermission(permission, object).view !== "none" ? object : undefined;
+  const exporter = useCsvDownload();
   const { state, set: setState, dirty } = useListState(object);
   usePage([{ label: t(`objects.${object}.title`), to: `/${object}` }]);
   const set: typeof setState = (p) => {
@@ -82,7 +84,7 @@ function ListPage({ object }: { object: RecordObject }) {
         set={set}
         onNew={() => setCreating(true)}
         onFilter={() => setFilterOpen(!filterOpen)}
-        onExport={canExport ? () => void exporter.download(params) : undefined}
+        onExport={exportObject ? () => void exporter.download(exportObject, params) : undefined}
         exporting={exporter.busy}
       />
       <div className="relative space-y-3" ref={filterAnchor}>

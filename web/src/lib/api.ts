@@ -81,7 +81,7 @@ export async function upload(file: File, object: string): Promise<{ id: string }
 }
 
 /** 取附件内容（带公司绑定的受控请求，供图片预览等用），返回 blob。浏览器直接用 <img src> 不带绑定，会被拒。 */
-export async function fetchBlob(path: string, options: { signal?: AbortSignal; maxBytes?: number } = {}): Promise<Blob> {
+export async function fetchBlob(path: string, options: { signal?: AbortSignal; maxBytes?: number; expectedMime?: string } = {}): Promise<Blob> {
   const tenant = tenantOf(path);
   const assertFresh = () => {
     options.signal?.throwIfAborted();
@@ -96,12 +96,12 @@ export async function fetchBlob(path: string, options: { signal?: AbortSignal; m
     if (error?.code === "TENANT_MISMATCH" || error?.code === "TENANT_UNBOUND") window.dispatchEvent(new Event(TENANT_MISMATCH_EVENT));
     throw new ApiError(res.status, error?.code ?? "INTERNAL", error?.message ?? "文件读取失败", error?.details);
   }
-  if (options.maxBytes !== undefined) {
-    const length = res.headers.get("content-length");
-    if (length === null || !/^\d+$/.test(length) || Number(length) > options.maxBytes || !res.headers.get("content-type")?.startsWith("text/csv")) {
-      await res.body?.cancel();
-      throw new ApiError(500, "INVALID_DOWNLOAD", "文件读取失败");
-    }
+  const length = res.headers.get("content-length");
+  const invalidSize = options.maxBytes !== undefined && (length === null || !/^\d+$/.test(length) || Number(length) > options.maxBytes);
+  const invalidMime = options.expectedMime !== undefined && res.headers.get("content-type")?.split(";")[0]?.trim() !== options.expectedMime;
+  if (invalidSize || invalidMime) {
+    await res.body?.cancel();
+    throw new ApiError(500, "INVALID_DOWNLOAD", "文件读取失败");
   }
   const file = await res.blob();
   assertFresh();
