@@ -33,16 +33,47 @@ try {
         await page.goto(path);
         await badge(tone).first().waitFor();
       };
-      const color = async (value: string | null) => {
-        const write = await page.request.patch(new URL("/v1/options/" + item.id + "/color", base).href, { headers, data: { color: value } });
-        assert.equal(write.status(), 200, await write.text());
+      const edit = async () => {
+        await page.goto(new URL("/settings/options", base).href);
+        await page.getByRole("navigation", { name: "选项组", exact: true }).getByRole("button", { name: "线索状态", exact: true }).click();
+        const btn = page.getByRole("button", { name: "修改 跟进中 的颜色", exact: true });
+        await btn.waitFor();
+        assert.equal(await page.getByRole("button", { name: "修改 新线索 的颜色", exact: true }).count(), 0);
+        await btn.click();
+        return page.getByRole("dialog");
+      };
+      const color = async (value: string | null, label: string) => {
+        const pane = await edit();
+        const radio = pane.getByRole("radio", { name: label, exact: true });
+        await radio.focus();
+        await radio.press("Space");
+        assert(await radio.isChecked());
+        const pending = page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname.endsWith("/color"));
+        await pane.getByRole("button", { name: "保存", exact: true }).click();
+        const res = await pending;
+        assert.equal(res.status(), 200, await res.text());
+        assert.deepEqual(res.request().postDataJSON(), { color: value });
+        await pane.waitFor({ state: "hidden" });
       };
       await check("info");
-      await color("purple");
-      await check("ai");
-      await color(null);
+      let changes = 0;
+      page.on("request", (r) => {
+        if (r.method() === "PATCH" && new URL(r.url()).pathname.endsWith("/color")) changes++;
+      });
+      const uncommitted = await edit();
+      const save = uncommitted.getByRole("button", { name: "保存", exact: true });
+      assert(await save.isDisabled());
+      await uncommitted.getByRole("radio", { name: "红色", exact: true }).check();
+      await uncommitted.getByRole("button", { name: "取消", exact: true }).click();
+      await uncommitted.waitFor({ state: "hidden" });
       await check("info");
-      console.log(`✓ ${width}px：已有记录的状态徽标按真实 API 改色，清除后恢复默认`);
+      assert.equal(changes, 0);
+      await color("purple", "紫色");
+      await check("ai");
+      await color(null, "默认颜色");
+      await check("info");
+      assert.equal(changes, 2);
+      console.log(`✓ ${width}px：色盘键盘选择、取消不写、真实记录改色并恢复默认`);
     } finally {
       await page.close();
     }

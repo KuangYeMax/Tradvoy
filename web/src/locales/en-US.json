@@ -1,5 +1,9 @@
 {
  "optionConfig": {
+  "color": "Color",
+  "editColor": "Change color for {{name}}",
+  "colorSaved": "Option color saved",
+  "colors": {"default": "Default color", "blue": "Blue", "green": "Green", "orange": "Orange", "red": "Red", "purple": "Purple", "gray": "Gray"},
   "order": "Order",
   "moveUp": "Move {{name}} up",
   "moveDown": "Move {{name}} down",
