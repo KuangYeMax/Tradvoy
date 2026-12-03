@@ -64,6 +64,8 @@
   }
  },
  "records": {
+  "exporting": "正在导出 CSV",
+  "exportFailed": "CSV 导出失败，请重试",
   "team": "团队",
   "mine": "我负责的",
   "whose": "谁的记录",

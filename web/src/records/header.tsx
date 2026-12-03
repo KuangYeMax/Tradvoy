@@ -49,6 +49,8 @@ export function RecordHeader({
   set,
   onNew,
   onFilter,
+  onExport,
+  exporting = false,
 }: {
   object: RecordObject;
   total?: number;
@@ -56,6 +58,8 @@ export function RecordHeader({
   set: (p: Partial<ListState>) => void;
   onNew: () => void;
   onFilter: () => void;
+  onExport?: () => void;
+  exporting?: boolean;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -95,9 +99,19 @@ export function RecordHeader({
           <button type="button" data-slot="button" aria-label={t("records.import")} title={t("records.import")} className={N.r_iconButton} onClick={soon}>
             <Icon name="upload" />
           </button>
-          <button type="button" data-slot="button" aria-label={t("records.export")} title={t("records.export")} className={N.r_iconButton} onClick={soon}>
-            <Icon name="download" />
-          </button>
+          {onExport && (
+            <button
+              type="button"
+              data-slot="button"
+              aria-label={t(exporting ? "records.exporting" : "records.export")}
+              title={t("records.export")}
+              className={N.r_iconButton}
+              onClick={onExport}
+              disabled={exporting}
+            >
+              <Icon name="download" />
+            </button>
+          )}
         </div>
         <div className={N.r_filterWrap}>
           <button
