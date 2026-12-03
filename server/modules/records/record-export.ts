@@ -14,10 +14,11 @@ import { RecordFilters } from "./query.ts";
 import { exportRecordBatch, visibleNames } from "./repo.ts";
 
 // 第一版只含已有标准业务字段；不输出系统、审计、关联对象明细或权限尚未核实的自定义字段。
+const hasCompanyLink = (object: CsvObject) => object === "contacts" || object === "opportunities";
 const exportFields = (object: CsvObject) =>
-  objects[object].fields.filter((f) => f.type !== "user" && (!f.relation || (object === "contacts" && f.key === "companyId")));
+  objects[object].fields.filter((f) => f.type !== "user" && (!f.relation || (hasCompanyLink(object) && f.key === "companyId")));
 
-const name: Record<CsvObject, string> = { leads: "线索", companies: "公司", contacts: "联系人" };
+const name: Record<CsvObject, string> = { leads: "线索", companies: "公司", contacts: "联系人", opportunities: "商机" };
 const csvRoute = (object: CsvObject) =>
   defineRoute({
     method: "get",
@@ -62,7 +63,7 @@ function registerExport(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: CsvObj
                 const rows = await exportRecordBatch(trx, auth, object, { ...q, mine: q.scope === "mine" }, columns, after);
                 if (!rows.length) break;
                 // 与列表同样按目标公司权限裁剪引用。整批只查一次，文件只输出可见的编号，不输出关联名称。
-                if (object === "contacts") {
+                if (hasCompanyLink(object)) {
                   const ids = [...new Set(rows.map((row) => row.company_id).filter((id): id is string => typeof id === "string"))];
                   const visible = await visibleNames(trx, auth, "companies", ids);
                   for (const row of rows) {
