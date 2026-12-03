@@ -16,7 +16,7 @@ function fieldSchema(f: FieldDef): z.ZodTypeAny {
     case "email":
       return z.email().max(200);
     case "url":
-      return z.string().trim().max(500);
+      return z.url({ protocol: /^https?$/ }).max(500);
     case "select":
       return z.enum(f.values as [string, ...string[]]);
     case "option":

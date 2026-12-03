@@ -13,10 +13,10 @@ const want = (ids: Ids, target: ObjectKey, value: unknown) => {
   const id = canonicalId(value);
   if (id) (ids.get(target) ?? ids.set(target, new Set()).get(target)!).add(id);
 };
-async function resolve(trx: Trx, auth: Auth, ids: Ids, holdCompanies = false): Promise<Ids> {
+async function resolve(trx: Trx, auth: Auth, ids: Ids, holdTargets?: ReadonlySet<ObjectKey>): Promise<Ids> {
   const seen: Ids = new Map();
-  for (const [target, set] of ids)
-    seen.set(target, new Set(Object.keys(await visibleNames(trx, auth, target, [...set], holdCompanies && target === "companies"))));
+  for (const [target, set] of [...ids].sort(([a], [b]) => a.localeCompare(b)))
+    seen.set(target, new Set(Object.keys(await visibleNames(trx, auth, target, [...set], holdTargets?.has(target) ?? false))));
   return seen;
 }
 const keep = (seen: Ids, target: ObjectKey, value: unknown) => {
@@ -35,6 +35,16 @@ export async function projectRecord(trx: Trx, auth: Auth, object: ObjectKey, dat
   return out;
 }
 
+const companyTarget = new Set<ObjectKey>(["companies"]);
+const taskTargets = new Set<ObjectKey>(["companies", "leads", "opportunities"]);
+
+/** 父记录删除会先锁父再处理任务；任务更新也先锁父，避免相反顺序。后续仍核对变更和当前可见范围。 */
+export async function holdTaskParents(trx: Trx, auth: Auth, columns: Record<string, unknown>): Promise<void> {
+  const ids: Ids = new Map();
+  for (const ref of refColumns("tasks")) if (taskTargets.has(ref.target)) want(ids, ref.target, columns[ref.column]);
+  if (ids.size) await resolve(trx, auth, ids, taskTargets);
+}
+
 /** 只准新选当前人看得见的关联；编辑其他字段时可以保留原有、已隐藏的引用。 */
 export async function assertVisibleRefs(
   trx: Trx,
@@ -46,8 +56,13 @@ export async function assertVisibleRefs(
   const refs = refColumns(object).filter((r) => canonicalId(columns[r.column]) !== null && canonicalId(columns[r.column]) !== canonicalId(before?.[r.column]));
   const ids: Ids = new Map();
   for (const r of refs) want(ids, r.target, columns[r.column]);
-  const seen = await resolve(trx, auth, ids, object === "contacts" || object === "opportunities");
-  for (const r of refs) if (!seen.get(r.target)?.has(canonicalId(columns[r.column])!)) throw new AppError("REFERENCE_INVALID", { field: r.key });
+  const locks = object === "contacts" || object === "opportunities" ? companyTarget : object === "tasks" && !before ? taskTargets : undefined;
+  const seen = await resolve(trx, auth, ids, locks);
+  for (const r of refs) {
+    if (seen.get(r.target)?.has(canonicalId(columns[r.column])!)) continue;
+    const labels = { companies: "公司", leads: "线索", opportunities: "商机", contacts: "联系人", tasks: "任务", approvals: "审批" };
+    throw new AppError("REFERENCE_INVALID", { field: r.key, fieldZh: labels[r.target] }, [{ path: r.key, message: "关联记录已不可用，请重新选择。" }]);
+  }
 }
 
 type Entry = { action: string; changes: unknown };

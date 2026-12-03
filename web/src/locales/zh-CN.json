@@ -130,6 +130,10 @@
    "created": "已创建"
   },
   "detail": {
+   "moveCompany": "更换所属公司",
+   "moveCompanyHint": "更换公司会从商机中移除原公司的联系人。",
+   "contactSeparator": "、",
+   "moreImpactedContacts": "仅列出当前可见的前 50 位联系人。",
    "overview": "概况",
    "profile": "公司档案",
    "person": "联系人",
@@ -148,7 +152,7 @@
    "deleted": "删除了",
    "commented": "评论",
    "commentDeleted": "删除了评论",
-   "contactRemoved": "移除了一位联系人（联系人已删除）",
+   "contactRemoved": "移除了一位商机联系人",
    "attachmentUploaded": "上传了附件",
    "cascadeDeleted": "随关联记录一起删除",
    "linkCleared": "关联的记录已删除，解除了关联",

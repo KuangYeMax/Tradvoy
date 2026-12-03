@@ -9,7 +9,8 @@ import { audit, diff } from "../audit/audit.ts";
 import { mergeCustom, type FieldDefRow } from "../custom-fields/values.ts";
 import { assertCanCreate } from "./scope.ts";
 import { getRecordForWrite, loose, toApi, type RawRow } from "./repo.ts";
-import { assertVisibleRefs } from "./project.ts";
+import { assertVisibleRefs, holdTaskParents } from "./project.ts";
+import { applyCompanyRelationships, lockContactChanges } from "./company-relationships.ts";
 import { applyCreateDefaults, applyStatusRules } from "./rules.ts";
 
 type TenantAuth = Auth & { tenantId: string };
@@ -88,6 +89,7 @@ async function assertUnique(
 export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, input: Input, requestId: string) {
   assertCanCreate(auth, object);
   const values = toColumns(object, input);
+  await lockContactChanges(trx, auth, object, values, true);
   values.owner_id ??= auth.userId;
   if (values.owner_id !== auth.userId && !hasCapability(auth.permissions, "assign")) throw new AppError("FORBIDDEN");
   if (object === "opportunities" && !values.currency) {
@@ -96,6 +98,7 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   await applyCreateDefaults(trx, object, values);
   await resolveOptions(trx, object, values, null);
   await assertVisibleRefs(trx, auth, object, values);
+  await applyCompanyRelationships(trx, auth, object, values, [], requestId);
   await applyStatusRules(trx, auth, object, values, null, requestId);
   const defs = await fieldDefs(trx, object);
   const custom = mergeCustom(defs, {}, input.custom, true);
@@ -110,13 +113,16 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
 }
 
 export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, id: string, input: Input, requestId: string) {
-  const before = await getRecordForWrite(trx, auth, object, id, "edit");
   const values = toColumns(object, input);
+  if (object === "tasks") await holdTaskParents(trx, auth, values);
+  await lockContactChanges(trx, auth, object, values);
+  const before = await getRecordForWrite(trx, auth, object, id, "edit");
   if (values.owner_id !== undefined && values.owner_id !== before.owner_id && !hasCapability(auth.permissions, "assign")) throw new AppError("FORBIDDEN");
   for (const f of objects[object].fields)
     if (f.required && values[f.column] === null) throw new AppError("VALIDATION_FAILED", {}, [{ path: f.key, message: "必填" }]);
   await resolveOptions(trx, object, values, before);
   await assertVisibleRefs(trx, auth, object, values, before);
+  await applyCompanyRelationships(trx, auth, object, values, [before], requestId);
   await applyStatusRules(trx, auth, object, values, [before], requestId);
   if (input.custom) {
     const defs = await fieldDefs(trx, object);

@@ -1656,7 +1656,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -1802,7 +1803,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "country": {
             "type": [
@@ -1971,7 +1973,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -2113,7 +2116,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "country": {
             "type": [
@@ -2410,14 +2414,16 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "linkedin": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "description": {
             "type": [
@@ -2650,14 +2656,16 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "linkedin": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "description": {
             "type": [
@@ -2742,7 +2750,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -2881,7 +2890,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -13464,6 +13474,120 @@
                   "required": [
                     "data",
                     "labels"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/records/opportunities/{id}/company-change": {
+      "get": {
+        "tags": [
+          "记录：opportunities"
+        ],
+        "summary": "换所属公司前查看当前用户可见的原公司联系人名单",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "names",
+                    "truncated"
                   ]
                 }
               }

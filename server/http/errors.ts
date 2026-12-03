@@ -45,7 +45,14 @@ export function errorBody(err: AppError, locale: string, requestId: string): Err
       code: err.code,
       message: errorMessage(err.code, locale, err.params),
       requestId,
-      ...(err.details ? { details: err.details } : {}),
+      ...(err.details
+        ? {
+            details:
+              err.code === "REFERENCE_INVALID" && !locale.startsWith("zh")
+                ? err.details.map((detail) => ({ ...detail, message: "Select an available record." }))
+                : err.details,
+          }
+        : {}),
     },
   };
 }

@@ -90,6 +90,8 @@ web/src/
 4. 跨公司的少数操作（登录、会话解析、邀请、平台开通）走 `SECURITY DEFINER` 函数（属主 `tradvoy_auth`，`search_path` 固定），见 `db/migrations/005`、`006`。
 5. `pnpm check:rls` 是门禁：每张表必须有 RLS + FORCE + 策略 + tenant_id 索引，应用角色不得 BYPASSRLS、读不到口令哈希、不能硬删软删除表、每个外键都有索引，并以应用角色实测「不带公司读 0 行」。
 
+记录关联事务：`records/project.ts` 负责关联可见性与父节点锁；`records/company-relationships.ts` 实施 C-10、K-04 和 O-12，副作用在数据库集合处理并留审计。商机阶段金额聚合只复用同一数据库快照、公司、成员和 SQL 条件，币种不混加。
+
 ## 鉴权
 
 - 网页：登录后发 `tv_session` Cookie（httpOnly、SameSite=Lax），库里只存 sha256；写请求再校验 Origin。

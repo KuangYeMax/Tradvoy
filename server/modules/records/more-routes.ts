@@ -10,10 +10,12 @@ import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
 import { objects } from "../../../shared/objects.ts";
-import { getRecord, groupRecords, visibleNames } from "./repo.ts";
+import { getRecord, groupRecords, visibleNames, type GroupRow } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { bulkUpdate, deleteRecords } from "./bulk.ts";
+import { previewOpportunityCompanyChange } from "./company-relationships.ts";
+import { SnapshotAggregate } from "./snapshot-count.ts";
 
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
@@ -42,26 +44,49 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     request: { query: GroupQuery },
     responses: { 200: json(z.object({ data: z.array(Group), labels: Labels })) },
   });
+  const stageSnapshot = object === "opportunities" ? new SnapshotAggregate<GroupRow[]>() : undefined;
   app.openapi(groups, async (c) => {
     const auth = requireTenant(c);
     const { by, ...q } = c.req.valid("query");
-    const data = await inTenant(db, auth, async (trx) => {
-      const rows = await groupRecords(trx, auth, object, by, { ...q, mine: q.scope === "mine" });
-      const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
-      const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
-      const field = objects[object].fields.find((f) => f.key === by);
-      if (field?.relation) labels.records = await visibleNames(trx, auth, field.relation, ids);
-      if (ids.length && field?.type === "option") {
-        for (const r of await trx.selectFrom("app.options").select(["id", "label", "key"]).where("id", "in", ids).execute())
-          labels.options![r.id] = r.label || r.key;
-      }
-      if (ids.length && (field?.type === "user" || by === "ownerId")) {
-        for (const r of await trx.selectFrom("app.users").select(["id", "name"]).where("id", "in", ids).execute()) labels.users![r.id] = r.name;
-      }
-      return { data: rows, labels };
-    });
+    const snapshot = by === "stageId" ? stageSnapshot : undefined;
+    const data = await inTenant(
+      db,
+      auth,
+      async (trx) => {
+        const rows = await groupRecords(trx, auth, object, by, { ...q, mine: q.scope === "mine" }, snapshot);
+        const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
+        const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
+        const field = objects[object].fields.find((f) => f.key === by);
+        if (field?.relation) labels.records = await visibleNames(trx, auth, field.relation, ids);
+        if (ids.length && field?.type === "option") {
+          for (const r of await trx.selectFrom("app.options").select(["id", "label", "key"]).where("id", "in", ids).execute())
+            labels.options![r.id] = r.label || r.key;
+        }
+        if (ids.length && (field?.type === "user" || by === "ownerId")) {
+          for (const r of await trx.selectFrom("app.users").select(["id", "name"]).where("id", "in", ids).execute()) labels.users![r.id] = r.name;
+        }
+        return { data: rows, labels };
+      },
+      Boolean(snapshot),
+    );
     return c.json(data, 200);
   });
+
+  if (object === "opportunities") {
+    const companyChange = defineRoute({
+      method: "get",
+      path: `${base}/{id}/company-change`,
+      tags,
+      summary: "换所属公司前查看当前用户可见的原公司联系人名单",
+      request: { params: IdParam },
+      responses: { 200: json(z.object({ names: z.array(z.string()), truncated: z.boolean() })) },
+    });
+    app.openapi(companyChange, async (c) => {
+      const auth = requireTenant(c);
+      const { id } = c.req.valid("param");
+      return c.json(await inTenant(db, auth, (trx) => previewOpportunityCompanyChange(trx, auth, id), true), 200);
+    });
+  }
 
   const bulk = defineRoute({
     method: "post",

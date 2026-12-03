@@ -130,6 +130,10 @@
    "created": "Created"
   },
   "detail": {
+   "moveCompany": "Change company",
+   "moveCompanyHint": "Changing the company removes the previous company’s contacts from this opportunity.",
+   "contactSeparator": ", ",
+   "moreImpactedContacts": "Only the first 50 visible contacts are listed.",
    "overview": "Overview",
    "profile": "Profile",
    "person": "Contact",
@@ -148,7 +152,7 @@
    "deleted": "deleted",
    "commented": "commented",
    "commentDeleted": "deleted a comment",
-   "contactRemoved": "removed a contact (contact deleted)",
+   "contactRemoved": "removed an opportunity contact",
    "attachmentUploaded": "uploaded an attachment",
    "cascadeDeleted": "deleted along with its linked record",
    "linkCleared": "the linked record was deleted, link removed",

@@ -42,7 +42,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     credentials: "same-origin",
     headers: {
       ...(body === undefined ? {} : { "content-type": "application/json" }),
-      "accept-language": navigator.language || "zh-CN",
+      "accept-language": document.documentElement.lang || "zh-CN",
       ...tenantHeader(tenant),
     },
     body: body === undefined ? undefined : JSON.stringify(body),

@@ -50,8 +50,8 @@ export const errorCatalog = {
   CONFLICT: { status: 409, zh: "已有相同的{{field}}，请换一个", en: "{{field}} already exists", when: "违反唯一约束" },
   REFERENCE_INVALID: {
     status: 400,
-    zh: "关联的{{field}}不存在或不属于本公司",
-    en: "The referenced {{field}} does not exist",
+    zh: "关联的{{fieldZh}}不存在或不可用，请重新选择。",
+    en: "The referenced {{field}} does not exist or is unavailable. Select another record.",
     when: "外键指向不存在或别家公司的记录",
   },
   STILL_REFERENCED: {
@@ -153,5 +153,5 @@ export type ErrorBody = {
 export function errorMessage(code: ErrorCode, locale: string, params: Record<string, string> = {}): string {
   const entry = errorCatalog[code];
   const template = locale.startsWith("zh") ? entry.zh : entry.en;
-  return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => params[k] ?? "");
+  return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => params[k] ?? (k === "fieldZh" ? params.field : "") ?? "");
 }

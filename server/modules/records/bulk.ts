@@ -10,7 +10,8 @@ import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { auditMany, diff, type AuditEntry } from "../audit/audit.ts";
 import { opFilter, viewFilter } from "./scope.ts";
-import { assertVisibleRefs } from "./project.ts";
+import { applyCompanyRelationships, lockContactChanges } from "./company-relationships.ts";
+import { assertVisibleRefs, holdTaskParents } from "./project.ts";
 import { loose, refColumns, toApi, type RawRow } from "./repo.ts";
 import { resolveOptions, toColumns } from "./service.ts";
 import { applyStatusRules } from "./rules.ts";
@@ -140,8 +141,10 @@ export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKe
 
 export async function bulkUpdate(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: string[], patch: Record<string, unknown>, requestId: string) {
   if (patch.custom !== undefined) throw new AppError("VALIDATION_FAILED", {}, [{ path: "patch.custom", message: "自定义字段不能批量改" }]);
-  const rows = await lockAll(trx, auth, object, ids, "edit");
   const values = toColumns(object, patch);
+  if (object === "tasks") await holdTaskParents(trx, auth, values);
+  await lockContactChanges(trx, auth, object, values);
+  const rows = await lockAll(trx, auth, object, ids, "edit");
   if (values.owner_id !== undefined && !hasCapability(auth.permissions, "assign") && rows.some((r) => r.owner_id !== values.owner_id))
     throw new AppError("FORBIDDEN");
   for (const f of objects[object].fields)
@@ -154,7 +157,8 @@ export async function bulkUpdate(trx: Trx, auth: TenantAuth, object: ObjectKey, 
       )
       .map(({ column }) => [column, values[column]]),
   );
-  await assertVisibleRefs(trx, auth, object, changedRefs);
+  await assertVisibleRefs(trx, auth, object, changedRefs, {});
+  await applyCompanyRelationships(trx, auth, object, values, rows, requestId);
   await applyStatusRules(trx, auth, object, values, rows, requestId);
   if (!Object.keys(values).length) return ids.length;
   const after = (await loose(trx).updateTable(objects[object].table).set(values).where("id", "in", ids).returningAll().execute()) as RawRow[];
