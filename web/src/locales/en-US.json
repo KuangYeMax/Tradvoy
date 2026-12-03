@@ -98,7 +98,7 @@
   "filterPanel": {
    "linkedContactKeywordPh": "Search name, company, email or phone",
    "linkedDealKeywordPh": "Search deal or company name",
-   "contactKeywordPh": "Search by name, email or phone",
+   "contactKeywordPh": "Search lead, company, email or phone",
    "title": "Filter",
    "keyword": "Keyword",
    "keywordPh": "Search by name…",

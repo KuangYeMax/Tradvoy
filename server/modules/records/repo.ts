@@ -7,6 +7,7 @@ import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
+import { leadWordSearch } from "./lead-word-search.ts";
 import { relatedCompanySearch } from "./related-company-search.ts";
 import { contactSearch } from "./contact-search.ts";
 import { indexableName, MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram, namePattern } from "./name-search.ts";
@@ -69,7 +70,7 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     .where("deleted_at", "is", null)
     .where(linked && object === "opportunities" && canReadAll(auth, object) ? sql<boolean>`true` : (listViewFilter(auth, object) as never));
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
-  const contact = telephone ?? linked;
+  const contact = telephone ?? linked ?? (object === "leads" && q.q ? leadWordSearch(q.q) : undefined);
   if (contact) base = base.where(contact.exact);
   else if (q.q) {
     if (object === "leads" && indexableName(q.q)) {
