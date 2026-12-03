@@ -99,5 +99,5 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 - 线索名称包含搜索先按公司和三字符片段查候选，再用原 ILIKE、角色可见范围和精确分页校对；改名或归档时在同一事务同步候选。短词、带转义字符或没有合适片段的词走原查询。
 - 线索单个自定义字段的简单等值条件先按公司、字段和定长摘要查候选，再用原 JSONB 条件复核；多条件和对象、数组继续走原查询。索引随写入事务更新，不存值原文。
 - 关联名称一次 `ANY($ids)` 取回，`tests/query-count.test.ts` 断言列表 SQL 条数与行数无关。
-- `pnpm perf:explain` 抓应用真实 SQL 跑 EXPLAIN，大表 Seq Scan 或 >200ms 即失败；`pnpm perf:load` 300 并发压测并采样内存。结果在 `docs/perf/`。
+- `pnpm perf:explain` 抓应用真实 SQL 跑 EXPLAIN，大表 Seq Scan 或 >200ms 即失败；`pnpm perf:load` 300 并发压测并采样内存。混合负载、隔离造数、硬限取证及启动命令见 `docs/perf/mixed-load.md`。
 - 没有定时全量重读；报表统计用 SQL 聚合（M2 起）。
