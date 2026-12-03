@@ -64,6 +64,8 @@
   }
  },
  "records": {
+  "exporting": "Exporting CSV",
+  "exportFailed": "Could not export CSV. Try again.",
   "team": "Team",
   "mine": "Mine",
   "whose": "Whose records",
