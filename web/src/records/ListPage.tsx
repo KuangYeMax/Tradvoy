@@ -13,6 +13,7 @@ import { NewRecordDialog } from "./form";
 import { RecordHeader } from "./header";
 import { Kanban } from "./Kanban";
 import { apiFilter, useListState } from "./state";
+import { useListKeyword } from "./list-keyword";
 import { Pager, RecordTable } from "./table";
 import { FilterChips, FilterPanel, ViewBar } from "./toolbar";
 
@@ -28,13 +29,15 @@ function ListPage({ object }: { object: RecordObject }) {
   const { t } = useTranslation();
   const { state, set: setState, dirty } = useListState(object);
   usePage([{ label: t(`objects.${object}.title`), to: `/${object}` }]);
-  const set: typeof setState = (p) => {
-    if (p.bulk === false || p.mode) setSelected(new Set());
-    setState(p);
-  };
   const [creating, setCreating] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const write: typeof setState = (p) => {
+    if (p.bulk === false || p.mode) setSelected(new Set());
+    setState(p);
+  };
+  const keyword = useListKeyword(state.q, write);
+  const set: typeof setState = (p) => (p.q === undefined ? write(p) : keyword.flush(p.q, p));
   const filterAnchor = useRef<HTMLDivElement>(null);
   const params = { q: state.q || undefined, scope: state.scope, filter: apiFilter(state.filter) };
   const list = useList(object, { ...params, page: state.page, pageSize: PAGE_SIZE, sort: state.sort }, state.mode === "list");
@@ -47,7 +50,16 @@ function ListPage({ object }: { object: RecordObject }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (e.key === "/" && !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !el.isContentEditable) {
+      if (
+        e.key === "/" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.isComposing &&
+        !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) &&
+        !el.isContentEditable &&
+        !document.querySelector('[role="dialog"][aria-modal="true"]')
+      ) {
         e.preventDefault();
         setFilterOpen(true);
       }
@@ -70,11 +82,11 @@ function ListPage({ object }: { object: RecordObject }) {
     <main className={state.mode === "kanban" ? N.k_mainFull : N.r_main}>
       <RecordHeader object={object} total={total} state={state} set={set} onNew={() => setCreating(true)} onFilter={() => setFilterOpen(!filterOpen)} />
       <div className="relative space-y-3" ref={filterAnchor}>
-        <ViewBar object={object} state={state} set={set} dirty={dirty} />
+        <ViewBar object={object} state={state} set={set} dirty={dirty} keyword={keyword} />
         <FilterChips object={object} state={state} set={set} dirty={dirty} />
       </div>
       <Popover anchor={filterAnchor} open={filterOpen} onClose={() => setFilterOpen(false)} align="end" className="tv-pop">
-        <FilterPanel object={object} state={state} set={set} dirty={dirty} onClose={() => setFilterOpen(false)} />
+        <FilterPanel object={object} state={state} set={set} dirty={dirty} keyword={keyword} onClose={() => setFilterOpen(false)} />
       </Popover>
       {state.mode === "kanban" ? (
         <Kanban object={object} params={params} groups={groups.data?.data} />
