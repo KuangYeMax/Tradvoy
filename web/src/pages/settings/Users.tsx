@@ -12,7 +12,7 @@ import { useToast } from "../../ui/feedback";
 import { Icon } from "../../ui/icons";
 import { N } from "../../ui/noco.gen";
 import { Page } from "../../ui/page";
-import { Badge, Button, Card, IconButton } from "../../ui/primitives";
+import { Badge, Button, Card, IconButton, Input } from "../../ui/primitives";
 import { DataTable, RowMenuButton } from "../../ui/table";
 import { useRolePage } from "./RoleSelect";
 import { CreateUserDialog, InviteDialog, ResetPasswordDialog, RoleDialog } from "./UserDialogs";
@@ -135,7 +135,7 @@ export function Users() {
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<Dialog>(params.get("invite") ? { kind: "invite" } : undefined);
   // 翻页、每页行数、排序、筛选都是服务端查询（成员可能远多于一页）
-  const [query, setQuery] = useState<{ page: number; pageSize: number; sort?: string; status?: string; roleId?: string }>({
+  const [query, setQuery] = useState<{ page: number; pageSize: number; sort?: string; status?: string; roleId?: string; q?: string }>({
     page: 1,
     pageSize: 20,
     sort: "name",
@@ -166,12 +166,41 @@ export function Users() {
               icon="funnel"
               label="筛选"
               className={N.filterButton}
-              aria-pressed={Boolean(query.status || query.roleId)}
+              aria-pressed={Boolean(query.status || query.roleId || query.q)}
               onClick={() => filter.setOpen(!filter.open)}
             />
             {filter.open && (
               <Menu
                 onClose={() => filter.setOpen(false)}
+                header={
+                  <form
+                    role="search"
+                    className="flex items-center gap-2 p-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const q = String(new FormData(e.currentTarget).get("q") ?? "").trim() || undefined;
+                      setQuery((current) => ({ ...current, q, page: 1 }));
+                      filter.setOpen(false);
+                    }}
+                  >
+                    <Input name="q" type="search" maxLength={100} aria-label="姓名、用户名或邮箱" placeholder="姓名、用户名或邮箱" defaultValue={query.q} />
+                    <Button type="submit" variant="outline" small>
+                      搜索
+                    </Button>
+                    {query.q && (
+                      <Button
+                        variant="outline"
+                        small
+                        onClick={() => {
+                          setQuery((current) => ({ ...current, q: undefined, page: 1 }));
+                          filter.setOpen(false);
+                        }}
+                      >
+                        清除
+                      </Button>
+                    )}
+                  </form>
+                }
                 entries={[
                   { label: "状态" },
                   ...(
