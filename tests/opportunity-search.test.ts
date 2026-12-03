@@ -68,6 +68,37 @@ describe("商机索引与来源汇总", () => {
     expect(await groups(who, { q: "abc" })).toEqual([{ value: first.stageId, count: 266, amounts: [{ currency: "USD", amount: "319.20" }] }]);
   });
 
+  it("同快照的短词精确统计按公司和查看范围隔离，写入后立即更新", async () => {
+    const a = await as("a", "admin");
+    const mgr = await as("a", "sales-manager");
+    const b = await as("b", "admin");
+    const own = await ownOnly(a);
+    const ca = await company(own.who);
+    const cb = await company(b);
+    const visible = await add(own.who, ca, "并发 MX 本人", "website", "12.00");
+    const hidden = await add(a, ca, "并发 MX 团队", "ai", "19.00");
+    const other = await add(b, cb, "并发 MX 另一公司", "website", "99.00");
+    const q = { q: "mx" };
+    const page = { ...q, pageSize: "1" };
+    const results = await Promise.all([a, mgr, own.who, b].map(async (who) => Promise.all([list(who, page), groups(who, q)])));
+    expect(results.map(([data]) => data.meta.total)).toEqual([2, 2, 1, 1]);
+    const expected = (stage: string, count: number, amount: string) => [{ value: stage, count, amounts: [{ currency: "USD", amount }] }];
+    expect(results.map(([, rows]) => rows)).toEqual([
+      expected(visible.stageId, 2, "31.00"),
+      expected(visible.stageId, 2, "31.00"),
+      expected(visible.stageId, 1, "12.00"),
+      expected(other.stageId, 1, "99.00"),
+    ]);
+    expect((await list(own.who, page)).data.map(({ id }) => id)).toEqual([visible.id]);
+    expect((await list(b, page)).data.map(({ id }) => id)).toEqual([other.id]);
+
+    expect((await a.patch(path + "/" + hidden.id, { name: "退出结果", amount: "29.00" })).status).toBe(200);
+    expect((await list(mgr, page)).meta.total).toBe(1);
+    expect(await groups(mgr, q)).toEqual(expected(visible.stageId, 1, "12.00"));
+    expect(await groups(b, q)).toEqual(expected(other.stageId, 1, "99.00"));
+    expect(await groups(a, { ...q, filter: JSON.stringify({ source: "ai" }) })).toEqual([]);
+  });
+
   it("来源计数与原查询一致；修改来源立即更新；受限用户只见自己的记录", async () => {
     const a = await as("a", "admin");
     const mgr = await as("a", "sales-manager");

@@ -1,9 +1,9 @@
-import { sql } from "kysely";
+import { sql, type CompiledQuery } from "kysely";
 import type { Trx } from "../../db/tx.ts";
 import type { Auth } from "../../http/env.ts";
 import { SnapshotAggregate } from "./snapshot-count.ts";
 import { canReadAll } from "./scope.ts";
-import { MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram } from "./name-search.ts";
+import { indexableName, MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram, namePattern } from "./name-search.ts";
 
 type Filters = { q?: string; mine?: boolean; filter?: Record<string, unknown>; custom?: Record<string, unknown> };
 
@@ -38,46 +38,54 @@ export async function opportunitySourceCount(trx: Trx, view: StageRead): Promise
   return Number(result.rows[0]!.n);
 }
 
+/** 只有本次明确能看公司全部商机、没有附加过滤时才共享搜索的精确聚合。 */
+export function teamOpportunitySearch(auth: Auth, q: Filters) {
+  if (!auth.tenantId || !q.q || q.mine || Object.keys(q.filter ?? {}).length || Object.keys(q.custom ?? {}).length) return;
+  if (canReadAll(auth, "opportunities")) return { tenant: auth.tenantId, term: q.q };
+}
+
+type TeamSearch = NonNullable<ReturnType<typeof teamOpportunitySearch>>;
 type SearchedRow = { value: string; count: number; currency: string; amount: string | null };
-class TeamSearchTotals extends SnapshotAggregate<SearchedRow[]> {
-  async share(trx: Trx, tenant: string, run: ReturnType<typeof sql<SearchedRow>>) {
-    const query = run.compile(trx);
-    return this.readInScope(trx, tenant, ["all-opportunity-stage-search"], query, async () => (await run.execute(trx)).rows);
+class TeamSearchAggregate<T> extends SnapshotAggregate<T> {
+  share(trx: Trx, tenant: string, kind: "count" | "stage", query: CompiledQuery, compute: () => Promise<T>) {
+    return this.readInScope(trx, tenant, ["opportunity-search", kind], query, compute);
   }
 }
-const teamSearchTotals = new TeamSearchTotals();
+const teamSearchTotals = new TeamSearchAggregate<SearchedRow[]>();
+const teamSearchCounts = new TeamSearchAggregate<number>();
 
-/** 先限量物化索引命中，再执行实际聚合；宽结果切回原查询，不截断命中。 */
-export async function searchedStageTotals(trx: Trx, auth: Auth, term: string, pattern: string) {
-  const tenant = auth.tenantId;
-  // 原查询只涉及商机且其 RLS 只依赖租户。仅在本次已确认完全相同的可见集合时共享纯合计；
-  // 不共享授权、记录或关联名称，搜索条件和 MVCC 快照任一有变化即重新计算。
-  if (!tenant || !canReadAll(auth, "opportunities")) throw new Error("商机团队汇总要求完整查看范围");
-  return teamSearchTotals.share(
-    trx,
-    tenant,
-    sql<SearchedRow>`
-      WITH candidates AS MATERIALIZED (
-        SELECT opportunity_id
-        FROM app.opportunity_name_grams
-        WHERE tenant_id = ${tenant} AND gram = ${nameGram(term)}
-        LIMIT ${MAX_LATERAL_OPPORTUNITY_MATCHES + 1}
-      ), size AS (SELECT count(*) AS n FROM candidates), matches AS (
-        SELECT o.stage_id, o.currency, o.amount
-        FROM candidates c
-        JOIN LATERAL (
-          SELECT stage_id, currency, amount FROM app.opportunities
-          WHERE tenant_id = ${tenant} AND id = c.opportunity_id AND deleted_at IS NULL AND name ILIKE ${pattern}
-          OFFSET 0
-        ) o ON true
-        WHERE (SELECT n FROM size) <= ${MAX_LATERAL_OPPORTUNITY_MATCHES}
-        UNION ALL
-        SELECT o.stage_id, o.currency, o.amount
-        FROM app.opportunities o
-        WHERE (SELECT n FROM size) > ${MAX_LATERAL_OPPORTUNITY_MATCHES} AND o.tenant_id = ${tenant} AND o.deleted_at IS NULL AND o.name ILIKE ${pattern}
-      )
-      SELECT stage_id::text AS value, count(*) AS count, currency, sum(amount) AS amount
-      FROM matches GROUP BY stage_id, currency
-    `,
-  );
+export function searchedOpportunityCount(trx: Trx, view: TeamSearch, query: CompiledQuery, compute: () => Promise<number>) {
+  return teamSearchCounts.share(trx, view.tenant, "count", query, compute);
+}
+
+/** 短词保持原精确聚合；三字候选超过上限时也不截断。只在相同租户、SQL 与数据库可见快照复用。 */
+export async function searchedStageTotals(trx: Trx, { tenant, term }: TeamSearch) {
+  const pattern = namePattern(term);
+  const direct = sql`SELECT stage_id, currency, amount FROM app.opportunities
+    WHERE tenant_id = ${tenant} AND deleted_at IS NULL AND name ILIKE ${pattern}`;
+  const candidates = sql`
+    WITH candidates AS MATERIALIZED (
+      SELECT opportunity_id FROM app.opportunity_name_grams
+      WHERE tenant_id = ${tenant} AND gram = ${nameGram(term)}
+      LIMIT ${MAX_LATERAL_OPPORTUNITY_MATCHES + 1}
+    ), size AS (SELECT count(*) AS n FROM candidates)`;
+  const useCandidates = indexableName(term);
+  const matches = useCandidates
+    ? sql`
+      SELECT o.stage_id, o.currency, o.amount
+      FROM candidates c
+      JOIN LATERAL (
+        SELECT stage_id, currency, amount FROM app.opportunities
+        WHERE tenant_id = ${tenant} AND id = c.opportunity_id AND deleted_at IS NULL AND name ILIKE ${pattern}
+        OFFSET 0
+      ) o ON true
+      WHERE (SELECT n FROM size) <= ${MAX_LATERAL_OPPORTUNITY_MATCHES}
+      UNION ALL
+      SELECT wide.* FROM (${direct}) wide WHERE (SELECT n FROM size) > ${MAX_LATERAL_OPPORTUNITY_MATCHES}`
+    : direct;
+  const run = sql<SearchedRow>`
+    ${useCandidates ? candidates : sql``}
+    SELECT stage_id::text AS value, count(*) AS count, currency, sum(amount) AS amount
+    FROM (${matches}) matches GROUP BY stage_id, currency`;
+  return teamSearchTotals.share(trx, tenant, "stage", run.compile(trx), async () => (await run.execute(trx)).rows);
 }
