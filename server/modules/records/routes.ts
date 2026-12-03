@@ -99,7 +99,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
           meta: { page: q.page, pageSize: q.pageSize, total },
         };
       },
-      Boolean(snapshotCount),
+      Boolean(snapshotCount) || object === "opportunities",
     );
     return c.json(out, 200);
   });

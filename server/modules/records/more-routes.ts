@@ -64,7 +64,7 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
         }
         return { data: rows, labels };
       },
-      object === "opportunities" && by === "stageId",
+      object === "opportunities",
     );
     return c.json(data, 200);
   });

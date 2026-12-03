@@ -7,6 +7,8 @@ import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
+import { indexableName, MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram, namePattern } from "./name-search.ts";
+import { opportunitySourceCount, searchedStageTotals, stageRead, stageTotals } from "./opportunity-read.ts";
 
 // 动态表名只能在这里用；外面拿到的都是登记表里的对象。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -64,11 +66,9 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     .where(listViewFilter(auth, object) as never);
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
   if (q.q) {
-    const pattern = `%${q.q.replace(/[%_\\]/g, "\\$&")}%`;
-    if (object === "leads" && /[\p{Script=Han}A-Za-z0-9 ]{3}$/u.test(q.q) && !/[%_\\]/.test(q.q)) {
-      // 仅对折叠后仍至少有三个字符的常见词尾走候选索引；其余原样 ILIKE。
-      const gram = sql<string>`right(trim(both '%' from lower(${pattern}::text)), 3)`;
-      base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${gram})`);
+    const pattern = namePattern(q.q);
+    if (object === "leads" && indexableName(q.q)) {
+      base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${nameGram(q.q)})`);
     }
     base = base.where("name", "ilike", pattern);
   }
@@ -94,6 +94,25 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
   }
   return { base, customLookup };
+}
+
+async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undefined, base: ReturnType<typeof filtered>["base"]) {
+  if (!auth.tenantId || !term || !indexableName(term)) return;
+  // 对短词或热门词不强制逐行回表。小候选才走主键，行权限和原 ILIKE 仍在内层。
+  const seeds = loose(trx)
+    .selectFrom("app.opportunity_name_grams")
+    .select("opportunity_id")
+    .where("tenant_id", "=", auth.tenantId)
+    .where("gram", "=", nameGram(term));
+  const probe = await loose(trx)
+    .selectFrom(seeds.limit(MAX_LATERAL_OPPORTUNITY_MATCHES + 1).as("opportunity_candidates"))
+    .select(sql<number>`count(*)`.as("n"))
+    .executeTakeFirstOrThrow();
+  if (Number(probe.n) > MAX_LATERAL_OPPORTUNITY_MATCHES) return;
+  const matches = base.whereRef("app.opportunities.id", "=", "search_seeds.opportunity_id").selectAll().offset(0).as("matched_record");
+  return loose(trx)
+    .selectFrom(seeds.as("search_seeds"))
+    .innerJoinLateral(matches, (join) => join.onTrue());
 }
 
 export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: ListQuery, snapshotCount?: SnapshotCount) {
@@ -138,13 +157,25 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
       base = base.where("id", "in", seeds);
     }
   }
+  if (object === "opportunities" && !sortField?.relation) {
+    const search = await smallOpportunitySearch(trx, auth, q.q, base);
+    if (search) {
+      base = search;
+      candidateMatch = true;
+    }
+  }
   const order = sortField?.relation ? visibleRef(trx, auth, def, sortField) : col;
   const offset = (q.page - 1) * q.pageSize;
   const countQuery = base.select(sql<string>`count(*)`.as("n"));
   const count = async () => Number(((await countQuery.executeTakeFirst()) as { n: string }).n);
   // 只有确实挂了范围规则的线索查询才需要复用精确计数。关联标签和权限仍逐请求验证。
   const reuse = snapshotCount && scopedLeads;
-  const known = reuse ? await snapshotCount.read(trx, auth, countQuery.compile(), count) : undefined;
+  const sourceView = object === "opportunities" ? stageRead(auth, q) : undefined;
+  const known = sourceView
+    ? await opportunitySourceCount(trx, sourceView)
+    : reuse
+      ? await snapshotCount.read(trx, auth, countQuery.compile(), count)
+      : undefined;
   if (known !== undefined && offset >= known) return { rows: [] as RawRow[], total: known };
   const limit = known === undefined ? q.pageSize : Math.min(q.pageSize, known - offset);
   const reverse = known !== undefined && known - offset - limit < offset;
@@ -169,28 +200,27 @@ export type GroupRow = { value: string | null; count: number; amounts?: GroupAmo
 export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: string, q: Filters): Promise<GroupRow[]> {
   const f = fieldsOf(object).get(by);
   if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
+  const stageView = object === "opportunities" && by === "stageId" ? stageRead(auth, q) : undefined;
+  if (stageView) return collectGroups(await stageTotals(trx, stageView), true);
   if (
     object === "opportunities" &&
     by === "stageId" &&
+    auth.tenantId &&
+    q.q &&
+    indexableName(q.q) &&
     !q.mine &&
-    !q.q &&
     !Object.keys(q.filter ?? {}).length &&
     !Object.keys(q.custom ?? {}).length &&
     canReadAll(auth, object)
   ) {
-    const rows = await sql<{ value: string; count: number; currency: string; amount: string | null }>`
-      SELECT stage_id::text AS value, record_count AS count, currency,
-             CASE WHEN amount_count > 0 THEN amount_total END AS amount
-      FROM app.opportunity_stage_totals
-      WHERE tenant_id = ${auth.tenantId}
-    `.execute(trx);
-    return collectGroups(rows.rows, true);
+    return collectGroups(await searchedStageTotals(trx, auth, q.q, namePattern(q.q)), true);
   }
   const hasAmount = fieldsOf(object).has("amount");
   // 隐藏的关联在数据库里就并入空组，不把原始标识符传出。
   const value = f.relation ? visibleRef(trx, auth, objects[object], f) : sql.ref(f.column);
   const { base } = filtered(trx, auth, object, q);
-  const aggregate = base
+  const search = object === "opportunities" && !f.relation ? await smallOpportunitySearch(trx, auth, q.q, base) : undefined;
+  const aggregate = (search ?? base)
     .select([sql<string | null>`(${value})::text`.as("value"), sql<string>`count(*)`.as("count")])
     .$if(hasAmount, (qb) => qb.select([sql<string | null>`currency`.as("currency"), sql<string | null>`sum(amount)`.as("amount")]).groupBy("currency"))
     .groupBy(sql`1`);
@@ -272,29 +302,35 @@ export async function labelsFor(trx: Trx, auth: Auth, object: ObjectKey, rows: R
   const fields = objects[object].fields;
   const userIds = ids(["owner_id", "created_by", ...fields.filter((f) => f.type === "user").map((f) => f.column)]);
   const optionIds = ids(fields.filter((f) => f.type === "option").map((f) => f.column));
-  // 负责人和选项名合成一条查询（少一次往返）
-  if (userIds.length || optionIds.length) {
-    const found = await sql<{ kind: "u" | "o"; id: string; label: string }>`
-      SELECT 'u' AS kind, id, name AS label FROM app.users WHERE id = ANY(${userIds}::uuid[])
-      UNION ALL
-      SELECT 'o', id, coalesce(nullif(label, ''), key) FROM app.options WHERE id = ANY(${optionIds}::uuid[])`.execute(trx);
-    for (const r of found.rows) (r.kind === "u" ? out.users : out.options)[r.id] = r.label;
-  }
+  const lookup = [];
+  if (userIds.length) lookup.push(sql`SELECT 'u' AS kind, id, name AS label FROM app.users WHERE id = ANY(${userIds}::uuid[])`);
+  if (optionIds.length)
+    lookup.push(sql`SELECT 'o' AS kind, id, coalesce(nullif(label, ''), key) AS label FROM app.options WHERE id = ANY(${optionIds}::uuid[])`);
   const byTarget = new Map<ObjectKey, string[]>();
   for (const r of refColumns(object)) (byTarget.get(r.target) ?? byTarget.set(r.target, []).get(r.target)!).push(r.column);
-  for (const [target, cols] of byTarget) Object.assign(out.records, await visibleNames(trx, auth, target, ids(cols)));
+  for (const [target, cols] of byTarget) {
+    const selected = ids(cols);
+    if (selected.length) lookup.push(sql`SELECT 'r' AS kind, id, name AS label FROM (${visibleNameQuery(trx, auth, target, selected)}) visible`);
+  }
+  if (lookup.length) {
+    const found = await sql<{ kind: "u" | "o" | "r"; id: string; label: string }>`${sql.join(lookup, sql` UNION ALL `)}`.execute(trx);
+    for (const r of found.rows) (r.kind === "u" ? out.users : r.kind === "o" ? out.options : out.records)[r.id] = r.label;
+  }
   return out;
 }
 
 /** 关联目标使用与直接访问相同的当前用户权限。 */
-export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids: string[], holdForLink = false): Promise<Record<string, string>> {
-  if (!ids.length) return {};
-  const rows = await loose(trx)
+function visibleNameQuery(trx: Trx, auth: Auth, target: ObjectKey, ids: string[]) {
+  return loose(trx)
     .selectFrom(objects[target].table)
     .select(["id", "name"])
     .where("id", "in", ids)
     .where("deleted_at", "is", null)
-    .where(relatedViewFilter(auth, target) as never)
+    .where(relatedViewFilter(auth, target) as never);
+}
+export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids: string[], holdForLink = false): Promise<Record<string, string>> {
+  if (!ids.length) return {};
+  const rows = await visibleNameQuery(trx, auth, target, ids)
     // C-15：目标仍有效才锁。与删除的 FOR UPDATE 互斥，直到关联写入所在事务结束。
     .$if(holdForLink, (qb) => qb.orderBy("id").forKeyShare())
     .execute();

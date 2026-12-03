@@ -12,12 +12,16 @@ export class SnapshotAggregate<T> {
   private readonly pending = new Map<string, Promise<T>>();
 
   async read(trx: Trx, auth: Auth, query: Query, compute: () => Promise<T>): Promise<T> {
+    return this.readInScope(trx, auth.tenantId, ["member", auth.userId, auth.roleId], query, compute);
+  }
+
+  protected async readInScope(trx: Trx, tenantId: string | null, scope: readonly unknown[], query: Query, compute: () => Promise<T>): Promise<T> {
     // 必须在只读 REPEATABLE READ 事务内，与权限加载、计数及取页共用可见快照。
-    if (!auth.tenantId) return compute();
+    if (!tenantId) return compute();
     const observation = snapshotOf(trx);
     if (!observation?.snapshot) return compute();
     const key = createHash("sha256")
-      .update(JSON.stringify([auth.tenantId, auth.userId, auth.roleId, observation.instance, observation.snapshot, query.sql, query.parameters]))
+      .update(JSON.stringify([tenantId, scope, observation.instance, observation.snapshot, query.sql, query.parameters]))
       .digest("base64url");
     const now = performance.now();
     const hit = this.values.get(key);

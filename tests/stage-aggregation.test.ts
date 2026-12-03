@@ -7,9 +7,10 @@ import { as, j, pool } from "./helpers.ts";
 type Created = { data: { id: string } };
 type Result = { data: { count: number; amounts: { currency: string; amount: string }[] }[] };
 
-it("阶段看板无筛选读汇总表，有筛选仍用原聚合；更新后立即读到新金额", async () => {
+it("阶段看板无筛选读汇总；搜索只对同公司同快照且完全可见的账号共享", async () => {
   const a = await as("a", "admin");
   const b = await as("b", "admin");
+  const manager = await as("a", "sales-manager");
   const company = (await j<Created>(await a.post("/v1/records/companies", { name: "聚合快照", source: "website" }))).data.id;
   const opp = (
     await j<Created>(await a.post("/v1/records/opportunities", { name: "聚合快照商机", companyId: company, source: "website", amount: 100, currency: "USD" }))
@@ -35,12 +36,12 @@ it("阶段看板无筛选读汇总表，有筛选仍用原聚合；更新后立�
   expect(rollups).toBe(2);
   expect(aggregates).toBe(0);
   expect(await total(await read(a))).toEqual([100]);
-  expect(await total(await read(a))).toEqual([100]);
-  expect(aggregates).toBe(2);
+  expect(await total(await read(manager))).toEqual([100]);
+  expect(aggregates).toBe(1);
   expect(await total(await read(b))).toEqual([]);
   expect(await total(await read(a, path + "不存在"))).toEqual([]);
-  expect(aggregates).toBe(4);
+  expect(aggregates).toBe(3);
   expect((await a.patch(`/v1/records/opportunities/${opp}`, { amount: 220 })).status).toBe(200);
   expect(await total(await read(a))).toEqual([220]);
-  expect(aggregates).toBe(5);
+  expect(aggregates).toBe(4);
 });
