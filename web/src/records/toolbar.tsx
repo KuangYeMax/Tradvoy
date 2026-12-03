@@ -43,7 +43,9 @@ export function FilterPanel({ object, state, keyword, onClose }: Props & { keywo
         ? "records.filterPanel.linkedDealKeywordPh"
         : object === "leads"
           ? "records.filterPanel.contactKeywordPh"
-          : "records.filterPanel.keywordPh",
+          : object === "companies"
+            ? "records.filterPanel.companyKeywordPh"
+            : "records.filterPanel.keywordPh",
   );
   const [f, setF] = useState(state.filter);
   const apply = () => {
