@@ -5,26 +5,12 @@ import { api, ApiError } from "../lib/api";
 import { useToast } from "../ui/feedback";
 import { Button, Dialog, Field, Input } from "../ui/primitives";
 import { Select } from "../ui/select";
-import { type RecordObject, ui } from "./config";
-import { apiFilter, type ListState } from "./state";
+import type { RecordObject } from "./config";
+import { viewConfigForSave } from "./saved-view-state";
+import type { ListState } from "./state";
 
 type Mode = "new" | "copy";
 type Visibility = "private" | "company";
-
-function viewConfig(object: RecordObject, source?: ListState) {
-  if (!source) return { mode: ui[object].defaultMode };
-  const defaults = ui[object].columns;
-  const customCols = source.cols.length !== defaults.length || source.cols.some((key, i) => key !== defaults[i]);
-  return {
-    mode: source.mode,
-    scope: source.scope,
-    ...(source.q ? { q: source.q } : {}),
-    filter: apiFilter(source.filter),
-    sort: source.sort,
-    group: source.group,
-    ...(customCols ? { cols: source.cols } : {}),
-  };
-}
 
 export function SavedViewCreator({ object, state }: { object: RecordObject; state: ListState }) {
   const { t } = useTranslation();
@@ -45,7 +31,7 @@ export function SavedViewCreator({ object, state }: { object: RecordObject; stat
         object,
         name: name.trim(),
         visibility,
-        state: viewConfig(object, captured.current),
+        state: viewConfigForSave(object, captured.current),
       }),
   });
   const open = (kind: Mode) => {

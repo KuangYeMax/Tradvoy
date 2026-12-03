@@ -295,6 +295,134 @@ try {
       await colleague.close();
     }
   }
+  for (const width of [1440, 390]) {
+    const editor = await browser.newPage({ locale: "zh-CN", viewport: { width, height: 844 } });
+    const second = await browser.newPage({ locale: "zh-CN", viewport: { width, height: 844 } });
+    const viewer = await browser.newPage({ locale: "zh-CN" });
+    try {
+      const editorHeaders = await login(editor, "admin.a@tradvoy.local");
+      await login(second, "admin.a@tradvoy.local");
+      await login(viewer, "manager.a@tradvoy.local");
+      const originalName = "原视图保存 " + width;
+      const posted = await editor.request.post(new URL("/v1/views", base).href, {
+        headers: editorHeaders,
+        data: {
+          object: "leads",
+          name: originalName,
+          visibility: "company",
+          icon: "star",
+          state: { mode: "list", filter: { source: ["website"] } },
+        },
+      });
+      assert.equal(posted.status(), 201);
+      const { id } = (await posted.json()).data as { id: string };
+      const url = new URL("/leads", base);
+      url.searchParams.set("sv", id);
+      const detail = new URL("/v1/views/" + id + "?object=leads", base).href;
+      const put = new URL("/v1/views/" + id + "/state?object=leads", base).href;
+      const active = (page: Page) => page.getByText("当前视图：" + originalName, { exact: true });
+      const edit = async (page: Page, word: string) => {
+        await active(page).waitFor();
+        await page.keyboard.press("/");
+        const keyword = page.getByPlaceholder("按名称搜索…");
+        await keyword.fill(word);
+        await keyword.press("Enter");
+        await page.getByRole("button", { name: "放弃临时修改", exact: true }).waitFor();
+      };
+      const save = (page: Page) => page.getByRole("button", { name: "保存到原视图", exact: true });
+      const saveResponse = (page: Page) => page.waitForResponse((r) => r.request().method() === "PUT" && r.url() === put);
+      await viewer.goto(url.href);
+      await edit(viewer, "同事的临时修改");
+      assert.equal(await save(viewer).count(), 0);
+      await Promise.all([editor.goto(url.href), second.goto(url.href)]);
+      const firstWord = "第一个页面的配置";
+      const secondWord = "第二个页面的配置";
+      await Promise.all([edit(editor, firstWord), edit(second, secondWord)]);
+      const saving = saveResponse(editor);
+      await save(editor).click();
+      const succeeded = await saving;
+      assert.equal(succeeded.status(), 200, await succeeded.text());
+      const sent = succeeded.request().postDataJSON();
+      assert.deepEqual(Object.keys(sent).sort(), ["expectedStateVersion", "state"]);
+      assert.equal(sent.state.q, firstWord);
+      const stored = await succeeded.json();
+      assert.equal(stored.data.name, originalName);
+      assert.equal(stored.data.visibility, "company");
+      assert.equal(stored.data.icon, "star");
+      await save(editor).waitFor({ state: "hidden" });
+      assert.equal(editor.url(), url.href);
+
+      const losing = saveResponse(second);
+      await save(second).click();
+      const conflict = await losing;
+      assert.equal(conflict.status(), 409);
+      assert.equal((await conflict.json()).error.code, "SAVED_VIEW_STATE_CONFLICT");
+      assert.equal(conflict.request().postDataJSON().expectedStateVersion, sent.expectedStateVersion);
+      await second.getByRole("alert").filter({ hasText: "视图配置已在别处更新" }).waitFor();
+      assert(await save(second).isDisabled());
+      const reloadStored = await (await editor.request.get(detail, { headers: editorHeaders })).json();
+      assert.equal(reloadStored.data.state.q, firstWord);
+      assert.equal(second.url(), url.href);
+      await second.getByRole("button", { name: "另存为视图", exact: true }).click();
+      const copyDialog = second.getByRole("dialog");
+      await copyDialog.getByRole("textbox", { name: "视图名称" }).fill("保留冲突的改动 " + width);
+      const copying = second.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/v1/views");
+      await copyDialog.getByRole("button", { name: "保存", exact: true }).click();
+      const copied = await copying;
+      assert.equal(copied.status(), 201, await copied.text());
+      const copy = (await copied.json()).data;
+      assert.equal(copy.visibility, "private");
+      assert.equal(copy.state.q, secondWord);
+      const afterCopy = await (await editor.request.get(detail, { headers: editorHeaders })).json();
+      assert.equal(afterCopy.data.state.q, firstWord);
+      // Keep a real server reply in flight while a later local edit is made.
+      const sentWord = "已发出保存的配置";
+      const laterWord = "保存途中新增的修改";
+      await edit(editor, sentWord);
+      let received!: () => void;
+      let release!: () => void;
+      const responseHeld = new Promise<void>((resolve) => {
+        received = resolve;
+      });
+      const releaseResponse = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await editor.route(
+        put,
+        async (route) => {
+          const response = await route.fetch();
+          received();
+          await releaseResponse;
+          await route.fulfill({ response });
+        },
+        { times: 1 },
+      );
+      const sending = saveResponse(editor);
+      await save(editor).click();
+      try {
+        await responseHeld;
+        await edit(editor, laterWord);
+      } finally {
+        release();
+      }
+      assert.equal((await sending).status(), 200);
+      await editor.getByText("已保存到原视图", { exact: true }).last().waitFor();
+      const sentOnly = await (await editor.request.get(detail, { headers: editorHeaders })).json();
+      assert.equal(sentOnly.data.state.q, sentWord);
+      assert(!(await save(editor).isDisabled()));
+      const later = saveResponse(editor);
+      await save(editor).click();
+      const laterResponse = await later;
+      assert.equal(laterResponse.status(), 200);
+      assert.equal((await laterResponse.json()).data.state.q, laterWord);
+
+      console.log(`✓ ${width}px：非作者无覆盖按钮；同作者双标签实际 200/409，冲突草稿可另存且不盖掉新版本`);
+    } finally {
+      await editor.close();
+      await second.close();
+      await viewer.close();
+    }
+  }
 } finally {
   await browser.close();
 }

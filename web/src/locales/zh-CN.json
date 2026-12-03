@@ -104,6 +104,8 @@
    "failed": "保存失败"
   },
   "savedViews": {
+   "saveOriginal": "保存到原视图",
+   "originalSaved": "已保存到原视图",
    "discard": "放弃临时修改",
    "restoreUnavailable": "这个保存视图已不可用或无权使用，未加载其筛选。",
    "backToList": "返回普通列表",

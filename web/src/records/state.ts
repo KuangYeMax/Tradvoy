@@ -29,12 +29,15 @@ function parseFilter(s: string | null): Record<string, string[]> {
   }
 }
 
-export function useListState(object: RecordObject, savedView?: ListState) {
+type VersionedListState = { state: ListState; version?: string };
+type ViewDraft = VersionedListState & { edits: Partial<ListState> };
+
+export function useListState(object: RecordObject, savedView?: VersionedListState) {
   const [sp, setSp] = useSearchParams();
   const cfg = ui[object];
   const [tenant] = useState(() => boundTenantId() ?? "-");
   const savedCols = typeof localStorage !== "undefined" ? localStorage.getItem(colsKey(tenant, object)) : null;
-  const [temporary, setTemporary] = useState<Partial<ListState>>({});
+  const [draft, setDraft] = useState<ViewDraft>();
   const urlState: ListState = {
     mode: cfg.board && (sp.get("view") ?? cfg.defaultMode) === "kanban" ? "kanban" : "list",
     scope: sp.get("scope") === "mine" ? "mine" : "team",
@@ -46,11 +49,14 @@ export function useListState(object: RecordObject, savedView?: ListState) {
     sort: sp.get("sort") ?? undefined,
     bulk: sp.get("bulk") === "1",
   };
-  const state = savedView ? { ...savedView, ...temporary } : urlState;
+  const state = savedView ? { ...(draft ?? savedView).state, ...draft?.edits } : urlState;
   const set = (patch: Partial<ListState>, { rememberCols = true }: { rememberCols?: boolean } = {}) => {
     if (savedView) {
       // A view URL carries only its reference. Never write shared filter values into it.
-      setTemporary((previous) => ({ ...previous, ...patch, page: patch.page ?? 1 }));
+      setDraft((previous) => ({
+        ...(previous ?? savedView),
+        edits: { ...previous?.edits, ...patch, page: patch.page ?? 1 },
+      }));
       return;
     }
     const next = { ...state, ...patch };
@@ -69,7 +75,12 @@ export function useListState(object: RecordObject, savedView?: ListState) {
     setSp(out, { replace: true });
   };
   const dirty = Boolean(state.q || Object.keys(state.filter).length || state.group || state.sort);
-  return { state, set, dirty, temporary: Object.keys(temporary).some((key) => key !== "page" && key !== "bulk") };
+  const acceptSave = (rebased: VersionedListState) => {
+    // A keystroke after Save belongs to the next draft, not the version already sent.
+    setDraft((current) => (current === draft ? undefined : current && { ...rebased, edits: current.edits }));
+  };
+  const temporary = Object.keys(draft?.edits ?? {}).some((key) => key !== "page" && key !== "bulk");
+  return { state, set, dirty, temporary, draftVersion: (draft ?? savedView)?.version, acceptSave };
 }
 
 /** 发给接口的筛选：数组为空的条件不发。 */

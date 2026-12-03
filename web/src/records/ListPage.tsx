@@ -1,5 +1,5 @@
 // 线索 / 公司 / 联系人 / 商机的列表页：原版 05 快照的页头和表格，加上原型 50～54 的视图栏、筛选、分组、列、批量。
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { Button } from "../ui/primitives";
 import { Placeholder } from "../pages/Placeholder";
@@ -16,8 +16,9 @@ import { NewRecordDialog } from "./form";
 import { RecordHeader } from "./header";
 import { Kanban } from "./Kanban";
 import { apiFilter, useListState, type ListState } from "./state";
-import { viewListState, type SavedView } from "./saved-view-state";
+import { viewListState, type SavedViewDetail } from "./saved-view-state";
 import { SavedViewCreator } from "./SavedViewCreator";
+import { SavedViewDraftActions } from "./SavedViewDraftActions";
 import { SavedViewPicker } from "./SavedViewPicker";
 import { Pager, RecordTable } from "./table";
 import { FilterChips, FilterPanel, ViewBar } from "./toolbar";
@@ -31,58 +32,73 @@ export function RecordListRoute() {
 }
 
 function RecordViewRoute({ object }: { object: RecordObject }) {
-  const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const id = params.get("sv");
+  const choose = (viewId: string) => setParams({ sv: viewId }, { replace: true });
+  const leave = () => setParams({}, { replace: true });
+  if (id) return <ActiveRecordView key={id} id={id} object={object} onChoose={choose} onLeave={leave} />;
+  return <ListPage key="default" object={object} onChoose={choose} />;
+}
+
+type ViewNavigation = { object: RecordObject; onChoose: (id: string) => void; onLeave?: () => void };
+
+function ActiveRecordView({ id, object, onChoose, onLeave }: ViewNavigation & { id: string }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
   const [discardVersion, setDiscardVersion] = useState(0);
+  const [discarding, setDiscarding] = useState(false);
+  const key = ["saved-views", object, "active", id];
   const selected = useQuery({
-    queryKey: ["saved-views", object, "active", id],
-    queryFn: () => api.get<{ data: SavedView }>("/v1/views/" + encodeURIComponent(id!) + "?" + new URLSearchParams({ object })),
-    enabled: Boolean(id),
+    queryKey: key,
+    queryFn: () => api.get<SavedViewDetail>("/v1/views/" + encodeURIComponent(id) + "?" + new URLSearchParams({ object })),
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnMount: "always",
     staleTime: 0,
   });
-  const choose = (viewId: string) => setParams({ sv: viewId }, { replace: true });
-  const leave = () => setParams({}, { replace: true });
   const discard = async () => {
-    // Recheck the server instead of restoring a possibly revoked in-memory snapshot.
-    const fresh = await selected.refetch({ cancelRefetch: false });
-    if (fresh.isSuccess) setDiscardVersion((version) => version + 1);
+    setDiscarding(true);
+    try {
+      const fresh = await selected.refetch({ cancelRefetch: false });
+      if (fresh.isSuccess) setDiscardVersion((version) => version + 1);
+    } finally {
+      setDiscarding(false);
+    }
   };
-  if (id) {
-    const view = selected.data?.data;
-    // Even a warm browser cache cannot authorize restoration. Wait for the current read.
-    if (selected.isFetching || selected.isPending) {
-      return (
-        <main className={N.r_main}>
-          <p role="status">{t("records.savedViews.loading")}</p>
-        </main>
-      );
-    }
-    if (selected.isError || !selected.isFetchedAfterMount || view?.configurationRestricted !== false || view.id !== id) {
-      return (
-        <main className={N.r_main}>
-          <p role="status">{t("records.savedViews.restoreUnavailable")}</p>
-          <Button variant="outline" onClick={leave}>
-            {t("records.savedViews.backToList")}
-          </Button>
-        </main>
-      );
-    }
+  // A background metadata refresh is not a request to discard an unsaved draft.
+  if (selected.isPending || discarding || (selected.isFetching && !selected.isFetchedAfterMount)) {
     return (
-      <ListPage
-        key={id + ":" + discardVersion}
-        object={object}
-        onChoose={choose}
-        onLeave={leave}
-        onDiscard={() => void discard()}
-        saved={{ name: view.name, state: viewListState(object, view.state) }}
-      />
+      <main className={N.r_main}>
+        <p role="status">{t("records.savedViews.loading")}</p>
+      </main>
     );
   }
-  return <ListPage key="default" object={object} onChoose={choose} />;
+  const view = selected.data?.data;
+  if (selected.isError || !selected.isFetchedAfterMount || view?.configurationRestricted !== false || view.id !== id) {
+    return (
+      <main className={N.r_main}>
+        <p role="status">{t("records.savedViews.restoreUnavailable")}</p>
+        <Button variant="outline" onClick={onLeave}>
+          {t("records.savedViews.backToList")}
+        </Button>
+      </main>
+    );
+  }
+  return (
+    <ListPage
+      key={discardVersion}
+      object={object}
+      onChoose={onChoose}
+      onLeave={onLeave}
+      saved={{ id, name: view.name, state: viewListState(object, view.state), version: view.mine ? selected.data?.stateVersion : undefined }}
+      onDiscard={() => void discard()}
+      onSaved={(result) => {
+        // Do not let an older background GET replace the result just confirmed by PUT.
+        void client.cancelQueries({ queryKey: key, exact: true }, { revert: false });
+        client.setQueryData(key, result);
+      }}
+    />
+  );
 }
 
 function ListPage({
@@ -91,15 +107,14 @@ function ListPage({
   onChoose,
   onLeave,
   onDiscard,
-}: {
-  object: RecordObject;
-  saved?: { name: string; state: ListState };
-  onChoose: (id: string) => void;
-  onLeave?: () => void;
+  onSaved,
+}: ViewNavigation & {
+  saved?: { id: string; name: string; state: ListState; version?: string };
   onDiscard?: () => void;
+  onSaved?: (result: SavedViewDetail) => void;
 }) {
   const { t } = useTranslation();
-  const { state, set: setState, dirty, temporary } = useListState(object, saved?.state);
+  const { state, set: setState, dirty, temporary, draftVersion, acceptSave } = useListState(object, saved);
   usePage([{ label: t(`objects.${object}.title`), to: `/${object}` }]);
   const set: typeof setState = (p) => {
     if (p.bulk === false || p.mode) setSelected(new Set());
@@ -155,12 +170,17 @@ function ListPage({
         </div>
         {saved ? <p role="status">{t("records.savedViews.active", { name: saved.name })}</p> : null}
         {saved && temporary ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p role="status">{t("records.savedViews.temporary")}</p>
-            <Button variant="outline" small onClick={onDiscard}>
-              {t("records.savedViews.discard")}
-            </Button>
-          </div>
+          <SavedViewDraftActions
+            object={object}
+            viewId={saved.id}
+            version={saved.version ? draftVersion : undefined}
+            state={state}
+            onDiscard={onDiscard!}
+            onSaved={(result) => {
+              onSaved?.(result);
+              acceptSave({ state: viewListState(object, result.data.state), version: result.stateVersion });
+            }}
+          />
         ) : null}
         <FilterChips object={object} state={state} set={set} dirty={dirty} />
       </div>
