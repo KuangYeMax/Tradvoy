@@ -9,10 +9,15 @@ const pool = appPool(config.pg.testDatabase, 2);
 afterAll(() => pool.end());
 
 /** 以应用账号在事务里执行，可以不设身份 / 公司。 */
-async function asApp<T>(tenant: string | null, user: string | null, fn: (q: (s: string, p?: unknown[]) => Promise<unknown>) => Promise<T>): Promise<T> {
+async function asApp<T>(
+  tenant: string | null,
+  user: string | null,
+  fn: (q: (s: string, p?: unknown[]) => Promise<unknown>) => Promise<T>,
+  fixedSnapshot = false,
+): Promise<T> {
   const c = await pool.connect();
   try {
-    await c.query("BEGIN");
+    await c.query(fixedSnapshot ? "BEGIN ISOLATION LEVEL REPEATABLE READ" : "BEGIN");
     await c.query("SELECT set_config('app.tenant_id', $1, true), set_config('app.user_id', $2, true)", [tenant ?? "", user ?? ""]);
     const r = await fn((s, p) => c.query(s, p as unknown[]));
     await c.query("COMMIT");
@@ -88,10 +93,12 @@ describe("管理员撤会话只限本公司", () => {
     const n = await asApp(f.tenants.a.id, f.tenants.a.users.admin.id, (q) => q("SELECT app.sessions_revoke_member($1) AS n", [u]));
     expect((n as { rows: { n: number }[] }).rows[0].n).toBe(1);
     expect(await live(u)).toEqual([f.tenants.b.id]);
-    // 也不能替他改密码（账号是全平台共用的）
-    await expect(asApp(f.tenants.a.id, f.tenants.a.users.admin.id, (q) => q("SELECT app.auth_set_password($1, 'x')", [u]))).rejects.toThrow(
+    // 也不能替他改密码（账号是全平台共用的）。
+    const before = await hashOf(u);
+    await expect(asApp(f.tenants.a.id, f.tenants.a.users.admin.id, (q) => q("SELECT app.auth_set_password($1, 'another')", [u]))).rejects.toThrow(
       /MEMBER_IN_OTHER_COMPANY/,
     );
+    expect(await hashOf(u)).toBe(before);
   });
 
   it("非管理员撤不了别人的；本人全局登出撤自己所有公司的", async () => {
@@ -126,4 +133,14 @@ it("平台账号即使属于本公司，也只有本人能修改自己的密码�
   expect(await hashOf(platform)).toBe("original");
   await asApp(a.id, platform, (q) => q(statement, [platform, "self"]));
   expect(await hashOf(platform)).toBe("self");
+});
+
+it("固定快照下拒绝代重置，避免从旧快照判断跨公司权限", async () => {
+  const {
+    tenants: { a },
+  } = await fixtures();
+  const target = a.users["sales-representative"].id;
+  const before = await hashOf(target);
+  await expect(asApp(a.id, a.users.admin.id, (q) => q("SELECT app.auth_set_password($1, $2)", [target, "stub"]), true)).rejects.toThrow(/FORBIDDEN/);
+  expect(await hashOf(target)).toBe(before);
 });
