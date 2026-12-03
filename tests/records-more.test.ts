@@ -1,6 +1,6 @@
 // 分组计数、批量操作、评论、登录过的设备。
 import { describe, expect, it } from "vitest";
-import { as, client, fixtures, j, login } from "./helpers.ts";
+import { as, client, fixtures, j, login, ownOnly } from "./helpers.ts";
 
 type Created = { data: { id: string; statusId: string; ownerId: string } };
 type Groups = {
@@ -87,6 +87,28 @@ describe("评论", () => {
     expect(tl.data.map((x) => x.action)).toEqual(expect.arrayContaining(["comment.create", "comment.delete"]));
     const other = await as("b", "admin");
     expect((await other.post(`/v1/records/leads/${lead.data.id}/comments`, { body: "越界" })).status).toBe(404);
+  });
+  it("本人评论也必须能看到当前主记录才能删除", async () => {
+    const admin = await as("a", "admin");
+    const otherCompany = await as("b", "admin");
+    const f = await fixtures();
+    const { who, id } = await ownOnly(admin);
+    const lead = await j<Created>(await who.post("/v1/records/leads", { name: "评论归属测试", source: "website" }));
+    const path = `/v1/records/leads/${lead.data.id}`;
+    const comment = await j<{ data: { id: string } }>(await who.post(`${path}/comments`, { body: "客户偏好" }));
+    const commentPath = `${path}/comments/${comment.data.id}`;
+
+    expect((await admin.patch(path, { ownerId: f.tenants.a.users.admin.id })).status).toBe(200);
+    expect((await who.get(path)).status).toBe(404);
+    expect((await who.del(commentPath)).status).toBe(404);
+    expect((await otherCompany.del(commentPath)).status).toBe(404);
+    const visible = await j<{ data: { id: string }[] }>(await admin.get(`${path}/comments`));
+    expect(visible.data.map((c) => c.id)).toEqual([comment.data.id]);
+    const timeline = await j<{ data: { action: string }[] }>(await admin.get(`${path}/timeline`));
+    expect(timeline.data.map((item) => item.action)).not.toContain("comment.delete");
+
+    expect((await admin.patch(path, { ownerId: id })).status).toBe(200);
+    expect((await who.del(commentPath)).status).toBe(200);
   });
 });
 
