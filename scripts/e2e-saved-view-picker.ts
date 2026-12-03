@@ -115,6 +115,41 @@ try {
       assert.equal(await colleague.getByRole("button", { name: "删除 " + originalName, exact: true }).count(), 0);
 
       await picker.click();
+      assert.equal(await colleague.getByRole("button", { name: "更换 " + originalName + " 的图标", exact: true }).count(), 0);
+      const apiPath = new URL("/v1/views/" + shared.id, base).href;
+      // Old names remain valid storage values, but never become an arbitrary UI icon.
+      const legacy = await editor.request.patch(apiPath, { headers, data: { icon: "old-icon" } });
+      assert.equal(legacy.status(), 200);
+      const ownerView = editor.getByRole("button", { name: originalName, exact: true });
+      await ownerView.locator("svg.lucide-bookmark").waitFor();
+      const changeIcon = editor.getByRole("button", { name: "更换 " + originalName + " 的图标", exact: true });
+      const chooseStar = async () => {
+        await changeIcon.click();
+        await dialog.getByRole("combobox", { name: "视图图标" }).click();
+        await editor.getByRole("option", { name: "星标", exact: true }).click();
+      };
+      await chooseStar();
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      await picker.click();
+      await ownerView.locator("svg.lucide-bookmark").waitFor();
+      await chooseStar();
+      const iconPatch = editor.waitForResponse((r) => r.request().method() === "PATCH" && r.url() === apiPath);
+      await dialog.getByRole("button", { name: "保存", exact: true }).click();
+      const changed = await iconPatch;
+      assert.equal(changed.status(), 200, await changed.text());
+      assert.deepEqual(changed.request().postDataJSON(), { icon: "star" });
+      const iconResult = (await changed.json()).data;
+      assert.equal(iconResult.name, originalName);
+      assert.equal(iconResult.visibility, "company");
+      assert.deepEqual(iconResult.state.filter, { source: ["website"] });
+      await dialog.waitFor({ state: "hidden" });
+      await colleague.reload();
+      await colleague.getByRole("button", { name: "已保存视图", exact: true }).click();
+      await colleague.getByRole("button", { name: originalName, exact: true }).locator("svg.lucide-star").waitFor();
+      assert.equal(await colleague.getByRole("button", { name: "更换 " + originalName + " 的图标", exact: true }).count(), 0);
+      assert.equal(editor.url(), start.href);
+      console.log(`✓ ${width}px：未知图标回退；取消无更改；真实保存仅改图标，刷新后同事可读不可改`);
+      await picker.click();
       await editor.getByRole("button", { name: "改名 " + originalName, exact: true }).click();
       await dialog.getByRole("textbox", { name: "视图名称" }).fill(renamed);
       const patch = editor.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/v1/views/" + shared.id);

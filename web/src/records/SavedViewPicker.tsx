@@ -2,15 +2,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "../lib/api";
+import { Icon } from "../ui/icons";
 import { useToast } from "../ui/feedback";
 import { Popover } from "../ui/popover";
 import { Button, IconButton } from "../ui/primitives";
 import { ui, type RecordObject } from "./config";
 import { SavedViewManageDialog, type SavedViewAction } from "./SavedViewManageDialog";
+import { savedViewIcon } from "./saved-view-icons";
 import type { ListState } from "./state";
 
 type ViewConfig = Pick<ListState, "mode"> & Partial<Pick<ListState, "scope" | "q" | "filter" | "sort" | "group" | "cols">>;
-type SavedView = { id: string; name: string; configurationRestricted: boolean; mine: boolean; state: ViewConfig };
+type SavedView = { id: string; name: string; icon: string; configurationRestricted: boolean; mine: boolean; state: ViewConfig };
 type ViewPage = { data: SavedView[]; meta: { hasMore: boolean } };
 const ownIds = (views: SavedView[]) => views.filter((view) => view.mine === true).map((view) => view.id);
 
@@ -114,7 +116,7 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
   const startManage = (kind: SavedViewAction["kind"], view: SavedView) => {
     if (view.mine !== true || query.isError || checking) return;
     setOpen(false);
-    setAction({ kind, id: view.id, name: view.name });
+    setAction(kind === "icon" ? { kind, id: view.id, name: view.name, icon: view.icon } : { kind, id: view.id, name: view.name });
   };
   return (
     <div ref={anchor}>
@@ -166,6 +168,7 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
                 }}
               >
                 <Button variant="outline" small disabled={checking} onClick={() => void select(view)}>
+                  <Icon name={savedViewIcon(view.icon)} />
                   {view.name}
                   {view.configurationRestricted !== false ? " · " + message("restrictedTag") : ""}
                 </Button>
@@ -213,6 +216,12 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
                     >
                       {t("records.savedViewManage.rename")}
                     </Button>
+                    <IconButton
+                      icon="palette"
+                      label={t("records.savedViewManage.changeIconNamed", { name: view.name })}
+                      disabled={checking}
+                      onClick={() => startManage("icon", view)}
+                    />
                     <Button
                       variant="outline"
                       small
