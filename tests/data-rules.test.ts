@@ -175,6 +175,8 @@ describe("数据规则（P-10）", () => {
     const tag = `同义${Date.now() % 1e6}`;
     const seeded = await seed(boss, tag);
     await admin((c) => c.query("UPDATE app.leads SET country = '' WHERE id = $1", [seeded.partner]));
+    await admin((c) => c.query("UPDATE app.leads SET email = '', city = '' WHERE id = $1", [seeded.partner]));
+    await admin((c) => c.query("UPDATE app.leads SET city = 'A' WHERE id = $1", [seeded.expo]));
     const { who, id } = await ownOnly(boss);
     const conds: Cond[] = [
       { field: "source", op: "eq", value: "partner" },
@@ -204,6 +206,13 @@ describe("数据规则（P-10）", () => {
           },
         ],
       },
+      { field: "email", op: "eq", value: "A@X.TEST" },
+      { field: "email", op: "neq", value: "A@X.TEST" },
+      { field: "email", op: "in", value: ["", "A@X.TEST"] },
+      { field: "email", op: "eq", value: "" },
+      { field: "email", op: "neq", value: "" },
+      { field: "city", op: "empty" },
+      { field: "city", op: "notEmpty" },
     ];
     const { expo, web, partner, partner2 } = seeded;
     const expected = [
@@ -219,6 +228,13 @@ describe("数据规则（P-10）", () => {
       [web],
       [partner],
       [expo, web, partner2],
+      [web],
+      [expo, partner, partner2],
+      [web],
+      [],
+      [expo, web, partner, partner2],
+      [web, partner, partner2],
+      [expo],
     ];
     expect(conds).toHaveLength(expected.length);
     const r = await rule(boss, { kind: "share", userIds: [id], ops: { view: { type: "filter", filter: conds[0] } } });

@@ -16,9 +16,35 @@ function rulesOf(auth: Auth): DataRule[] {
   return auth.rules;
 }
 
-function condExpr(eb: EB, object: ObjectKey, c: Cond): Expression<SqlBool> {
-  if ("all" in c) return eb.and(c.all.map((x) => condExpr(eb, object, x)));
-  if ("any" in c) return eb.or(c.any.map((x) => condExpr(eb, object, x)));
+// 列表的大范围邮箱比较先走现有等值索引。只对候选行做原生 citext 判定，
+// 用同一个 SQL 快照的 ID 集合筛列表/计数，不缓存主体或权限结果。
+function leadEmailListExpr(c: Extract<Cond, { field: string }>, tenantId: string): Expression<SqlBool> | undefined {
+  if (c.op !== "eq" && c.op !== "neq" && c.op !== "in") return;
+  const values = (c.op === "in" ? c.value : [c.value]) as string[];
+  if (!values.length) return sql<SqlBool>`false`;
+  const matching = sql<SqlBool>`"app"."leads"."id" IN (
+    SELECT candidate.id
+    FROM app.leads AS candidate
+    WHERE candidate.tenant_id = ${tenantId}
+      AND candidate.deleted_at IS NULL
+      AND candidate.rule_email_key IS NOT NULL
+      AND candidate.rule_email_key IN (${sql.join(values.map((value) => sql`app.lead_rule_email_key(${value}::text)`))})
+      AND candidate.email IS NOT NULL
+      AND candidate.email IN (${sql.join(values)})
+      AND candidate.email <> ''
+  )`;
+  return c.op === "neq" ? sql<SqlBool>`NOT (${matching})` : matching;
+}
+
+function condExpr(eb: EB, object: ObjectKey, c: Cond, leadListTenant?: string): Expression<SqlBool> {
+  if ("all" in c) return eb.and(c.all.map((x) => condExpr(eb, object, x, leadListTenant)));
+  if ("any" in c) return eb.or(c.any.map((x) => condExpr(eb, object, x, leadListTenant)));
+  if (leadListTenant && c.field === "email") {
+    const optimized = leadEmailListExpr(c, leadListTenant);
+    if (optimized) return optimized;
+  }
+  if (leadListTenant && c.field === "city" && (c.op === "empty" || c.op === "notEmpty"))
+    return c.op === "empty" ? sql<SqlBool>`NOT "rule_city_present"` : sql<SqlBool>`"rule_city_present"`;
   const field = conditionField(object, c.field)!;
   const col = sql.ref(field.column);
   const empty = field.kind === "text" ? sql<SqlBool>`(${col} IS NULL OR ${col} = '')` : sql<SqlBool>`${col} IS NULL`;
@@ -38,7 +64,7 @@ function condExpr(eb: EB, object: ObjectKey, c: Cond): Expression<SqlBool> {
   }
 }
 
-function scopeExpr(eb: EB, object: ObjectKey, s: RuleScope, userId: string): Expression<SqlBool> {
+function scopeExpr(eb: EB, object: ObjectKey, s: RuleScope, userId: string, leadListTenant?: string): Expression<SqlBool> {
   switch (s.type) {
     case "all":
       return sql<SqlBool>`true`;
@@ -47,29 +73,36 @@ function scopeExpr(eb: EB, object: ObjectKey, s: RuleScope, userId: string): Exp
     case "created":
       return eb("created_by", "=", userId);
     case "ids":
-      return s.ids.length ? eb("id", "in", s.ids) : sql<SqlBool>`false`;
+      return s.ids.length ? (leadListTenant ? sql<SqlBool>`"id" = ANY(${s.ids}::uuid[])` : eb("id", "in", s.ids)) : sql<SqlBool>`false`;
     case "filter":
-      return condExpr(eb, object, s.filter);
+      return condExpr(eb, object, s.filter, leadListTenant);
   }
 }
 
 /** 某操作的 SQL 范围条件；完全不能做时直接拒绝。 */
-export function opFilter(auth: Auth, object: ObjectKey, op: RuleOp, invisible: "reject" | "empty" = "reject") {
+export function opFilter(auth: Auth, object: ObjectKey, op: RuleOp, invisible: "reject" | "empty" = "reject", forList = false) {
   const e = effective(auth.permissions, rulesOf(auth), object, op);
   if (!e.allowed) {
     if (invisible === "empty") return () => sql<SqlBool>`false`;
     throw new AppError("FORBIDDEN");
   }
+  const leadListTenant = forList && object === "leads" && op === "view" ? (auth.tenantId ?? undefined) : undefined;
   return (eb: EB) => {
-    const any = [...(e.base ? [e.base] : []), ...e.grants.map((g) => g.scope)].map((s) => scopeExpr(eb, object, s, auth.userId));
-    const limits = e.limits.map((l) => scopeExpr(eb, object, l.scope, auth.userId));
-    return eb.and([eb.or(any), ...limits]);
+    const grants = [...(e.base ? [e.base] : []), ...e.grants.map((g) => g.scope)];
+    const limits = e.limits.map((l) => scopeExpr(eb, object, l.scope, auth.userId, leadListTenant));
+    // 本来就有全量查看授权时，其他并集项不改变结果；交集限制和 RLS 仍必须执行。
+    if (leadListTenant && grants.some((s) => s.type === "all")) return limits.length ? eb.and(limits) : sql<SqlBool>`true`;
+    return eb.and([eb.or(grants.map((s) => scopeExpr(eb, object, s, auth.userId, leadListTenant))), ...limits]);
   };
 }
 
 /** 能看到哪些记录。 */
 export function viewFilter(auth: Auth, object: ObjectKey) {
   return opFilter(auth, object, "view");
+}
+
+export function listViewFilter(auth: Auth, object: ObjectKey) {
+  return opFilter(auth, object, "view", "reject", true);
 }
 
 /** 关联只省略不可见记录，不能让一个看不到的关联阻断主记录。 */

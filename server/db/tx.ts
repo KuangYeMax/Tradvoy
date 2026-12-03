@@ -7,10 +7,27 @@ import type { DB } from "./schema.ts";
 
 export type Trx = Transaction<DB>;
 
-async function run<T>(db: Kysely<DB>, tenantId: string | null, userId: string | null, fn: (trx: Trx) => Promise<T>): Promise<T> {
+type ReadSnapshot = { snapshot: string | null; instance: string };
+const readSnapshots = new WeakMap<Trx, ReadSnapshot>();
+export const snapshotOf = (trx: Trx) => readSnapshots.get(trx);
+
+async function run<T>(db: Kysely<DB>, tenantId: string | null, userId: string | null, fn: (trx: Trx) => Promise<T>, readSnapshot = false): Promise<T> {
   try {
-    return await db.transaction().execute(async (trx) => {
-      await sql`SELECT set_config('app.tenant_id', ${tenantId ?? ""}, true), set_config('app.user_id', ${userId ?? ""}, true)`.execute(trx);
+    const txn = db.transaction();
+    return await (readSnapshot ? txn.setIsolationLevel("repeatable read").setAccessMode("read only") : txn).execute(async (trx) => {
+      if (readSnapshot) {
+        const observation = (
+          await sql<ReadSnapshot>`
+          SELECT set_config('app.tenant_id', ${tenantId ?? ""}, true),
+                 set_config('app.user_id', ${userId ?? ""}, true),
+                 CASE WHEN NOT pg_is_in_recovery() THEN pg_current_snapshot()::text END AS snapshot,
+                 pg_postmaster_start_time()::text AS instance
+        `.execute(trx)
+        ).rows[0];
+        if (observation?.snapshot) readSnapshots.set(trx, observation);
+      } else {
+        await sql`SELECT set_config('app.tenant_id', ${tenantId ?? ""}, true), set_config('app.user_id', ${userId ?? ""}, true)`.execute(trx);
+      }
       return fn(trx);
     });
   } catch (e) {
@@ -19,12 +36,18 @@ async function run<T>(db: Kysely<DB>, tenantId: string | null, userId: string | 
 }
 
 /** 在当前公司里执行；没有当前公司（如只有平台身份）就拒绝。 */
-export function inTenant<T>(db: Kysely<DB>, auth: Auth, fn: (trx: Trx) => Promise<T>): Promise<T> {
+export function inTenant<T>(db: Kysely<DB>, auth: Auth, fn: (trx: Trx) => Promise<T>, readSnapshot = false): Promise<T> {
   if (!auth.tenantId) throw new AppError("FORBIDDEN");
-  return run(db, auth.tenantId, auth.userId, async (trx) => {
-    if (!auth.permissions.admin && !auth.rules) auth.rules = await loadRules(trx, auth.userId, auth.roleId);
-    return fn(trx);
-  });
+  return run(
+    db,
+    auth.tenantId,
+    auth.userId,
+    async (trx) => {
+      if (!auth.permissions.admin && !auth.rules) auth.rules = await loadRules(trx, auth.userId, auth.roleId);
+      return fn(trx);
+    },
+    readSnapshot,
+  );
 }
 
 /** 本人或本人角色适用的启用规则（P-10）。一个请求只取一次。 */

@@ -1,3 +1,4 @@
+import type { SnapshotCount } from "./snapshot-count.ts";
 // 通用记录读写：表名和列名都来自字段登记表（不拼接用户输入）；列表服务端分页、走索引；关联名一次取回（不做 N+1）。
 import { sql, type Kysely } from "kysely";
 import { objects, type FieldDef } from "../../../shared/objects.ts";
@@ -5,7 +6,7 @@ import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
-import { opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
+import { listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
 
 // 动态表名只能在这里用；外面拿到的都是登记表里的对象。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,6 +23,7 @@ export type ListQuery = {
 };
 export type RawRow = Record<string, unknown> & { id: string; owner_id: string; created_by: string; custom: Record<string, unknown> };
 
+const MAX_LATERAL_LEAD_MATCHES = 512;
 const SORTABLE_SYSTEM = new Set(["createdAt", "updatedAt", "name"]);
 const camel = (c: string) => c.replace(/_([a-z])/g, (_, x: string) => x.toUpperCase());
 
@@ -29,7 +31,7 @@ export function fieldsOf(object: ObjectKey): Map<string, FieldDef> {
   return new Map(objects[object].fields.map((f) => [f.key, f]));
 }
 
-const HIDDEN = new Set(["id", "owner_id", "created_by", "custom", "tenant_id", "deleted_at", "deleted_by"]);
+const HIDDEN = new Set(["id", "owner_id", "created_by", "custom", "tenant_id", "deleted_at", "deleted_by", "rule_email_key", "rule_city_present"]);
 // 列名 → 接口字段名，每类对象只算一次（列表每行每列都要查，热点路径）。
 const apiNames = new Map<ObjectKey, Map<string, string>>();
 function apiNameOf(object: ObjectKey, column: string): string {
@@ -50,13 +52,13 @@ export function toApi(object: ObjectKey, r: RawRow): Record<string, unknown> {
   return out;
 }
 
-export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: ListQuery) {
+export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: ListQuery, snapshotCount?: SnapshotCount) {
   const def = objects[object];
   const fields = fieldsOf(object);
   let base = loose(trx)
     .selectFrom(def.table)
     .where("deleted_at", "is", null)
-    .where(viewFilter(auth, object) as never);
+    .where(listViewFilter(auth, object) as never);
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
   if (q.q) {
     const pattern = `%${q.q.replace(/[%_\\]/g, "\\$&")}%`;
@@ -74,6 +76,7 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
     base = Array.isArray(v) ? base.where(column, "in", v.length ? v : [null]) : v === null ? base.where(column, "is", null) : base.where(column, "=", v);
   }
   const customTerms = Object.entries(q.custom ?? {});
+  let customLookup: { field: string; term: string } | undefined;
   if (customTerms.length) {
     const [field, value] = customTerms[0];
     if (
@@ -82,14 +85,7 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
       Buffer.byteLength(field) <= 128 &&
       (value === null || ["string", "number", "boolean"].includes(typeof value))
     ) {
-      base = base.where(
-        "id",
-        "in",
-        sql`(
-        SELECT lead_id FROM app.lead_custom_filter_terms
-        WHERE field_key = ${field} AND term = app.lead_custom_term(${JSON.stringify(value)}::jsonb)
-      )`,
-      );
+      customLookup = { field, term: JSON.stringify(value) };
     }
     // 摘要相同只是候选，仍以原 JSONB 条件为准；多条件或复杂值保持原路径。
     base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
@@ -101,19 +97,55 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
   // 取页和计数分两条：count(*) OVER () 会把所有命中行（含宽的 custom 列）读出来再排序，1 万行时慢 500 倍；
   // 分开后取页走 (tenant_id, 排序列, id) 索引只读 pageSize 行，计数走仅索引扫描。
   const sortField = fields.get(key);
+  const scopedLeads = object === "leads" && auth.rules?.some((r) => r.object === "leads" && r.ops.view);
+  let candidateMatch = false;
+  if (customLookup && auth.tenantId) {
+    const { field, term } = customLookup;
+    const seeds = loose(trx)
+      .selectFrom("app.lead_custom_filter_terms")
+      .select("lead_id")
+      .where("tenant_id", "=", auth.tenantId)
+      .where("field_key", "=", field)
+      .where("term", "=", sql`app.lead_custom_term(${term}::jsonb)`);
+    const probeQuery =
+      scopedLeads && !sortField?.relation
+        ? loose(trx)
+            .selectFrom(seeds.limit(MAX_LATERAL_LEAD_MATCHES + 1).as("lead_candidates"))
+            .select(sql<number>`count(*)`.as("n"))
+        : undefined;
+    const probeCount = probeQuery ? async () => Number((await probeQuery.executeTakeFirstOrThrow()).n) : undefined;
+    const probe = probeQuery && probeCount ? await (snapshotCount ? snapshotCount.read(trx, auth, probeQuery.compile(), probeCount) : probeCount()) : undefined;
+    if (probe !== undefined && probe <= MAX_LATERAL_LEAD_MATCHES) {
+      // 少量索引候选逐条按主键回表；权限及精确 JSONB 比较仍在原谓词内。
+      // OFFSET 0 防止规划器把内查拉平为公司宽表扫描；热点值保持普通半连接。
+      const record = base.whereRef(`${def.table}.id`, "=", "search_seeds.lead_id").selectAll().offset(0).as("matched_record");
+      candidateMatch = true;
+      base = loose(trx)
+        .selectFrom(seeds.as("search_seeds"))
+        .innerJoinLateral(record, (join) => join.onTrue());
+    } else {
+      base = base.where("id", "in", seeds);
+    }
+  }
   const order = sortField?.relation ? visibleRef(trx, auth, def, sortField) : col;
   const offset = (q.page - 1) * q.pageSize;
-  const rows = (await base
-    .selectAll()
-    .orderBy(order, desc ? "desc" : "asc")
-    .orderBy("id", desc ? "desc" : "asc")
-    .limit(q.pageSize)
-    .offset(offset)
+  const countQuery = base.select(sql<string>`count(*)`.as("n"));
+  const count = async () => Number(((await countQuery.executeTakeFirst()) as { n: string }).n);
+  // 只有确实挂了范围规则的线索查询才需要复用精确计数。关联标签和权限仍逐请求验证。
+  const reuse = snapshotCount && scopedLeads;
+  const known = reuse ? await snapshotCount.read(trx, auth, countQuery.compile(), count) : undefined;
+  if (known !== undefined && offset >= known) return { rows: [] as RawRow[], total: known };
+  const limit = known === undefined ? q.pageSize : Math.min(q.pageSize, known - offset);
+  const reverse = known !== undefined && known - offset - limit < offset;
+  const direction = desc !== reverse ? "desc" : "asc";
+  const rows = (await (candidateMatch ? base.selectAll("matched_record") : base.selectAll())
+    .orderBy(order, direction)
+    .orderBy("id", direction)
+    .limit(limit)
+    .offset(reverse ? known - offset - limit : offset)
     .execute()) as RawRow[];
-  const total =
-    rows.length > 0 && rows.length < q.pageSize
-      ? offset + rows.length
-      : Number(((await base.select(sql<string>`count(*)`.as("n")).executeTakeFirst()) as { n: string }).n);
+  if (reverse) rows.reverse();
+  const total = known ?? (rows.length > 0 && rows.length < q.pageSize ? offset + rows.length : await count());
   return { rows, total };
 }
 
