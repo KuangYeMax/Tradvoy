@@ -9,6 +9,7 @@ import type { Trx } from "../../db/tx.ts";
 import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
 import { leadWordSearch } from "./lead-word-search.ts";
 import { relatedCompanySearch } from "./related-company-search.ts";
+import { contactWordSearch } from "./contact-word-search.ts";
 import { contactSearch } from "./contact-search.ts";
 import { indexableName, MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram, namePattern } from "./name-search.ts";
 import { opportunitySourceCount, searchedStageTotals, shareRelatedStageTotals, stageRead, stageTotals, type RelatedStageRow } from "./opportunity-read.ts";
@@ -65,7 +66,7 @@ async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
   const def = objects[object];
   const fields = fieldsOf(object);
   const telephone = q.q ? contactSearch(object, q.q) : undefined;
-  const linked = q.q && !telephone ? relatedCompanySearch(trx, auth, object, q.q) : undefined;
+  const linked = q.q && !telephone ? (object === "contacts" ? contactWordSearch(trx, auth, q.q) : relatedCompanySearch(trx, auth, object, q.q)) : undefined;
   let base = loose(trx)
     .selectFrom(def.table)
     .where("deleted_at", "is", null)

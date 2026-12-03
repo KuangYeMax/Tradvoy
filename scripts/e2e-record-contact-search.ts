@@ -28,7 +28,9 @@ try {
             email: `test-${width}@parity.example`,
             phone: `0086 010 1234 ${width === 1440 ? "1440" : "0390"}`,
             source: "website",
-            ...(object === "contacts" ? { companyId, gender: "unknown" } : { company: "野杉勘探", website: `https://geodemo${width}.example` }),
+            ...(object === "contacts"
+              ? { companyId, gender: "unknown", linkedin: `https://linkedin.example/team/BoreFriend${width}` }
+              : { company: "野杉勘探", website: `https://geodemo${width}.example` }),
           },
         });
         assert.equal(r.status(), 201, await r.text());
@@ -65,6 +67,14 @@ try {
           await search(`geodemo${width} 不相关`);
           await row.waitFor({ state: "hidden" });
           await search(`野杉 geodemo${width}`);
+          await row.waitFor();
+        }
+        if (object === "contacts") {
+          await search(`BoreFriend${width}，原版`);
+          await row.waitFor();
+          await search(`BoreFriend${width} 错误公司`);
+          await row.waitFor({ state: "hidden" });
+          await search(`原版 BoreFriend${width}`);
           await row.waitFor();
         }
         console.log(`✓ ${object} ${width}px：列表实际按邮件和格式化电话找到客户，无匹配时不显示`);
