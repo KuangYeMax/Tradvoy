@@ -46,7 +46,7 @@ export function FilterPanel({ object, state, set, onClose }: Props & { onClose: 
       <div className="text-sm font-medium">{t("records.filterPanel.title")}</div>
       <Input
         autoFocus
-        placeholder={t("records.filterPanel.keywordPh")}
+        placeholder={t(object === "leads" || object === "contacts" ? "records.filterPanel.contactKeywordPh" : "records.filterPanel.keywordPh")}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && (set({ q, filter: f }), onClose())}

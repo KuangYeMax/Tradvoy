@@ -9141,10 +9141,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -9820,10 +9820,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -10582,10 +10582,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -11261,10 +11261,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -12023,10 +12023,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -12702,10 +12702,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -13965,10 +13965,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -14758,10 +14758,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -15520,10 +15520,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },
@@ -16199,10 +16199,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "按名称模糊搜"
+              "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码"
             },
             "required": false,
-            "description": "按名称模糊搜",
+            "description": "按名称模糊搜；线索和联系人也可用邮箱或电话号码",
             "name": "q",
             "in": "query"
           },

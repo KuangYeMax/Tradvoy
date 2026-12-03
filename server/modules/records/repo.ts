@@ -7,6 +7,7 @@ import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
+import { contactSearch } from "./contact-search.ts";
 import { indexableName, MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram, namePattern } from "./name-search.ts";
 import { opportunitySourceCount, searchedStageTotals, stageRead, stageTotals } from "./opportunity-read.ts";
 
@@ -65,12 +66,13 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     .where("deleted_at", "is", null)
     .where(listViewFilter(auth, object) as never);
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
-  if (q.q) {
-    const pattern = namePattern(q.q);
+  const contact = q.q ? contactSearch(object, q.q) : undefined;
+  if (contact) base = base.where(contact.exact);
+  else if (q.q) {
     if (object === "leads" && indexableName(q.q)) {
       base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${nameGram(q.q)})`);
     }
-    base = base.where("name", "ilike", pattern);
+    base = base.where("name", "ilike", namePattern(q.q));
   }
   for (const [k, v] of Object.entries(q.filter ?? {})) {
     const f = fields.get(k);
@@ -93,7 +95,22 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     // 摘要相同只是候选，仍以原 JSONB 条件为准；多条件或复杂值保持原路径。
     base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
   }
-  return { base, customLookup };
+  if (contact) {
+    // 由租户索引取得候选，逐条按主键回表；内层保留精确匹配、软删、权限及其它筛选。
+    const matched = base
+      .whereRef(`${def.table}.tenant_id`, "=", "lookup_seed.tenant_id")
+      .whereRef(`${def.table}.id`, "=", "lookup_seed.record_id")
+      .selectAll()
+      .offset(0)
+      .as("lookup_record");
+    return {
+      base: loose(trx)
+        .selectFrom(sql`${contact.candidates}`.as("lookup_seed"))
+        .innerJoinLateral(matched, (j) => j.onTrue()) as unknown as typeof base,
+      lookup: true,
+    };
+  }
+  return { base, customLookup, lookup: false };
 }
 
 async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undefined, base: ReturnType<typeof filtered>["base"]) {
@@ -118,7 +135,7 @@ async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undef
 export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: ListQuery, snapshotCount?: SnapshotCount) {
   const def = objects[object];
   const fields = fieldsOf(object);
-  const { base: initial, customLookup } = filtered(trx, auth, object, q);
+  const { base: initial, customLookup, lookup } = filtered(trx, auth, object, q);
   let base = initial;
   const desc = q.sort ? q.sort.startsWith("-") : true;
   const key = q.sort?.replace(/^-/, "") || "updatedAt";
@@ -164,7 +181,7 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
       candidateMatch = true;
     }
   }
-  const order = sortField?.relation ? visibleRef(trx, auth, def, sortField) : col;
+  const order = sortField?.relation ? visibleRef(trx, auth, def, sortField, lookup ? "lookup_record" : undefined) : col;
   const offset = (q.page - 1) * q.pageSize;
   const countQuery = base.select(sql<string>`count(*)`.as("n"));
   const count = async () => Number(((await countQuery.executeTakeFirst()) as { n: string }).n);
@@ -180,7 +197,7 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
   const limit = known === undefined ? q.pageSize : Math.min(q.pageSize, known - offset);
   const reverse = known !== undefined && known - offset - limit < offset;
   const direction = desc !== reverse ? "desc" : "asc";
-  const rows = (await (candidateMatch ? base.selectAll("matched_record") : base.selectAll())
+  const rows = (await (lookup ? base.selectAll("lookup_record") : candidateMatch ? base.selectAll("matched_record") : base.selectAll())
     .orderBy(order, direction)
     .orderBy("id", direction)
     .limit(limit)
@@ -217,8 +234,8 @@ export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: 
   }
   const hasAmount = fieldsOf(object).has("amount");
   // 隐藏的关联在数据库里就并入空组，不把原始标识符传出。
-  const value = f.relation ? visibleRef(trx, auth, objects[object], f) : sql.ref(f.column);
-  const { base } = filtered(trx, auth, object, q);
+  const { base, lookup } = filtered(trx, auth, object, q);
+  const value = f.relation ? visibleRef(trx, auth, objects[object], f, lookup ? "lookup_record" : undefined) : sql.ref(f.column);
   const search = object === "opportunities" && !f.relation ? await smallOpportunitySearch(trx, auth, q.q, base) : undefined;
   const aggregate = (search ?? base)
     .select([sql<string | null>`(${value})::text`.as("value"), sql<string>`count(*)`.as("count")])
@@ -243,9 +260,9 @@ function collectGroups(
 }
 
 /** 按关系字段筛选或排序时，使用和响应相同的可见值，不能以隐藏引用参与排序或计数。 */
-function visibleRef(trx: Trx, auth: Auth, source: (typeof objects)[ObjectKey], field: FieldDef) {
+function visibleRef(trx: Trx, auth: Auth, source: (typeof objects)[ObjectKey], field: FieldDef, qualifier = source.table) {
   const target = field.relation!;
-  const col = sql.ref(`${source.table}.${field.column}`);
+  const col = sql.ref(`${qualifier}.${field.column}`);
   const readable = loose(trx)
     .selectFrom(objects[target].table)
     .select("id")
