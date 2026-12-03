@@ -11,7 +11,8 @@ import { Icon } from "../ui/icons";
 import { N } from "../ui/noco.gen";
 import { Popover } from "../ui/popover";
 import { Activity, LoadMore } from "./activity";
-import { AddressRow, FieldRow, InfoCard } from "./aside";
+import { FieldRow, InfoCard } from "./aside";
+import { AddressRow } from "./address-editor";
 import { fieldOf, isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
 import { useInfiniteList, useList, useRecord, useRecordMutations, type Labels, type Row } from "./data";
 import { OpportunityContacts } from "./OpportunityContacts";
@@ -184,7 +185,7 @@ function CompanyFields({ id, fields }: { id: string; fields: string[] }) {
     <>
       {fields.map((k) =>
         k === "_address" ? (
-          <AddressRow key={k} object="companies" row={company} labels={q.data?.labels} canEdit />
+          <AddressRow key={k} object="companies" row={company} canEdit />
         ) : (
           <FieldRow key={k} object="companies" row={company} labels={q.data?.labels} k={k} canEdit />
         ),
@@ -287,7 +288,9 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
                     <InfoCard key={c.title} title={t(c.title)}>
                       {c.fields.map((k) =>
                         k === "_address" ? (
-                          <AddressRow key={k} object={object} row={row} labels={labels} canEdit />
+                          object === "leads" || object === "companies" ? (
+                            <AddressRow key={k} object={object} row={row} canEdit />
+                          ) : null
                         ) : (
                           <FieldRow key={k} object={object} row={row} labels={labels} k={k} canEdit />
                         ),
