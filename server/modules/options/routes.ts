@@ -1,5 +1,6 @@
 // 选项字典：读取、管理员改显示名及排序（S-13、S-16、S-23）。归档、合并和赢率另做。
 import type { Selectable } from "kysely";
+import { optionColors } from "../../../shared/option-color.ts";
 import { localeCodes } from "../../../shared/locales.ts";
 import type { DB } from "../../db/schema.ts";
 import { audit, diff } from "../audit/audit.ts";
@@ -8,7 +9,7 @@ import { requireAdmin, requireTenant } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import { body, defineRoute, json, z } from "../../http/openapi.ts";
-import { inTenant } from "../../db/tx.ts";
+import { inTenant, type Trx } from "../../db/tx.ts";
 import { moveOption } from "./order.ts";
 import type { Deps } from "../deps.ts";
 
@@ -21,6 +22,7 @@ export const Option = z
     label: z.string(),
     labels: z.record(z.string(), z.string()),
     color: z.string(),
+    colorOverride: z.enum(optionColors).optional(),
     sort: z.number(),
     builtin: z.boolean(),
     kind: z.string(),
@@ -29,8 +31,14 @@ export const Option = z
   })
   .openapi("Option");
 
-const COLS = ["id", "set_key", "key", "label", "labels", "color", "sort", "builtin", "kind", "probability", "archived_at"] as const;
+const COLS = ["id", "set_key", "key", "label", "labels", "color", "color_override", "sort", "builtin", "kind", "probability", "archived_at"] as const;
 type OptionRow = Pick<Selectable<DB["app.options"]>, (typeof COLS)[number]>;
+
+async function lockOption(trx: Trx, tenantId: string, id: string) {
+  const option = await trx.selectFrom("app.options").select(COLS).where("tenant_id", "=", tenantId).where("id", "=", id).forUpdate().executeTakeFirst();
+  if (!option) throw new AppError("NOT_FOUND");
+  return option;
+}
 
 const toOption = (r: OptionRow): z.infer<typeof Option> => ({
   id: r.id,
@@ -39,6 +47,7 @@ const toOption = (r: OptionRow): z.infer<typeof Option> => ({
   label: r.label,
   labels: r.labels,
   color: r.color,
+  ...(r.color_override !== null && { colorOverride: r.color_override }),
   sort: r.sort,
   builtin: r.builtin,
   kind: r.kind,
@@ -108,6 +117,18 @@ const reorder = defineRoute({
   responses: { 200: json(z.object({ changed: z.boolean() })) },
 });
 
+const recolor = defineRoute({
+  method: "patch",
+  path: "/v1/options/{id}/color",
+  tags: ["业务配置"],
+  summary: "管理员为可配置选项指定主题颜色，null 恢复默认色",
+  request: {
+    params: z.object({ id: z.uuid() }),
+    ...body(z.strictObject({ color: z.enum(optionColors).nullable() })),
+  },
+  responses: { 200: json(z.object({ data: Option })) },
+});
+
 export function optionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireTenant(c);
@@ -146,19 +167,38 @@ export function optionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     return c.json({ changed }, 200);
   });
 
+  app.openapi(recolor, async (c) => {
+    const auth = requireAdmin(c);
+    const { id } = c.req.valid("param");
+    const { color } = c.req.valid("json");
+    const option = await inTenant(db, auth, async (trx) => {
+      const locked = await lockOption(trx, auth.tenantId, id);
+      if (locked.builtin || locked.key === "other") throw new AppError("FORBIDDEN");
+      if (locked.color_override === color) return locked;
+      const updated = await trx
+        .updateTable("app.options")
+        .set({ color_override: color })
+        .where("id", "=", id)
+        .where("tenant_id", "=", auth.tenantId)
+        .returning(COLS)
+        .executeTakeFirstOrThrow();
+      await audit(
+        trx,
+        auth,
+        { action: "option.recolor", object: "options", recordId: id, changes: { colorOverride: [locked.color_override, color] } },
+        c.var.requestId,
+      );
+      return updated;
+    });
+    return c.json({ data: toOption(option) }, 200);
+  });
+
   app.openapi(rename, async (c) => {
     const auth = requireAdmin(c);
     const { id } = c.req.valid("param");
     const input = c.req.valid("json");
     const current = await inTenant(db, auth, async (trx) => {
-      const locked = await trx
-        .selectFrom("app.options")
-        .select(COLS)
-        .where("id", "=", id)
-        .where("tenant_id", "=", auth.tenantId)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!locked) throw new AppError("NOT_FOUND");
+      const locked = await lockOption(trx, auth.tenantId, id);
       const label = input.label === undefined ? locked.label : (input.label ?? "");
       const labels = { ...locked.labels };
       for (const [locale, name] of Object.entries(input.labels ?? {})) {
