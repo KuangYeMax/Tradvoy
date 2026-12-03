@@ -148,6 +148,8 @@
    "roleFor": "{{name}} 的商机角色"
   },
   "detail": {
+   "editAddress": "编辑地址",
+   "addressSaveFailed": "地址保存失败，请重试",
    "notAvailable": "记录不存在或无权查看",
    "loading": "正在加载记录…",
    "contactRemovedNamed": "已从商机移除联系人「{{name}}」",
