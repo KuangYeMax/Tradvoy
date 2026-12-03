@@ -626,13 +626,17 @@
           },
           "hasAccount": {
             "type": "boolean"
+          },
+          "requiresExistingPassword": {
+            "type": "boolean"
           }
         },
         "required": [
           "tenantName",
           "email",
           "roleKey",
-          "hasAccount"
+          "hasAccount",
+          "requiresExistingPassword"
         ]
       },
       "RolePage": {

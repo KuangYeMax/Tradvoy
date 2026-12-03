@@ -1,18 +1,21 @@
 // 邀请加入（A-03）：管理员按邮箱发邀请并选角色；链接一次有效、7 天过期；可重发、撤销、复制链接。
-// 公开接口：凭令牌查看邀请、接受邀请（新账号设姓名和密码；已有账号须先登录）。
+// 公开接口：凭令牌查看邀请、接受邀请（新账号设姓名和密码；已有账号通常先登录，无活跃公司的老账号用原密码）。
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { setCookie } from "hono/cookie";
 import { sql } from "kysely";
+import { clientMeta } from "../../http/client.ts";
+import { releaseLogin, reserveLogin } from "../../http/limits.ts";
 import { config } from "../../config.ts";
 import { requireAdmin } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import { body, defineRoute, json, Ok, pageOf, Paging, z } from "../../http/openapi.ts";
-import { hashPassword, newToken, tokenHash } from "../../http/secrets.ts";
+import { hashPassword, newToken, tokenHash, verifyPassword } from "../../http/secrets.ts";
 import { asUser, inTenant, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import { assertPassword, policyOf } from "../auth/password-policy.ts";
 import type { Deps } from "../deps.ts";
+import { lockInvitationLifecycle } from "./lifecycle.ts";
 
 const tags = ["用户与角色"];
 const Invitation = z
@@ -71,7 +74,13 @@ const peek = defineRoute({
   public: true,
   summary: "凭链接查看邀请",
   request: body(z.object({ token: Token })),
-  responses: { 200: json(z.object({ tenantName: z.string(), email: z.string(), roleKey: z.string(), hasAccount: z.boolean() }).openapi("InvitationPeek")) },
+  responses: {
+    200: json(
+      z
+        .object({ tenantName: z.string(), email: z.string(), roleKey: z.string(), hasAccount: z.boolean(), requiresExistingPassword: z.boolean() })
+        .openapi("InvitationPeek"),
+    ),
+  },
 });
 const accept = defineRoute({
   method: "post",
@@ -84,6 +93,13 @@ const accept = defineRoute({
 });
 
 async function issue(trx: Trx, tenantId: string, invitedBy: string, email: string, roleId: string) {
+  const member = await trx
+    .selectFrom("app.memberships as m")
+    .innerJoin("app.users as u", "u.id", "m.user_id")
+    .select("u.id")
+    .where("u.email", "=", email)
+    .executeTakeFirst();
+  if (member) throw new AppError("ALREADY_MEMBER");
   const { token, hash } = newToken();
   const row = await trx
     .insertInto("app.invitations")
@@ -133,13 +149,7 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireAdmin(c);
     const { email, roleId } = c.req.valid("json");
     const out = await inTenant(db, auth, async (trx) => {
-      const member = await trx
-        .selectFrom("app.memberships as m")
-        .innerJoin("app.users as u", "u.id", "m.user_id")
-        .select("u.id")
-        .where("u.email", "=", email)
-        .executeTakeFirst();
-      if (member) throw new AppError("ALREADY_MEMBER");
+      await lockInvitationLifecycle(trx, auth.tenantId);
       const res = await issue(trx, auth.tenantId, auth.userId, email, roleId);
       await audit(trx, auth, { action: "invitation.create", object: "invitations", recordId: res.invitation.id, changes: { email, roleId } }, c.var.requestId);
       return res;
@@ -151,6 +161,7 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireAdmin(c);
     const { id } = c.req.valid("param");
     const out = await inTenant(db, auth, async (trx) => {
+      await lockInvitationLifecycle(trx, auth.tenantId);
       const old = await trx
         .updateTable("app.invitations")
         .set({ revoked_at: new Date() })
@@ -187,12 +198,19 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(peek, async (c) => {
     const { token } = c.req.valid("json");
     const r = (
-      await sql<{ tenant_name: string; email: string; role_key: string; has_account: boolean }>`SELECT * FROM app.invitation_peek(${tokenHash(token)})`.execute(
-        db,
-      )
+      await sql<{
+        tenant_name: string;
+        email: string;
+        role_key: string;
+        has_account: boolean;
+        requires_existing_password: boolean;
+      }>`SELECT * FROM app.invitation_peek(${tokenHash(token)})`.execute(db)
     ).rows[0];
     if (!r) throw new AppError("INVITATION_INVALID");
-    return c.json({ tenantName: r.tenant_name, email: r.email, roleKey: r.role_key, hasAccount: r.has_account }, 200);
+    return c.json(
+      { tenantName: r.tenant_name, email: r.email, roleKey: r.role_key, hasAccount: r.has_account, requiresExistingPassword: r.requires_existing_password },
+      200,
+    );
   });
 
   app.openapi(accept, async (c) => {
@@ -201,9 +219,18 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = c.var.auth;
     const userId = auth?.userId ?? null;
     const session = userId ? null : newToken();
+    const recovery =
+      !userId && password
+        ? (await sql<{ email: string; password_hash: string | null }>`SELECT * FROM app.invitation_recovery_lookup(${digest})`.execute(db)).rows[0]
+        : undefined;
+    const keys = recovery ? await reserveLogin(db, clientMeta(c).ip ?? "unknown", recovery.email) : null;
+    if (recovery && !(await verifyPassword(password!, recovery.password_hash))) throw new AppError("AUTH_WRONG_PASSWORD");
+
     const r = await asUser(db, userId, async (trx) => {
       let hash: string | null = null;
-      if (password) {
+      if (password && !recovery && !userId) {
+        // 注册规则仍与目标公司状态一起锁定；恢复原账号的摘要校验不占数据库连接。
+        await sql`SELECT app.invitation_lock_for_accept(${digest})`.execute(trx);
         const registration = (await sql<{ policy: unknown }>`SELECT policy FROM app.invitation_registration_policy(${digest})`.execute(trx)).rows[0];
         if (registration) {
           assertPassword(password, policyOf({ passwordPolicy: registration.policy }));
@@ -211,15 +238,15 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
         }
       }
       const accepted = (
-        await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(${digest}, ${name ?? null}, ${hash})`.execute(trx)
+        await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(
+          ${digest}, ${name ?? null}, ${hash}, ${recovery?.password_hash ?? null}, ${session?.hash ?? null}, ${config.session.ttlSeconds}
+        )`.execute(trx)
       ).rows[0];
-      // 与接受邀请共用事务：公司状态锁覆盖会话写入；任一步失败都不消耗邀请。
-      if (session) {
-        await sql`SELECT * FROM app.session_open(${accepted.user_id}, ${session.hash}, ${config.session.ttlSeconds})`.execute(trx);
-      } else if (auth?.sessionHash) {
+      if (auth?.sessionHash) {
         const switched = await sql<{ ok: boolean }>`SELECT app.session_switch(${auth.sessionHash}, ${accepted.tenant_id}) AS ok`.execute(trx);
         if (!switched.rows[0]?.ok) throw new AppError("AUTH_REQUIRED");
       }
+      if (keys) await releaseLogin(trx, keys);
       return accepted;
     });
     if (session) {

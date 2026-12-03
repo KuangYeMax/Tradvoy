@@ -10,6 +10,7 @@ import { inTenant } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import { assertPassword, policyOf } from "../auth/password-policy.ts";
 import type { Deps } from "../deps.ts";
+import { lockInvitationLifecycle } from "../invitations/lifecycle.ts";
 
 const tags = ["用户与角色"];
 const Member = z
@@ -237,8 +238,23 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const { userId } = c.req.valid("param");
     if (userId === auth.userId) throw new AppError("CANNOT_REMOVE_SELF");
     await inTenant(db, auth, async (trx) => {
+      await lockInvitationLifecycle(trx, auth.tenantId);
+      const member = await trx
+        .selectFrom("app.memberships as m")
+        .innerJoin("app.users as u", "u.id", "m.user_id")
+        .select("u.email")
+        .where("m.user_id", "=", userId)
+        .executeTakeFirst();
+      if (!member) throw new AppError("NOT_FOUND");
       const r = await trx.deleteFrom("app.memberships").where("user_id", "=", userId).executeTakeFirst();
       if (!r.numDeletedRows) throw new AppError("NOT_FOUND");
+      await trx
+        .updateTable("app.invitations")
+        .set({ revoked_at: new Date() })
+        .where("email", "=", member.email)
+        .where("accepted_at", "is", null)
+        .where("revoked_at", "is", null)
+        .execute();
       await audit(trx, auth, { action: "member.remove", object: "members", recordId: userId }, c.var.requestId);
     });
     return c.json({ ok: true as const }, 200);
