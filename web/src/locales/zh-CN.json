@@ -1,5 +1,11 @@
 {
  "optionConfig": {
+  "order": "顺序",
+  "moveUp": "上移 {{name}}",
+  "moveDown": "下移 {{name}}",
+  "orderHelp": "拖动左侧手柄，或用上下按钮调整顺序。",
+  "orderSaved": "选项顺序已保存",
+  "orderFailed": "无法保存选项顺序",
   "settings": "系统设置",
   "title": "选项配置",
   "desc": "管理线索、公司和商机的状态、阶段、原因和角色。",
