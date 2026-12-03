@@ -11,6 +11,7 @@ import { Field, Input, Textarea } from "../ui/primitives";
 import { fieldOf } from "./config";
 import { useRecordMutations, type Row } from "./data";
 import { FieldInput, fromApi } from "./editors";
+import { AddressPlaceSearch } from "./place-search";
 import { useLocked } from "./status";
 import { SubdivisionChoice, subdivisionName, useSubdivisions } from "./subdivision";
 
@@ -106,6 +107,7 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
                     {popupHost && (
                       <OverlayHost.Provider value={popupHost}>
                         <fieldset className="grid gap-3 p-3" disabled={patch.isPending}>
+                          <AddressPlaceSearch onPick={(place) => setDraft((prev) => ({ ...prev, country: place.country, state: place.state ?? "" }))} />
                           <Field label={d.field("country", object)}>
                             <FieldInput
                               field={fieldOf(object, "country")}
