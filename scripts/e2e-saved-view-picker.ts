@@ -59,6 +59,19 @@ try {
       assert.equal((await temporaryResult).status(), 200);
       await viewer.getByText("调整尚未保存，刷新会恢复保存的版本。可用「另存为视图」保留调整。").waitFor();
       assert.equal(viewer.url(), active.href);
+      const requests: string[] = [];
+      const watchWrites = (r: { method(): string; url(): string }) => {
+        if (new URL(r.url()).pathname.startsWith("/v1/views") && r.method() !== "GET") requests.push(r.method());
+      };
+      viewer.on("request", watchWrites);
+      const checked = viewer.waitForResponse((r) => new URL(r.url()).pathname === "/v1/views/" + safe);
+      await viewer.getByRole("button", { name: "放弃临时修改", exact: true }).click();
+      assert.equal((await checked).status(), 200);
+      await viewer.getByText("当前视图：正常保存视图", { exact: true }).waitFor();
+      assert.equal(await viewer.getByRole("button", { name: "放弃临时修改", exact: true }).count(), 0);
+      assert.equal(viewer.url(), active.href);
+      assert.deepEqual(requests, []);
+      viewer.off("request", watchWrites);
       const fresh = viewer.waitForResponse((r) => new URL(r.url()).pathname === "/v1/views/" + safe);
       const filtered = viewer.waitForResponse((r) => {
         const u = new URL(r.url());
@@ -89,6 +102,19 @@ try {
       viewer.off("request", watchRecords);
       await viewer.getByRole("button", { name: "返回普通列表", exact: true }).click();
       await viewer.waitForURL(new URL("/leads", base).href);
+      const sharedAgain = await owner.request.patch(new URL("/v1/views/" + safe, base).href, { headers, data: { visibility: "company" } });
+      assert.equal(sharedAgain.status(), 200);
+      await viewer.goto(active.href);
+      await viewer.getByText("当前视图：正常保存视图", { exact: true }).waitFor();
+      await viewer.keyboard.press("/");
+      await keyword.fill("再做临时修改");
+      await keyword.press("Enter");
+      const discard = viewer.getByRole("button", { name: "放弃临时修改", exact: true });
+      await discard.waitFor();
+      assert.equal((await owner.request.patch(new URL("/v1/views/" + safe, base).href, { headers, data: { visibility: "private" } })).status(), 200);
+      await discard.click();
+      await viewer.getByText("这个保存视图已不可用或无权使用，未加载其筛选。").waitFor();
+      console.log(`✓ ${width}px：放弃临时修改重新确认权限，不写入，撤回时不恢复旧配置`);
       const restored = await owner.request.patch(new URL("/v1/views/" + safe, base).href, { headers, data: { visibility: "company" } });
       assert.equal(restored.status(), 200);
       console.log(`✓ ${width}px：受限不应用，刷新恢复真实筛选；撤销共享后刷新无记录请求`);
