@@ -96,6 +96,7 @@
    "saveViewSoon": "Saved views ship in M1B"
   },
   "filterPanel": {
+   "contactKeywordPh": "Search by name, email or phone",
    "title": "Filter",
    "keyword": "Keyword",
    "keywordPh": "Search by name…",

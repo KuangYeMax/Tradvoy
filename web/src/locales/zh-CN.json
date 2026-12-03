@@ -96,6 +96,7 @@
    "saveViewSoon": "保存视图随 M1B 交付"
   },
   "filterPanel": {
+   "contactKeywordPh": "搜索名称、邮箱或电话",
    "title": "筛选",
    "keyword": "关键词",
    "keywordPh": "按名称搜索…",
