@@ -65,7 +65,10 @@ it("热门公司短词不截断联系人搜索；联系人与关联公司权限�
     expect(r.status, await r.clone().text()).toBe(200);
     return j<{ data: unknown[]; meta: { total: number } }>(r);
   };
-  expect((await load(owner, url)).meta.total).toBe(270);
+  const peer = await as("a", "sales-manager");
+  const external = await as("b", "admin");
+  const repeated = await Promise.all([load(owner, url), load(peer, url), load(external, url), load(owner, url + "&scope=mine")]);
+  expect(repeated.map((r) => r.meta.total)).toEqual([270, 270, 0, 263]);
   expect((await load(owner, url + "&page=14")).data).toHaveLength(10);
   expect((await load(who, url)).meta.total).toBe(7);
   const group = await owner.get("/v1/records/contacts/groups?" + new URLSearchParams({ q: "石径", by: "companyId" }));
@@ -75,4 +78,25 @@ it("热门公司短词不截断联系人搜索；联系人与关联公司权限�
   expect((await hidden.get("/v1/records/companies/" + company)).status).toBe(404);
   expect((await load(hidden, "/v1/records/contacts")).meta.total).toBeGreaterThanOrEqual(270);
   expect((await load(hidden, url)).meta.total).toBe(0);
+
+  const mixed = new URLSearchParams({ q: "石径 17", pageSize: "2", page: "6" });
+  const reversed = new URLSearchParams(mixed);
+  reversed.set("q", "17 石径");
+  const mixedResult = await load(owner, "/v1/records/contacts?" + mixed);
+  expect(mixedResult.meta.total).toBe(13);
+  expect(mixedResult.data).toHaveLength(2);
+  expect(await load(owner, "/v1/records/contacts?" + reversed)).toEqual(mixedResult);
+  const sparse = new URLSearchParams({ q: "演示联系人 217" });
+  const sparsePath = "/v1/records/contacts?" + sparse;
+  expect((await load(peer, sparsePath)).meta.total).toBe(1);
+  expect((await load(who, sparsePath)).meta.total).toBe(0);
+  const companyMatch = new URLSearchParams({ q: "石径 217" });
+  const companyPath = "/v1/records/contacts?" + companyMatch;
+  expect((await load(peer, companyPath)).meta.total).toBe(1);
+  expect((await load(hidden, companyPath)).meta.total).toBe(0);
+  expect((await owner.patch("/v1/records/companies/" + company, { name: "岩巷公司" })).status).toBe(200);
+  expect((await load(owner, url)).meta.total).toBe(0);
+  expect((await load(peer, url)).meta.total).toBe(0);
+  expect((await load(peer, companyPath)).meta.total).toBe(0);
+  expect((await load(peer, url.replace(encodeURIComponent("石径"), encodeURIComponent("岩巷")))).meta.total).toBe(270);
 });

@@ -1,6 +1,7 @@
 // 只复用同一 PostgreSQL 可见快照下的精确 SQL 聚合值，不复用记录或权限判定。
 import { createHash } from "node:crypto";
 import { snapshotOf, type Trx } from "../../db/tx.ts";
+import { canReadAll } from "./scope.ts";
 import type { Auth } from "../../http/env.ts";
 
 const MAX_ENTRIES = 128;
@@ -42,4 +43,26 @@ export class SnapshotAggregate<T> {
   }
 }
 
-export class SnapshotCount extends SnapshotAggregate<number> {}
+class ContactSearchIds extends SnapshotAggregate<string[]> {
+  readAll(trx: Trx, auth: Auth, query: Query, compute: () => Promise<string[]>): Promise<string[]> {
+    return this.readInScope(trx, auth.tenantId, ["exact-contact-keys"], query, compute);
+  }
+}
+
+const canShareContactSearch = (auth: Auth) => canReadAll(auth, "contacts") && canReadAll(auth, "companies");
+
+export class SnapshotCount extends SnapshotAggregate<number> {
+  private readonly contactIds = new ContactSearchIds();
+
+  contactSearch(trx: Trx, auth: Auth, query: Query, compute: () => Promise<number>, allowShared: boolean): Promise<number> {
+    if (allowShared && canShareContactSearch(auth)) {
+      return this.readInScope(trx, auth.tenantId, ["all-contact-search-with-company"], query, compute);
+    }
+    return this.read(trx, auth, query, compute);
+  }
+
+  contactKeys(trx: Trx, auth: Auth, query: Query, compute: () => Promise<string[]>, allowShared: boolean): Promise<string[]> {
+    if (allowShared && canShareContactSearch(auth)) return this.contactIds.readAll(trx, auth, query, compute);
+    return this.contactIds.read(trx, auth, query, compute);
+  }
+}

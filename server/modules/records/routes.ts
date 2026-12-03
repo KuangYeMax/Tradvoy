@@ -86,7 +86,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     responses: { 200: json(z.object({ data: z.array(TimelineEntry), meta: z.object({ page: z.number(), pageSize: z.number() }) })) },
   });
 
-  const snapshotCount = object === "leads" ? new SnapshotCount() : undefined;
+  const snapshotCount = object === "leads" || object === "contacts" ? new SnapshotCount() : undefined;
   app.openapi(list, async (c) => {
     const auth = requireTenant(c);
     const q = c.req.valid("query");
@@ -102,7 +102,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
           meta: { page: q.page, pageSize: q.pageSize, total },
         };
       },
-      Boolean(snapshotCount) || object === "opportunities",
+      object === "leads" || object === "opportunities" || (object === "contacts" && Boolean(q.q)),
     );
     return c.json(out, 200);
   });
