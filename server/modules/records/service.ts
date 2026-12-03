@@ -1,6 +1,7 @@
 // 记录的新建 / 修改 / 删除：权限、默认值、选项归属、自定义字段、变更留痕都在一个事务里完成。
 import { sql } from "kysely";
 import { objects } from "../../../shared/objects.ts";
+import { normalizePhone } from "../../../shared/phone.ts";
 import { hasCapability, type ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
@@ -53,7 +54,10 @@ export async function resolveOptions(trx: Trx, object: ObjectKey, values: Record
 
 export function toColumns(object: ObjectKey, input: Input): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const f of objects[object].fields) if (input[f.key] !== undefined) out[f.column] = input[f.key];
+  for (const f of objects[object].fields) {
+    const value = input[f.key];
+    if (value !== undefined) out[f.column] = f.key === "phone" && typeof value === "string" ? normalizePhone(value) || null : value;
+  }
   return out;
 }
 
@@ -109,7 +113,12 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
     .values({ ...values, tenant_id: auth.tenantId, created_by: auth.userId, custom: JSON.stringify(custom) })
     .returningAll()
     .executeTakeFirstOrThrow()) as RawRow;
-  await audit(trx, auth, { action: "record.create", object, recordId: row.id, changes: { ...input } }, requestId);
+  await audit(
+    trx,
+    auth,
+    { action: "record.create", object, recordId: row.id, changes: { ...input, ...(input.phone !== undefined && { phone: row.phone }) } },
+    requestId,
+  );
   return toApi(object, row);
 }
 
