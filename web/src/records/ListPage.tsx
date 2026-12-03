@@ -18,6 +18,7 @@ import { Kanban } from "./Kanban";
 import { apiFilter, useListState, type ListState } from "./state";
 import { viewListState, type SavedViewDetail } from "./saved-view-state";
 import { SavedViewCreator } from "./SavedViewCreator";
+import { SavedViewLink } from "./SavedViewLink";
 import { SavedViewDraftActions } from "./SavedViewDraftActions";
 import { SavedViewPicker } from "./SavedViewPicker";
 import { Pager, RecordTable } from "./table";
@@ -90,7 +91,13 @@ function ActiveRecordView({ id, object, onChoose, onLeave }: ViewNavigation & { 
       object={object}
       onChoose={onChoose}
       onLeave={onLeave}
-      saved={{ id, name: view.name, state: viewListState(object, view.state), version: view.mine ? selected.data?.stateVersion : undefined }}
+      saved={{
+        id,
+        name: view.name,
+        shareable: view.visibility === "company",
+        state: viewListState(object, view.state),
+        version: view.mine ? selected.data?.stateVersion : undefined,
+      }}
       onDiscard={() => void discard()}
       onSaved={(result) => {
         // Do not let an older background GET replace the result just confirmed by PUT.
@@ -109,7 +116,7 @@ function ListPage({
   onDiscard,
   onSaved,
 }: ViewNavigation & {
-  saved?: { id: string; name: string; state: ListState; version?: string };
+  saved?: { id: string; name: string; state: ListState; version?: string; shareable: boolean };
   onDiscard?: () => void;
   onSaved?: (result: SavedViewDetail) => void;
 }) {
@@ -166,6 +173,7 @@ function ListPage({
             </Button>
           ) : null}
           <SavedViewPicker object={object} onChoose={onChoose} />
+          {saved?.shareable ? <SavedViewLink object={object} viewId={saved.id} /> : null}
           <SavedViewCreator object={object} state={state} />
         </div>
         {saved ? <p role="status">{t("records.savedViews.active", { name: saved.name })}</p> : null}

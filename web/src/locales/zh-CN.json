@@ -104,6 +104,10 @@
    "failed": "保存失败"
   },
   "savedViews": {
+   "copyLink": "复制当前视图链接",
+   "linkCopied": "已复制视图链接，打开时仍按查看者权限。",
+   "copyManually": "未能复制到剪贴板，请手动复制链接。",
+   "linkLabel": "视图链接",
    "saveOriginal": "保存到原视图",
    "originalSaved": "已保存到原视图",
    "discard": "放弃临时修改",
