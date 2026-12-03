@@ -10,6 +10,7 @@ import { useToast } from "../ui/feedback";
 import { fieldOf, ui, type RecordObject } from "./config";
 import { useMemberOptions } from "./data";
 import type { ListState } from "./state";
+import type { ListKeyword } from "./list-keyword";
 
 type Props = { object: RecordObject; state: ListState; set: (p: Partial<ListState>) => void; dirty: boolean };
 
@@ -31,25 +32,35 @@ export function useChoices(object: RecordObject) {
   };
 }
 
-export function FilterPanel({ object, state, set, onClose }: Props & { onClose: () => void }) {
+export function FilterPanel({ object, state, keyword, onClose }: Props & { keyword: ListKeyword; onClose: () => void }) {
   const { t } = useTranslation();
   const d = useDict();
   const choices = useChoices(object);
-  const [q, setQ] = useState(state.q);
+  const prompt = t(object === "leads" || object === "contacts" ? "records.filterPanel.contactKeywordPh" : "records.filterPanel.keywordPh");
   const [f, setF] = useState(state.filter);
+  const apply = () => {
+    if (keyword.composing()) return;
+    keyword.flush(keyword.draft, { filter: f });
+    onClose();
+  };
   const toggle = (k: string, v: string) => {
     const cur = f[k] ?? [];
     setF({ ...f, [k]: cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v] });
   };
   return (
-    <div className="grid gap-3 p-3" style={{ width: "min(560px, calc(100vw - 2rem))" }}>
+    <div role="group" aria-label={t("records.filterPanel.title")} className="grid gap-3 p-3" style={{ width: "min(560px, calc(100vw - 2rem))" }}>
       <div className="text-sm font-medium">{t("records.filterPanel.title")}</div>
       <Input
         autoFocus
-        placeholder={t(object === "leads" || object === "contacts" ? "records.filterPanel.contactKeywordPh" : "records.filterPanel.keywordPh")}
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && (set({ q, filter: f }), onClose())}
+        placeholder={prompt}
+        aria-label={prompt}
+        value={keyword.draft}
+        onChange={(e) => keyword.edit(e.currentTarget.value, (e.nativeEvent as InputEvent).isComposing)}
+        onCompositionStart={() => keyword.beginComposition()}
+        onCompositionEnd={(e) => keyword.endComposition(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) apply();
+        }}
       />
       {ui[object].filters.map((k) => {
         const field = fieldOf(object, k);
@@ -76,10 +87,10 @@ export function FilterPanel({ object, state, set, onClose }: Props & { onClose: 
           {t("records.filterPanel.press")} <span className="tv-kbd">/</span> {t("records.filterPanel.toOpen")}
         </p>
         <div className="flex items-center gap-3">
-          <button type="button" className="text-sm hover:underline" onClick={() => (setQ(""), setF({}))}>
+          <button type="button" className="text-sm hover:underline" onClick={() => (keyword.flush("", { filter: {} }), setF({}))}>
             {t("common.clear")}
           </button>
-          <Button small onClick={() => (set({ q, filter: f }), onClose())}>
+          <Button small onClick={apply}>
             {t("common.apply")}
           </Button>
         </div>
@@ -184,7 +195,7 @@ function PopButton({
   );
 }
 
-export function ViewBar(props: Props) {
+export function ViewBar(props: Props & { keyword: ListKeyword }) {
   const { object, state, set, dirty } = props;
   const { t } = useTranslation();
   const toast = useToast();
