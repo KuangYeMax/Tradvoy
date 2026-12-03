@@ -185,7 +185,7 @@ function CompanyFields({ id, fields }: { id: string; fields: string[] }) {
     <>
       {fields.map((k) =>
         k === "_address" ? (
-          <AddressRow key={k} object="companies" row={company} canEdit />
+          <AddressRow key={company.id + ":" + k} object="companies" row={company} canEdit />
         ) : (
           <FieldRow key={k} object="companies" row={company} labels={q.data?.labels} k={k} canEdit />
         ),

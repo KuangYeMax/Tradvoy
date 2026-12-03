@@ -2,7 +2,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../lib/api";
+import { ApiError, boundTenantId } from "../lib/api";
 import { useDict } from "../lib/dict";
 import { Icon } from "../ui/icons";
 import { N } from "../ui/noco.gen";
@@ -28,7 +28,7 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
   const outerHost = useOverlayHost();
   const [popupHost, setPopupHost] = useState<HTMLDivElement | null>(null);
   const [open, setOpen] = useState(false);
-  const original = useRef(addressOf(row));
+  const original = useRef({ id: row.id, tenant: boundTenantId(), address: addressOf(row) });
   const [draft, setDraft] = useState(() => addressOf(row));
   const [error, setError] = useState("");
   const busy = useRef(false);
@@ -47,13 +47,14 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
 
   async function save() {
     if (busy.current) return;
-    if (!canEdit || locked) {
+    const baseline = original.current;
+    if (!canEdit || locked || baseline.id !== row.id || baseline.tenant !== boundTenantId()) {
       setOpen(false);
       return;
     }
     const next = { ...draft, state: draft.country ? draft.state : "", city: draft.city.trim(), address: draft.address.trim() };
     // 同一次提交只写编辑过的字段，避免覆盖编辑期间被同事修改的未触碰地址部分。
-    const changes = Object.fromEntries(names.filter((key) => next[key] !== original.current[key]).map((key) => [key, next[key] || null]));
+    const changes = Object.fromEntries(names.filter((key) => next[key] !== baseline.address[key]).map((key) => [key, next[key] || null]));
     if (!Object.keys(changes).length) {
       setOpen(false);
       return;
@@ -61,7 +62,7 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
     busy.current = true;
     setError("");
     try {
-      await patch.mutateAsync({ id: row.id, patch: changes });
+      await patch.mutateAsync({ id: baseline.id, patch: changes });
       setOpen(false);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t("records.detail.addressSaveFailed"));
@@ -83,8 +84,9 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
             onOpenChange={(next, details) => {
               if (busy.current) return;
               if (next) {
-                original.current = addressOf(row);
-                setDraft(original.current);
+                const address = addressOf(row);
+                original.current = { id: row.id, tenant: boundTenantId(), address };
+                setDraft(address);
                 setError("");
                 setOpen(true);
               } else if (details.reason === "escape-key") setOpen(false);
