@@ -6,7 +6,8 @@ import { nameGram, namePattern } from "./name-search.ts";
 import { canReadAll, relatedViewFilter } from "./scope.ts";
 
 export function relatedCompanySearch(trx: Trx, auth: Auth, object: ObjectKey, query: string) {
-  if ((object !== "contacts" && object !== "opportunities") || [...query].length < 3 || !auth.tenantId) return;
+  const short = [...query].length < 3;
+  if ((object !== "contacts" && object !== "opportunities") || !query || (short && object !== "contacts") || !auth.tenantId) return;
   const tenant = auth.tenantId;
   const gram = nameGram(query);
   const pattern = namePattern(query);
@@ -28,11 +29,12 @@ export function relatedCompanySearch(trx: Trx, auth: Auth, object: ObjectKey, qu
   const companyNameMatches = sql`SELECT c.id FROM app.company_name_grams company_seed
     CROSS JOIN LATERAL (${companies}) c
     WHERE company_seed.tenant_id = ${tenant} AND company_seed.gram = ${gram}`;
-  return {
-    candidates: sql`(${own} UNION
-      SELECT r.tenant_id, r.id AS record_id FROM (${companyNameMatches}) visible_company
+  const related = sql`SELECT r.tenant_id, r.id AS record_id FROM (${companyNameMatches}) visible_company
       CROSS JOIN LATERAL (SELECT tenant_id, id FROM ${records} WHERE tenant_id = ${tenant}
-        AND company_id = visible_company.id AND deleted_at IS NULL OFFSET 0) r)`,
+        AND company_id = visible_company.id AND deleted_at IS NULL OFFSET 0) r`;
+  return {
+    candidates: sql`(${own} UNION ${related})`,
+    probeCandidates: sql`(${own} UNION ALL ${related})`,
     exact: sql<SqlBool>`(name ILIKE ${pattern} OR company_id IN (${companyNameMatches}))`,
   };
 }

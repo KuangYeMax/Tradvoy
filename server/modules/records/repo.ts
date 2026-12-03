@@ -62,11 +62,16 @@ export function toApi(object: ObjectKey, r: RawRow): Record<string, unknown> {
 type Filters = Pick<ListQuery, "q" | "mine" | "filter" | "custom">;
 
 /** 列表与分组共用可见范围和筛选；命中快速候选仍以原条件校验。 */
-async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
+async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters, snapshotCount?: SnapshotCount) {
   const def = objects[object];
   const fields = fieldsOf(object);
   const telephone = q.q ? contactSearch(object, q.q) : undefined;
-  const linked = q.q && !telephone ? (object === "contacts" ? contactWordSearch(trx, auth, q.q) : relatedCompanySearch(trx, auth, object, q.q)) : undefined;
+  const contactWords = q.q && !telephone && object === "contacts" ? await contactWordSearch(trx, auth, q.q, snapshotCount) : undefined;
+  const linked = contactWords?.candidates
+    ? { candidates: contactWords.candidates, exact: contactWords.exact }
+    : q.q && object === "opportunities"
+      ? relatedCompanySearch(trx, auth, object, q.q)
+      : undefined;
   let base = loose(trx)
     .selectFrom(def.table)
     .where("deleted_at", "is", null)
@@ -86,8 +91,9 @@ async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
       base = base.where("id", "in", sql`(SELECT record_id FROM ${leadWords.candidates} AS short_hits)`);
     }
   }
+  if (contactWords && !contactWords.candidates) base = base.where(contactWords.exact);
   if (lookup) base = base.where(lookup.exact);
-  else if (q.q && !leadWords?.shortOnly) {
+  else if (q.q && !leadWords?.shortOnly && !contactWords) {
     if (object === "leads" && indexableName(q.q)) {
       base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${nameGram(q.q)})`);
     }
@@ -127,9 +133,10 @@ async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
         .selectFrom(sql`${lookup.candidates}`.as("lookup_seed"))
         .innerJoinLateral(matched, (j) => j.onTrue()) as unknown as typeof base,
       lookup: true,
+      wordContacts: Boolean(contactWords),
     };
   }
-  return { base, customLookup, lookup: false };
+  return { base, customLookup, lookup: false, wordContacts: Boolean(contactWords) };
 }
 
 async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undefined, base: Awaited<ReturnType<typeof filtered>>["base"]) {
@@ -154,7 +161,7 @@ async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undef
 export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: ListQuery, snapshotCount?: SnapshotCount) {
   const def = objects[object];
   const fields = fieldsOf(object);
-  const { base: initial, customLookup, lookup } = await filtered(trx, auth, object, q);
+  const { base: initial, customLookup, lookup, wordContacts } = await filtered(trx, auth, object, q, snapshotCount);
   let base = initial;
   const desc = q.sort ? q.sort.startsWith("-") : true;
   const key = q.sort?.replace(/^-/, "") || "updatedAt";
@@ -200,30 +207,57 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
       candidateMatch = true;
     }
   }
-  const order = sortField?.relation ? visibleRef(trx, auth, def, sortField, lookup ? "lookup_record" : undefined) : col;
+  const shareContactCount = !q.mine && !Object.keys(q.filter ?? {}).length && !Object.keys(q.custom ?? {}).length;
+  let exactContactTotal: number | undefined;
+  let lookupRow = lookup;
+  if (wordContacts && lookup && snapshotCount && auth.tenantId && !sortField?.relation) {
+    // 小候选快照只保留已授权且命中的键，载入记录和标签仍走当前公司的数据库事务。
+    const keysQuery = base.select("lookup_record.id");
+    const keys = await snapshotCount.contactKeys(
+      trx,
+      auth,
+      keysQuery.compile(),
+      async () => (await keysQuery.execute()).map((r) => r.id as string),
+      shareContactCount,
+    );
+    exactContactTotal = keys.length;
+    lookupRow = false;
+    base = loose(trx)
+      .selectFrom(def.table)
+      .where("tenant_id", "=", auth.tenantId)
+      .where("deleted_at", "is", null)
+      .where(listViewFilter(auth, object) as never)
+      .where("id", "=", sql`ANY(${keys}::uuid[])`);
+  }
+  const order = sortField?.relation ? visibleRef(trx, auth, def, sortField, lookupRow ? "lookup_record" : undefined) : col;
   const offset = (q.page - 1) * q.pageSize;
   const countQuery = base.select(sql<string>`count(*)`.as("n"));
   const count = async () => Number(((await countQuery.executeTakeFirst()) as { n: string }).n);
-  // 只有确实挂了范围规则的线索查询才需要复用精确计数。关联标签和权限仍逐请求验证。
+  // 联系人的精确计数仅在同样可见的数据库快照复用。
+  const exactCount = () => (snapshotCount && wordContacts ? snapshotCount.contactSearch(trx, auth, countQuery.compile(), count, shareContactCount) : count());
   const reuse = snapshotCount && scopedLeads;
   const sourceView = object === "opportunities" ? stageRead(auth, q) : undefined;
-  const known = sourceView
-    ? await opportunitySourceCount(trx, sourceView)
-    : reuse
-      ? await snapshotCount.read(trx, auth, countQuery.compile(), count)
-      : undefined;
+  const known =
+    exactContactTotal ??
+    (sourceView
+      ? await opportunitySourceCount(trx, sourceView)
+      : reuse
+        ? await snapshotCount.read(trx, auth, countQuery.compile(), count)
+        : wordContacts && offset > 0
+          ? await exactCount()
+          : undefined);
   if (known !== undefined && offset >= known) return { rows: [] as RawRow[], total: known };
   const limit = known === undefined ? q.pageSize : Math.min(q.pageSize, known - offset);
   const reverse = known !== undefined && known - offset - limit < offset;
   const direction = desc !== reverse ? "desc" : "asc";
-  const rows = (await (lookup ? base.selectAll("lookup_record") : candidateMatch ? base.selectAll("matched_record") : base.selectAll())
+  const rows = (await (lookupRow ? base.selectAll("lookup_record") : candidateMatch ? base.selectAll("matched_record") : base.selectAll())
     .orderBy(order, direction)
     .orderBy("id", direction)
     .limit(limit)
     .offset(reverse ? known - offset - limit : offset)
     .execute()) as RawRow[];
   if (reverse) rows.reverse();
-  const total = known ?? (rows.length > 0 && rows.length < q.pageSize ? offset + rows.length : await count());
+  const total = known ?? (rows.length > 0 && rows.length < q.pageSize ? offset + rows.length : await exactCount());
   return { rows, total };
 }
 
