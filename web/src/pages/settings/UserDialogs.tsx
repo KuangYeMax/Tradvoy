@@ -1,11 +1,12 @@
 // 用户管理的弹窗：邀请成员、新建用户、改角色、重置密码。
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { roleLabel } from "../../lib/roles";
 import { api, ApiError } from "../../lib/api";
-import type { Member, Role } from "../../lib/types";
+import type { Member } from "../../lib/types";
 import { useToast } from "../../ui/feedback";
-import { Alert, Button, Dialog, Field, Input, Select, Textarea } from "../../ui/primitives";
+import { Alert, Button, Dialog, Field, Input, Textarea } from "../../ui/primitives";
+
+import { RoleSelect } from "./RoleSelect";
 
 const roleHint = "管理员：配置一切、看一切 · 销售经理：看改全部销售记录、指派、导出 · 销售人员：看团队记录、改自己的";
 
@@ -52,20 +53,7 @@ function FormDialog(props: {
   );
 }
 
-function RoleSelect({ roles, value, name = "roleId" }: { roles: Role[]; value?: string; name?: string }) {
-  const fallback = roles.find((r) => r.key === "sales-representative")?.id;
-  return (
-    <Select name={name} defaultValue={value ?? fallback} aria-label="角色">
-      {roles.map((r) => (
-        <option key={r.id} value={r.id}>
-          {roleLabel(r)}
-        </option>
-      ))}
-    </Select>
-  );
-}
-
-export function InviteDialog({ roles, tenantName, onClose }: { roles: Role[]; tenantName: string; onClose: () => void }) {
+export function InviteDialog({ tenantName, onClose }: { tenantName: string; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [emails, setEmails] = useState("");
@@ -108,14 +96,14 @@ export function InviteDialog({ roles, tenantName, onClose }: { roles: Role[]; te
         <Textarea className="min-h-20" placeholder="一行一个，或用逗号分隔" value={emails} onChange={(e) => setEmails(e.target.value)} />
       </Field>
       <Field label="角色" hint={roleHint}>
-        <RoleSelect roles={roles} />
+        <RoleSelect />
       </Field>
       <Alert tone="muted">邀请链接一次有效，7 天过期。可以重发、撤销，也可以复制链接自己转发。</Alert>
     </FormDialog>
   );
 }
 
-export function CreateUserDialog({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
+export function CreateUserDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   return (
@@ -152,13 +140,13 @@ export function CreateUserDialog({ roles, onClose }: { roles: Role[]; onClose: (
         </Field>
       </div>
       <Field label="角色" hint={roleHint}>
-        <RoleSelect roles={roles} />
+        <RoleSelect />
       </Field>
     </FormDialog>
   );
 }
 
-export function RoleDialog({ roles, member, onClose }: { roles: Role[]; member: Member; onClose: () => void }) {
+export function RoleDialog({ member, onClose }: { member: Member; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   return (
@@ -175,7 +163,7 @@ export function RoleDialog({ roles, member, onClose }: { roles: Role[]; member: 
       }}
     >
       <Field label="角色" hint={roleHint}>
-        <RoleSelect roles={roles} value={member.roleId} />
+        <RoleSelect initial={{ id: member.roleId, key: member.roleKey, name: member.roleName }} />
       </Field>
     </FormDialog>
   );

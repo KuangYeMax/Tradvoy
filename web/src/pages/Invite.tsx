@@ -1,14 +1,13 @@
-// 接受邀请：新账号填姓名和密码；已有账号先登录再接受（已经是别家公司成员的人，接受后顶栏多一个可切换的公司）。
+// 接受邀请：新账号填姓名和密码；已有活跃公司的账号先登录；无活跃公司的老账号用原密码接受。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api";
 import { useMe } from "../lib/session";
+import type { InvitationPeek } from "../lib/types";
 import { N } from "../ui/noco.gen";
 import { AuthField, AuthInput, PasswordInput, SubmitButton } from "./AuthFields";
 import { AuthLayout } from "./AuthLayout";
-
-type Peek = { tenantName: string; email: string; roleKey: string; hasAccount: boolean };
 
 // 令牌在链接的 # 片段里（浏览器不发给服务器，访问日志里没有）；去登录再回来时暂存在本标签页的 sessionStorage，不放进网址。
 const KEY = "tv_invite_token";
@@ -23,7 +22,7 @@ export function Invite() {
   const { data: me } = useMe();
   const peek = useQuery({
     queryKey: ["invite", token],
-    queryFn: () => api.post<Peek>("/v1/public/invitations/peek", { token }),
+    queryFn: () => api.post<InvitationPeek>("/v1/public/invitations/peek", { token }),
     retry: false,
     enabled: Boolean(token),
   });
@@ -40,13 +39,14 @@ export function Invite() {
       </AuthLayout>
     );
   const p = peek.data;
+  const recover = p.hasAccount && p.requiresExistingPassword && !me;
   const accept = async (e?: FormEvent<HTMLFormElement>) => {
     e?.preventDefault();
     const f = e ? new FormData(e.currentTarget) : undefined;
     setBusy(true);
     setError(undefined);
     try {
-      await api.post("/v1/public/invitations/accept", f ? { token, name: f.get("name"), password: f.get("password") } : { token });
+      await api.post("/v1/public/invitations/accept", f ? { token, ...(recover ? {} : { name: f.get("name") }), password: f.get("password") } : { token });
       sessionStorage.removeItem(KEY);
       await qc.resetQueries();
       navigate("/", { replace: true });
@@ -57,7 +57,7 @@ export function Invite() {
     }
   };
   const title = `加入「${p.tenantName}」`;
-  if (p.hasAccount && !me)
+  if (p.hasAccount && !me && !recover)
     return (
       <AuthLayout title={title} sub={`${p.email} 已有 Tradvoy 账号，请先登录，再回到这个链接接受邀请。`}>
         <Link className={N.loginSubmit} data-slot="button" to={`/login?next=${encodeURIComponent("/invite")}`}>
@@ -65,7 +65,7 @@ export function Invite() {
         </Link>
       </AuthLayout>
     );
-  if (p.hasAccount)
+  if (p.hasAccount && !recover)
     return (
       <AuthLayout title={title} sub={`以 ${me?.user.email} 的身份加入。加入后可以在顶栏切换公司。`}>
         <form
@@ -81,12 +81,12 @@ export function Invite() {
       </AuthLayout>
     );
   return (
-    <AuthLayout title={title} sub={`为 ${p.email} 设置姓名和密码，完成后直接进入。`}>
+    <AuthLayout title={title} sub={recover ? `输入 ${p.email} 的原密码，接受邀请后直接进入。` : `为 ${p.email} 设置姓名和密码，完成后直接进入。`}>
       <form data-slot="feedback-form" noValidate onSubmit={accept}>
         <div data-slot="field-group" className={N.fieldGroup}>
-          <AuthField label="姓名">{(id) => <AuthInput id={id} name="name" autoComplete="name" required autoFocus />}</AuthField>
-          <AuthField label="密码" error={error}>
-            {(id) => <PasswordInput id={id} name="password" autoComplete="new-password" required />}
+          {!recover && <AuthField label="姓名">{(id) => <AuthInput id={id} name="name" autoComplete="name" required autoFocus />}</AuthField>}
+          <AuthField label={recover ? "原密码" : "密码"} error={error}>
+            {(id) => <PasswordInput id={id} name="password" autoComplete={recover ? "current-password" : "new-password"} autoFocus={recover} required />}
           </AuthField>
           <SubmitButton busy={busy}>{busy ? "正在加入…" : "接受邀请并进入"}</SubmitButton>
         </div>

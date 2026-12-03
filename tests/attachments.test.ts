@@ -184,6 +184,28 @@ describe("附件接收边界（PR #2 复审 1）", () => {
     expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
   });
 
+  it("上传期间公司更新数据规则，登记按更新后的规则决定是否保留附件", async () => {
+    const boss = await as("a", "admin");
+    const { who: rep, id } = await ownOnly(boss);
+    const lead = await j<{ data: { id: string } }>(await rep.post("/v1/records/leads", { name: "权限复核", source: "exhibition" }));
+    const [f0, r0] = [await files(), await rows()];
+    const result = await sendWithPause(rep, [part("object", "leads"), part("recordId", lead.data.id), fileHead("rule.txt")], fileTail, async () => {
+      const response = await boss.post("/v1/data-rules", {
+        key: `upload-${randomUUID().slice(0, 12)}`,
+        name: "上传期间更新编辑范围",
+        object: "leads",
+        kind: "restrict",
+        userIds: [id],
+        roleIds: [],
+        ops: { edit: { type: "filter", filter: { field: "source", op: "eq", value: "website" } } },
+      });
+      expect(response.status).toBe(201);
+    });
+    expect(result.status).toBe(403);
+    expect([await files(), await rows()]).toEqual([f0, r0]);
+    expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
+  });
+
   it("上传时限：卡住的连接到点中止，记一条中止原因，临时文件删掉", async () => {
     const aborted: string[] = [];
     const req = new Request("http://local/v1/attachments", {
