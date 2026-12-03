@@ -13,6 +13,7 @@ import { inTenant } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { loose } from "../records/repo.ts";
+import { validateCustomDefault } from "./values.ts";
 
 export const FIELD_LIMIT = 50;
 const tags = ["自定义字段"];
@@ -24,6 +25,12 @@ const Choice = z.object({
   archived: z.boolean().optional(),
 });
 const Config = z.object({ options: z.array(Choice).max(200).optional() }).catchall(z.unknown());
+function assertDistinctChoices(config: z.infer<typeof Config>): void {
+  const options = config.options ?? [];
+  if (new Set(options.map((item) => item.key)).size !== options.length)
+    throw new AppError("VALIDATION_FAILED", {}, [{ path: "config.options", message: "选项编号不能重复" }]);
+}
+
 const FieldDef = z
   .object({
     id: z.string(),
@@ -142,6 +149,8 @@ export function customFieldRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void 
   app.openapi(create, async (c) => {
     const auth = requireAdmin(c);
     const v = c.req.valid("json");
+    assertDistinctChoices(v.config);
+    const defaultValue = validateCustomDefault(v, v.defaultValue);
     const row = await inTenant(db, auth, async (trx) => {
       // 同一家公司同一对象并发新建时串行，保证上限不被突破（事务级咨询锁，多实例也有效）
       await sql`SELECT pg_advisory_xact_lock(hashtext(${`cf:${auth.tenantId}:${v.object}`}))`.execute(trx);
@@ -163,7 +172,7 @@ export function customFieldRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void 
           description: v.description,
           type: v.type,
           required: v.required,
-          default_value: v.defaultValue === undefined ? null : JSON.stringify(v.defaultValue),
+          default_value: defaultValue === null ? null : JSON.stringify(defaultValue),
           config: JSON.stringify(v.config),
           unique_value: v.uniqueValue,
           sort: n,
@@ -187,6 +196,26 @@ export function customFieldRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void 
     const { id } = c.req.valid("param");
     const v = c.req.valid("json");
     const row = await inTenant(db, auth, async (trx) => {
+      if (Object.keys(v).length === 0) {
+        const existing = await trx.selectFrom("app.custom_field_defs").select(cols).where("id", "=", id).executeTakeFirst();
+        if (!existing) throw new AppError("NOT_FOUND");
+        return existing;
+      }
+      let defaultValue: unknown;
+      if (v.config !== undefined || v.defaultValue !== undefined) {
+        const current = await trx
+          .selectFrom("app.custom_field_defs")
+          .select(["type", "config", "default_value"])
+          .where("id", "=", id)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!current) throw new AppError("NOT_FOUND");
+        if (v.config !== undefined) assertDistinctChoices(v.config);
+        defaultValue = validateCustomDefault(
+          { type: current.type, config: v.config ?? current.config },
+          v.defaultValue === undefined ? current.default_value : v.defaultValue,
+        );
+      }
       const r = await trx
         .updateTable("app.custom_field_defs")
         .set({
@@ -194,7 +223,7 @@ export function customFieldRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void 
           ...(v.description !== undefined && { description: v.description }),
           ...(v.required !== undefined && { required: v.required }),
           ...(v.sort !== undefined && { sort: v.sort }),
-          ...(v.defaultValue !== undefined && { default_value: JSON.stringify(v.defaultValue) }),
+          ...(defaultValue !== undefined && { default_value: defaultValue === null ? null : JSON.stringify(defaultValue) }),
           ...(v.config && { config: JSON.stringify(v.config) }),
           ...(v.disabled !== undefined && { disabled_at: v.disabled ? new Date() : null }),
         })

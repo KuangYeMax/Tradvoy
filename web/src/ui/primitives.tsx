@@ -1,5 +1,7 @@
 // 基础组件：类名全部来自原版（noco.gen.ts），只负责结构和交互。
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { createPortal } from "react-dom";
+import { useOverlayHost } from "./overlayHost";
 import { Icon } from "./icons";
 import { N } from "./noco.gen";
 
@@ -33,17 +35,6 @@ export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLText
 }
 
 /** 关着时和原版下拉一模一样；展开用系统列表（M0 先这样，键盘和读屏都可用）。 */
-export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <span className="relative inline-flex w-full">
-      <select data-slot="select-trigger" data-size="default" className={cx(N.t_selectTrigger_select_trigger, "pr-8", className)} {...rest}>
-        {children}
-      </select>
-      <Icon name="chevron-down" className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground" />
-    </span>
-  );
-}
-
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
   return (
@@ -156,12 +147,18 @@ export function Dialog({
   footer?: ReactNode;
   width?: number;
 }) {
+  const host = useOverlayHost();
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return (
+  // 挂到 body 上：放在批量条这类有 transform 的容器里时，fixed 定位不会跟着容器跑出视野
+  return createPortal(
     <div className="tv-layer">
       <div data-slot="dialog-overlay" data-open="" className={N.c_dialog_overlay} onClick={onClose} />
       <div role="dialog" aria-modal="true" data-slot="dialog-content" data-open="" className={cx(N.c_dialog_content, "tv-dlg")} style={{ maxWidth: width }}>
@@ -178,7 +175,8 @@ export function Dialog({
         )}
         <IconButton icon="x" label="关闭" className="absolute top-2 right-2" onClick={onClose} />
       </div>
-    </div>
+    </div>,
+    host,
   );
 }
 
@@ -196,5 +194,31 @@ export function Toast({ children }: { children: ReactNode }) {
     <div className="tv-toast" role="status">
       {children}
     </div>
+  );
+}
+
+/** 勾选框（原版 checkbox 结构：button[role=checkbox] + data-checked）。 */
+export function Checkbox({ checked, onChange, label, className }: { checked: boolean; onChange: (v: boolean) => void; label: string; className?: string }) {
+  const state = checked ? { "data-checked": "" } : { "data-unchecked": "" };
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      data-slot="checkbox"
+      {...state}
+      className={cx(N.t_checkbox_checkbox, className)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!checked);
+      }}
+    >
+      {checked && (
+        <span data-slot="checkbox-indicator" className={N.t_checkbox_checkbox_indicator}>
+          <Icon name="check" />
+        </span>
+      )}
+    </button>
   );
 }

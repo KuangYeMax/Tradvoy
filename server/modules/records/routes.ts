@@ -1,3 +1,4 @@
+import { SnapshotCount } from "./snapshot-count.ts";
 // /v1/records/{对象}：六类记录共用一套列表 / 详情 / 新建 / 修改 / 删除 / 动态时间线接口（R-01/R-02/R-04/R-08/R-12）。
 // 每类对象单独注册路由，OpenAPI 里各有自己的字段 schema。
 import type { OpenAPIHono } from "@hono/zod-openapi";
@@ -7,37 +8,17 @@ import type { AppEnv } from "../../http/env.ts";
 import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
-import { getRecord, labelsFor, listRecords, toApi } from "./repo.ts";
+import { getRecord, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
+import { projectRecord, projectTimeline } from "./project.ts";
 import { schemas } from "./schemas.ts";
+import { registerOpportunityContacts } from "./opportunity-contacts.ts";
+import { registerMore } from "./more-routes.ts";
+import { IdParam, Labels, ListQuery } from "./query.ts";
 import { viewFilter } from "./scope.ts";
-import { createRecord, deleteRecord, updateRecord } from "./service.ts";
+import { deleteRecords } from "./bulk.ts";
+import { createRecord, updateRecord } from "./service.ts";
+import { visibleTaskCount } from "./task-count.ts";
 
-const jsonParam = (what: string) =>
-  z
-    .string()
-    .max(4000)
-    .optional()
-    .transform((s, ctx) => {
-      if (!s) return undefined;
-      try {
-        const v: unknown = JSON.parse(s);
-        if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
-      } catch {
-        /* 落到下面统一报错 */
-      }
-      ctx.addIssue({ code: "custom", message: `${what}必须是 JSON 对象` });
-      return z.NEVER;
-    });
-
-const ListQuery = Paging.extend({
-  sort: z.string().max(40).optional().describe("字段名，降序前加 -；默认 -updatedAt"),
-  q: z.string().trim().max(100).optional().describe("按名称模糊搜"),
-  scope: z.enum(["team", "mine"]).default("team").describe("团队 / 我负责的（R-01）"),
-  filter: jsonParam("filter").describe('内置字段条件，JSON：{"statusId":"…","source":["website","ai"]}'),
-  custom: jsonParam("custom").describe('自定义字段等值条件，JSON：{"cf_xxx":"值"}'),
-});
-const Labels = z.record(z.string(), z.record(z.string(), z.string()));
-const IdParam = z.object({ id: z.uuid() });
 const TimelineEntry = z
   .object({
     id: z.number(),
@@ -45,6 +26,7 @@ const TimelineEntry = z
     actorId: z.string().nullable(),
     actorName: z.string().nullable(),
     changes: z.record(z.string(), z.unknown()),
+    recordLabels: Labels.optional(),
     at: z.string(),
   })
   .openapi("TimelineEntry");
@@ -69,7 +51,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     tags,
     summary: "详情",
     request: { params: IdParam },
-    responses: { 200: json(z.object({ data: s.record, labels: Labels })) },
+    responses: { 200: json(z.object({ data: s.record, labels: Labels, relatedTaskCount: z.number().optional() })) },
   });
   const create = defineRoute({
     method: "post",
@@ -104,13 +86,24 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     responses: { 200: json(z.object({ data: z.array(TimelineEntry), meta: z.object({ page: z.number(), pageSize: z.number() }) })) },
   });
 
+  const snapshotCount = object === "leads" ? new SnapshotCount() : undefined;
   app.openapi(list, async (c) => {
     const auth = requireTenant(c);
     const q = c.req.valid("query");
-    const out = await inTenant(db, auth, async (trx) => {
-      const { rows, total } = await listRecords(trx, object, viewFilter(auth, object) as never, auth.userId, { ...q, mine: q.scope === "mine" });
-      return { data: rows.map((r) => toApi(object, r)), labels: await labelsFor(trx, auth, object, rows), meta: { page: q.page, pageSize: q.pageSize, total } };
-    });
+    const out = await inTenant(
+      db,
+      auth,
+      async (trx) => {
+        const { rows, total } = await listRecords(trx, auth, object, { ...q, mine: q.scope === "mine" }, snapshotCount);
+        const labels = await labelsFor(trx, auth, object, rows);
+        return {
+          data: hideInvisibleRefs(object, rows, labels.records).map((r) => toApi(object, r)),
+          labels,
+          meta: { page: q.page, pageSize: q.pageSize, total },
+        };
+      },
+      Boolean(snapshotCount) || object === "opportunities",
+    );
     return c.json(out, 200);
   });
   app.openapi(get, async (c) => {
@@ -118,25 +111,31 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { id } = c.req.valid("param");
     const out = await inTenant(db, auth, async (trx) => {
       const row = await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      return { data: toApi(object, row), labels: await labelsFor(trx, auth, object, [row]) };
+      const labels = await labelsFor(trx, auth, object, [row]);
+      const relatedTaskCount = await visibleTaskCount(trx, auth, object, id);
+      return { data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!), labels, relatedTaskCount };
     });
     return c.json(out, 200);
   });
   app.openapi(create, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) => createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId));
+    const data = await inTenant(db, auth, async (trx) => {
+      const row = await createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId);
+      return projectRecord(trx, auth, object, row);
+    });
     return c.json({ data }, 201);
   });
   app.openapi(update, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, (trx) =>
-      updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId),
-    );
+    const data = await inTenant(db, auth, async (trx) => {
+      const row = await updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId);
+      return projectRecord(trx, auth, object, row);
+    });
     return c.json({ data }, 200);
   });
   app.openapi(remove, async (c) => {
     const auth = requireTenant(c);
-    await inTenant(db, auth, (trx) => deleteRecord(trx, auth, object, c.req.valid("param").id, c.var.requestId));
+    await inTenant(db, auth, (trx) => deleteRecords(trx, auth, object, [c.req.valid("param").id], c.var.requestId));
     return c.json({ ok: true as const }, 200);
   });
   app.openapi(timeline, async (c) => {
@@ -145,7 +144,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { page, pageSize } = c.req.valid("query");
     const rows = await inTenant(db, auth, async (trx) => {
       await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      return trx
+      const auditRows = await trx
         .selectFrom("app.audit_log as a")
         .leftJoin("app.users as u", "u.id", "a.actor_id")
         .select(["a.id", "a.action", "a.actor_id", "u.name", "a.changes", "a.at"])
@@ -156,10 +155,19 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
         .limit(pageSize)
         .offset((page - 1) * pageSize)
         .execute();
+      return projectTimeline(trx, auth, object, auditRows);
     });
     return c.json(
       {
-        data: rows.map((r) => ({ id: r.id, action: r.action, actorId: r.actor_id, actorName: r.name, changes: r.changes, at: new Date(r.at).toISOString() })),
+        data: rows.map((r) => ({
+          id: r.id,
+          action: r.action,
+          actorId: r.actor_id,
+          actorName: r.name,
+          changes: r.changes,
+          recordLabels: r.recordLabels,
+          at: new Date(r.at).toISOString(),
+        })),
         meta: { page, pageSize },
       },
       200,
@@ -170,6 +178,8 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
 export function recordRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   for (const object of objectKeys) {
     if (object === "approvals") continue; // 审批在 M2 做，且公司开关默认关（AP-14）：此前不暴露接口
+    if (object === "opportunities") registerOpportunityContacts(app, db);
+    registerMore(app, db, object); // /groups、/bulk 要在 /{id} 之前注册
     register(app, db, object);
   }
 }

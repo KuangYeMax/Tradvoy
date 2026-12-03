@@ -35,11 +35,23 @@ export const errorCatalog = {
     en: "Not found, or you don't have access",
     when: "记录不存在、属于别家公司，或不在你的可见范围（三者同一提示）",
   },
+  RECORD_DELETE_BLOCKED: {
+    status: 409,
+    zh: "不能删除：{{reason}}",
+    en: "Cannot delete: {{reason}}",
+    when: "删除规则不允许（如已转化线索、有审批的商机、公司下还有联系人 / 商机）",
+  },
+  RECORD_READONLY: {
+    status: 409,
+    zh: "这条记录只读：{{reason}}",
+    en: "This record is read-only: {{reason}}",
+    when: "已转化的线索等只读记录被修改",
+  },
   CONFLICT: { status: 409, zh: "已有相同的{{field}}，请换一个", en: "{{field}} already exists", when: "违反唯一约束" },
   REFERENCE_INVALID: {
     status: 400,
-    zh: "关联的{{field}}不存在或不属于本公司",
-    en: "The referenced {{field}} does not exist",
+    zh: "关联的{{fieldZh}}不存在或不可用，请重新选择。",
+    en: "The referenced {{field}} does not exist or is unavailable. Select another record.",
     when: "外键指向不存在或别家公司的记录",
   },
   STILL_REFERENCED: {
@@ -81,6 +93,12 @@ export const errorCatalog = {
     zh: "此人还属于其他公司，不能替他重置密码；请让本人在登录页用「忘记密码」",
     en: "This person also belongs to another company; ask them to reset it themselves",
     when: "管理员重置的成员同时属于别家公司",
+  },
+  RULE_VERSION_CONFLICT: {
+    status: 409,
+    zh: "这条规则已被别人修改，请重新加载后再核对",
+    en: "This rule was changed by someone else; reload and review it",
+    when: "保存数据规则时版本号不是最新（P-10）",
   },
   BUILTIN_PROTECTED: { status: 409, zh: "内置项不能删除，只能改名或调整", en: "Built-in items can't be deleted", when: "删除内置角色 / 选项 / 字段" },
   FIELD_LIMIT_REACHED: {
@@ -135,5 +153,5 @@ export type ErrorBody = {
 export function errorMessage(code: ErrorCode, locale: string, params: Record<string, string> = {}): string {
   const entry = errorCatalog[code];
   const template = locale.startsWith("zh") ? entry.zh : entry.en;
-  return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => params[k] ?? "");
+  return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => params[k] ?? (k === "fieldZh" ? params.field : "") ?? "");
 }

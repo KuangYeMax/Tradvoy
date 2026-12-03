@@ -5,6 +5,7 @@ import { useMe } from "../../lib/session";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
 import { Page } from "../../ui/page";
+import { Devices } from "./Devices";
 import { Alert, Button, Card, Dialog, Field, Input } from "../../ui/primitives";
 
 function PasswordDialog({ onClose }: { onClose: () => void }) {
@@ -78,6 +79,7 @@ export function Account() {
           </Button>
         </div>
       </Card>
+      <Devices />
       {open && <PasswordDialog onClose={() => setOpen(false)} />}
     </Page>
   );

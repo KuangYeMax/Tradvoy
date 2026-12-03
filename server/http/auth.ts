@@ -71,6 +71,13 @@ export function requireAuth(c: Context<AppEnv>): Auth {
   return auth;
 }
 
+/** 需要真实的网页会话（API 密钥没有“当前设备”，不能管理登录设备）。 */
+export function requireSession(c: Context<AppEnv>): Auth & { sessionHash: string } {
+  const auth = requireAuth(c);
+  if (auth.via !== "session" || !auth.sessionHash) throw new AppError("FORBIDDEN");
+  return auth as Auth & { sessionHash: string };
+}
+
 /** 需要当前公司（业务接口的共同守卫）。网页会话必须带 X-Tenant-Id 且等于会话当前公司（MT-05）：
  * 没绑定的请求不知道是哪个页面发的，绑定过期（别的标签页切了公司）的请求属于旧公司，一律拒绝。 */
 export function requireTenant(c: Context<AppEnv>): Auth & { tenantId: string } {
