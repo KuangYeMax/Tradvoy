@@ -10,7 +10,7 @@ import { BulkBar } from "./bulk";
 import { isRecordObject, ui, type RecordObject } from "./config";
 import { useGroups, useList } from "./data";
 import { NewRecordDialog } from "./form";
-import { CompanyQuickFilter } from "./company-quick-filter";
+import { hasRecordQuickFilter, RecordQuickFilter } from "./record-quick-filter";
 import { RecordHeader } from "./header";
 import { Kanban } from "./Kanban";
 import { apiFilter, useListState } from "./state";
@@ -32,6 +32,7 @@ function ListPage({ object }: { object: RecordObject }) {
   usePage([{ label: t(`objects.${object}.title`), to: `/${object}` }]);
   const [creating, setCreating] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  const quickFilter = hasRecordQuickFilter(object);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const write: typeof setState = (p) => {
     if (p.bulk === false || p.mode) setSelected(new Set());
@@ -89,14 +90,16 @@ function ListPage({ object }: { object: RecordObject }) {
         onNew={() => setCreating(true)}
         onFilter={() => setFilterOpen(!filterOpen)}
         quickFilter={
-          object === "companies" ? <CompanyQuickFilter state={state} keyword={keyword} open={filterOpen} onOpenChange={setFilterOpen} set={set} /> : undefined
+          quickFilter ? (
+            <RecordQuickFilter object={object} state={state} keyword={keyword} open={filterOpen} onOpenChange={setFilterOpen} set={set} />
+          ) : undefined
         }
       />
       <div className="relative space-y-3" ref={filterAnchor}>
         <ViewBar object={object} state={state} set={set} dirty={dirty} keyword={keyword} />
         <FilterChips object={object} state={state} set={set} dirty={dirty} />
       </div>
-      {object !== "companies" && (
+      {!quickFilter && (
         <Popover anchor={filterAnchor} open={filterOpen} onClose={() => setFilterOpen(false)} align="end" className="tv-pop">
           <FilterPanel object={object} state={state} set={set} dirty={dirty} keyword={keyword} onClose={() => setFilterOpen(false)} />
         </Popover>

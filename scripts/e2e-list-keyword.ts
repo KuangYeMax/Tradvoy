@@ -41,11 +41,11 @@ try {
         await page.goto(new URL(`/${object}?scope=team&page=2`, base).href);
         await page.getByRole("button", { name: "筛选", exact: true }).waitFor();
         await page.keyboard.press("/");
-        const input = page.getByPlaceholder(object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索线索、公司、邮箱或电话", { exact: true });
+        const input = page.getByPlaceholder(object === "contacts" ? "在联系人中筛选…" : "搜索线索、公司、邮箱或电话", { exact: true });
         await input.waitFor();
         await page.waitForFunction(
           (label) => document.activeElement?.getAttribute("placeholder") === label,
-          object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索线索、公司、邮箱或电话",
+          object === "contacts" ? "在联系人中筛选…" : "搜索线索、公司、邮箱或电话",
         );
         const first = searchUrl(`TEST-${width}@PARITY.EXAMPLE`);
         await input.fill(`TEST-${width}@PARITY.EXAMPLE`);
@@ -73,7 +73,8 @@ try {
         await page.keyboard.press("/");
         await input.waitFor();
         await input.fill("new-pending@parity.example");
-        await page.getByRole("group", { name: "筛选", exact: true }).getByRole("button", { name: "清空", exact: true }).click();
+        if (object === "contacts") await page.getByRole("menuitem", { name: "清除筛选", exact: true }).click();
+        else await page.getByRole("group", { name: "筛选", exact: true }).getByRole("button", { name: "清空", exact: true }).click();
         await page.waitForURL((url) => !url.searchParams.has("q"));
         await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 420)));
         assert.equal(new URL(page.url()).searchParams.has("q"), false);
