@@ -1,3 +1,4 @@
+import type { OptionColor } from "../../shared/option-color.ts";
 // Kysely 表类型：和 db/migrations 一一对应（列名保持 snake_case）。numeric 以字符串返回，避免金额精度丢失。
 import type { ColumnType, Generated } from "kysely";
 
@@ -133,6 +134,7 @@ export interface OptionsTable extends TenantScoped {
   label: Generated<string>;
   labels: Json<Record<string, string>>;
   color: Generated<string>;
+  color_override: OptionColor | null;
   sort: Generated<number>;
   builtin: Generated<boolean>;
   kind: Generated<string>;
