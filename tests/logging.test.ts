@@ -25,14 +25,15 @@ describe("结构化日志", () => {
     });
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     const token = cookie.split("=")[1];
-    await app.request("/v1/records/leads", { headers: { cookie, "x-request-id": "req-list-1" } });
-    await app.request("/v1/records/leads/00000000-0000-0000-0000-000000000000", { headers: { cookie } });
+    const tenant = { "x-tenant-id": f.tenants.a.id };
+    await app.request("/v1/records/leads", { headers: { cookie, ...tenant, "x-request-id": "req-list-1" } });
+    await app.request("/v1/records/leads/00000000-0000-0000-0000-000000000000", { headers: { cookie, ...tenant } });
     const boss = await app.request("/v1/invitations", {
       method: "POST",
-      headers: { cookie, "content-type": "application/json" },
+      headers: { cookie, ...tenant, "content-type": "application/json" },
       body: JSON.stringify({
         email: `log.${Date.now()}@example.com`,
-        roleId: (await (await app.request("/v1/roles", { headers: { cookie } })).json()).data[0].id,
+        roleId: (await (await app.request("/v1/roles", { headers: { cookie, ...tenant } })).json()).data[0].id,
       }),
     });
     const invite = ((await boss.json()) as { link: string }).link.split("#")[1];

@@ -10,15 +10,16 @@ import { adminClient, appPool } from "../server/db/pool.ts";
 import type { DB } from "../server/db/schema.ts";
 import { DEMO_PASSWORD } from "../scripts/fixtures.ts";
 
-const BIG = /Seq Scan on (leads|companies|contacts|opportunities|tasks|approvals|comments|audit_log)\b/;
+const BIG = /Seq Scan on (leads|companies|contacts|opportunities|tasks|approvals|comments|audit_log|lead_name_grams|lead_custom_filter_terms)\b/;
 const pool = appPool("tradvoy_perf", 2);
 const captured: { label: string; sql: string; params: readonly unknown[] }[] = [];
 let label = "";
 const db = new Kysely<DB>({
   dialect: new PostgresDialect({ pool }),
   log: (e) => {
-    // 只抓业务接口里的只读查询（登录等调用函数的语句会写库，不回放）
-    if (label && e.level === "query" && /^\s*(select|with)\b/i.test(e.query.sql) && !/set_config|app\.\w+\(/.test(e.query.sql))
+    // 只回放只读语句；索引的纯摘要函数可以回放，其他 app 函数默认排除。
+    const sqlForSafeguard = e.query.sql.replaceAll("app.lead_custom_term(", "");
+    if (label && e.level === "query" && /^\s*(select|with)\b/i.test(e.query.sql) && !/set_config|app\.\w+\(/.test(sqlForSafeguard))
       captured.push({ label, sql: e.query.sql, params: e.query.parameters });
   },
 });
@@ -29,11 +30,12 @@ const login = await app.request("/v1/auth/login", {
   body: JSON.stringify({ identifier: "manager.a@tradvoy.local", password: DEMO_PASSWORD }),
 });
 const cookie = login.headers.get("set-cookie")!.split(";")[0];
-const call = async (name: string, path: string) => {
+const bound = { cookie, "x-tenant-id": ((await login.json()) as { tenant: { id: string } }).tenant.id };
+const call = async (name: string, path: string, headers: Record<string, string> = bound) => {
   label = name;
-  const res = await app.request(path, { headers: { cookie } });
+  const res = await app.request(path, { headers });
   if (res.status !== 200) throw new Error(`${name} ${res.status} ${await res.text()}`);
-  return (await res.json()) as { data: { id: string; stageId?: string }[] };
+  return (await res.json()) as { data: { id: string; stageId?: string; statusId?: string }[] };
 };
 const enc = encodeURIComponent;
 const first = await call("线索列表第 1 页", "/v1/records/leads");
@@ -44,14 +46,53 @@ await call("线索名称搜索", "/v1/records/leads?q=Lead%20777");
 await call("线索按自定义字段筛选", `/v1/records/leads?custom=${enc(JSON.stringify({ cf_perf0001: "v7" }))}`);
 await call("线索按来源筛选 + 名称排序", `/v1/records/leads?filter=${enc(JSON.stringify({ source: ["website", "ai"] }))}&sort=name`);
 await call("我负责的线索", "/v1/records/leads?scope=mine");
+await call("线索列表按状态分组（按状态排序，每页 50）", "/v1/records/leads?sort=statusId&pageSize=50");
+await call(
+  "看板一列：某状态的线索（每列 50）",
+  `/v1/records/leads?filter=${enc(JSON.stringify({ statusId: first.data[0].statusId }))}&sort=-updatedAt&pageSize=50`,
+);
+await call("关联候选：公司按名称前 200", "/v1/records/companies?pageSize=200&sort=name");
 const opp = await call("商机列表", "/v1/records/opportunities?pageSize=1");
 await call("商机按阶段筛选", `/v1/records/opportunities?filter=${enc(JSON.stringify({ stageId: opp.data[0].stageId }))}`);
 await call("公司列表", "/v1/records/companies");
 await call("线索详情", `/v1/records/leads/${first.data[0].id}`);
 await call("线索动态", `/v1/records/leads/${first.data[0].id}/timeline`);
+await call("线索评论", `/v1/records/leads/${first.data[0].id}/comments`);
+await call("线索按状态分组计数（看板列头）", "/v1/records/leads/groups?by=statusId");
+await call("线索按负责人分组计数", "/v1/records/leads/groups?by=ownerId");
+await call("商机按阶段分组 + 金额合计", "/v1/records/opportunities/groups?by=stageId");
+const co = await call("公司按名称排序", "/v1/records/companies?sort=name&pageSize=1");
+await call("公司下的联系人", `/v1/records/contacts?filter=${enc(JSON.stringify({ companyId: co.data[0].id }))}`);
+await call("公司下的商机", `/v1/records/opportunities?filter=${enc(JSON.stringify({ companyId: co.data[0].id }))}`);
+
+// 成员列表（系统设置 → 用户管理，管理员才能看）：公司里补到 300 个成员（§2.3 的在线规模），看常用筛选、排序和末页
+{
+  const pre = adminClient("tradvoy_perf");
+  await pre.connect();
+  await pre.query(`
+    WITH t AS (SELECT m.tenant_id, m.role_id FROM app.memberships m JOIN app.users u ON u.id = m.user_id WHERE u.email = 'manager.a@tradvoy.local'),
+    need AS (SELECT g FROM generate_series(1, 300) g WHERE (SELECT count(*) FROM app.memberships WHERE tenant_id = (SELECT tenant_id FROM t)) < 300),
+    u AS (INSERT INTO app.users (email, name) SELECT 'perf.member.' || g || '@example.com', '压测成员 ' || g FROM need ON CONFLICT DO NOTHING RETURNING id)
+    INSERT INTO app.memberships (tenant_id, user_id, role_id, status)
+    SELECT t.tenant_id, u.id, t.role_id, CASE WHEN random() < 0.1 THEN 'disabled' ELSE 'active' END FROM u, t`);
+  await pre.end();
+  const adminLogin = await app.request("/v1/auth/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ identifier: "admin.a@tradvoy.local", password: DEMO_PASSWORD }),
+  });
+  const adminHeaders = {
+    cookie: adminLogin.headers.get("set-cookie")!.split(";")[0],
+    "x-tenant-id": ((await adminLogin.json()) as { tenant: { id: string } }).tenant.id,
+  };
+  await call("成员列表第 1 页（加入时间倒序）", "/v1/members?pageSize=20", adminHeaders);
+  await call("成员列表按状态筛选", "/v1/members?pageSize=20&status=active", adminHeaders);
+  await call("成员列表按姓名排序 + 搜索", "/v1/members?pageSize=20&sort=name&q=%E6%88%90%E5%91%98", adminHeaders);
+  await call("成员列表末页", "/v1/members?pageSize=20&page=16", adminHeaders);
+}
 label = "";
 
-const me = (await (await app.request("/v1/auth/me", { headers: { cookie } })).json()) as { user: { id: string }; tenant: { id: string } };
+const me = (await (await app.request("/v1/auth/me", { headers: bound })).json()) as { user: { id: string }; tenant: { id: string } };
 const [tenantId, userId] = [me.tenant.id, me.user.id];
 const c = await pool.connect();
 const problems: string[] = [];

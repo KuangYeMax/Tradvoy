@@ -9,7 +9,7 @@ import { policyOf } from "../auth/password-policy.ts";
 import type { Deps } from "../deps.ts";
 
 const tags = ["公司"];
-const Tenant = z
+export const Tenant = z
   .object({
     id: z.string(),
     no: z.number(),

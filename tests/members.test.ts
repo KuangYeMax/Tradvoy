@@ -1,6 +1,6 @@
 // 用户管理与邀请（P-01–P-04、A-03、A-08）。
 import { describe, expect, it } from "vitest";
-import { admin, as, client, fixtures, j, login } from "./helpers.ts";
+import { bound, admin, as, client, fixtures, j, login } from "./helpers.ts";
 
 const tokenOf = (link: string) => link.split("/invite#")[1];
 
@@ -81,6 +81,49 @@ describe("成员管理保护（P-04、A-08）", () => {
     expect((await j<{ error: { code: string } }>(del)).error.code).toBe("STILL_REFERENCED");
   });
 
+  it("两位管理员并发交接角色仍会保留一位，另一家公司不受影响", async () => {
+    const f = await fixtures();
+    const platform = await login(f.platformAdmin.email);
+    const opened = await platform.post("/v1/platform/tenants", { name: "管理员交接演练", adminEmail: "lead@handover.example" });
+    expect(opened.status).toBe(201);
+    const { id: tenantId, link } = await j<{ id: string; link: string }>(opened);
+    const accepted = await client().post("/v1/public/invitations/accept", {
+      token: tokenOf(link),
+      name: "交接管理员甲",
+      password: "Handover#2026",
+    });
+    expect(accepted.status).toBe(200);
+    const first = await bound(accepted.headers.get("set-cookie")!.split(";")[0]);
+    const { user } = await j<{ user: { id: string } }>(await first.get("/v1/auth/me"));
+    const roles = (await j<{ data: { id: string; key: string }[] }>(await first.get("/v1/roles"))).data;
+    const adminId = roles.find((r) => r.key === "admin")!.id;
+    const managerId = roles.find((r) => r.key === "sales-manager")!.id;
+    const secondMember = await first.post("/v1/members", {
+      name: "交接管理员乙",
+      email: "second@handover.example",
+      password: "Handover#2026",
+      roleId: adminId,
+    });
+    expect(secondMember.status).toBe(201);
+    const { userId: secondId } = await j<{ userId: string }>(secondMember);
+    const second = await login("second@handover.example", "Handover#2026");
+
+    const changes = await Promise.all([
+      first.patch(`/v1/members/${user.id}`, { roleId: managerId }),
+      second.patch(`/v1/members/${secondId}`, { roleId: managerId }),
+    ]);
+    expect(changes.filter((r) => r.status === 200)).toHaveLength(1);
+    const refused = changes.find((r) => r.status !== 200)!;
+    expect((await j<{ error: { code: string } }>(refused)).error.code).toBe("LAST_ADMIN");
+    const winner = changes[0].status === 200 ? second : first;
+    const current = await j<{ data: { userId: string }[] }>(await winner.get(`/v1/members?status=active&roleId=${adminId}`));
+    expect(current.data).toEqual([expect.objectContaining({ userId: changes[0].status === 200 ? secondId : user.id })]);
+    expect((await j<{ tenant: { id: string } }>(await winner.get("/v1/auth/me"))).tenant.id).toBe(tenantId);
+
+    const other = await as("b", "admin");
+    expect((await other.get("/v1/members")).status).toBe(200);
+  });
+
   it("新建成员、列表搜索、重置密码会踢下线", async () => {
     const boss = await as("a", "admin");
     const roles = await j<{ data: { id: string; key: string }[] }>(await boss.get("/v1/roles"));
@@ -117,5 +160,33 @@ describe("成员管理保护（P-04、A-08）", () => {
     const hit = await j<Opts>(await boss.get(`/v1/members/options?q=${encodeURIComponent(rep.email)}`));
     expect(hit.data.map((m) => m.id)).toEqual([rep.id]);
     expect((await boss.get("/v1/members/options?limit=500")).status).toBe(400);
+  });
+
+  it("成员列表真分页：超过默认一页的成员能翻到，总数是服务端聚合的，按姓名排序", async () => {
+    const boss = await as("b", "admin");
+    const roles = await j<{ data: { id: string; key: string }[] }>(await boss.get("/v1/roles"));
+    const repRole = roles.data.find((r) => r.key === "sales-representative")!.id;
+    const tag = Date.now().toString(36);
+    for (let i = 0; i < 23; i++)
+      expect(
+        (
+          await boss.post("/v1/members", {
+            name: `翻页${tag}-${String(i).padStart(2, "0")}`,
+            email: `page.${tag}.${i}@example.com`,
+            password: "Paging#2026",
+            roleId: repRole,
+          })
+        ).status,
+      ).toBe(201);
+    type MemberPage = { data: { name: string }[]; meta: { total: number } };
+    const p1 = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=name&pageSize=20`));
+    const p2 = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=name&pageSize=20&page=2`));
+    expect(p1.meta.total).toBe(23);
+    expect(p1.data).toHaveLength(20);
+    expect(p2.data.map((m) => m.name)).toEqual([`翻页${tag}-20`, `翻页${tag}-21`, `翻页${tag}-22`]);
+    const desc = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&sort=-name&pageSize=1`));
+    expect(desc.data[0].name).toBe(`翻页${tag}-22`);
+    const beyond = await j<MemberPage>(await boss.get(`/v1/members?q=${tag}&page=9`));
+    expect(beyond).toMatchObject({ data: [], meta: { total: 23 } });
   });
 });

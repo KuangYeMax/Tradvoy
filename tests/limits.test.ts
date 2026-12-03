@@ -1,13 +1,14 @@
 // 资源上限（PR #2 审查 5）：登录失败限流在算摘要之前拦截；请求体上限在解析之前；闸门内存有界。
 import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { Gate } from "../server/http/limits.ts";
 import { admin, app, as, client, db, j } from "./helpers.ts";
 
-afterAll(async () => {
-  await admin((c) => c.query("DELETE FROM app.login_attempts")); // 计数在共享库里，别影响后面的测试文件
-});
+// 测试请求共用一个来源，逐例清理测试库计数，让账号额度测试不受其他用例的 IP 额度影响。
+const clearAttempts = () => admin((c) => c.query("DELETE FROM app.login_attempts"));
+beforeEach(clearAttempts);
+afterAll(clearAttempts);
 
 describe("闸门（单元）", () => {
   it("闸门同时最多 N 个，排队满了直接拒绝", async () => {
@@ -116,7 +117,7 @@ describe("请求体上限", () => {
     expect((await j<{ error: { code: string } }>(r1)).error.code).toBe("PAYLOAD_TOO_LARGE");
     const r2 = await app.request("/v1/attachments", {
       method: "POST",
-      headers: { cookie: boss.cookie, "content-type": "multipart/form-data; boundary=x", "content-length": String(21 * 1024 * 1024) },
+      headers: { ...boss.auth, "content-type": "multipart/form-data; boundary=x", "content-length": String(21 * 1024 * 1024) },
       body: "--x--",
     });
     expect(r2.status).toBe(413);

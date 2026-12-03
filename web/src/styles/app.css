@@ -1,0 +1,36 @@
+/* 样式入口：Tailwind 4 按源码类名编译工具类 + 自有主题（theme.css）+ 原型补充样式（extra.css）+ 字体。 */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/noto-sans-sc/wght.css";
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./theme.css";
+@import "./components.css";
+@import "./extra.css";
+@import "./tv.css";
+
+/* 原版默认用紧凑主题（:root[data-theme=compact]，--spacing .225rem），见 index.html；这里覆盖它的字体变量。
+   字体栈（设计稿「字体.md」）：Inter + 系统中文字体 + 自托管 Noto Sans SC 兜底（按 unicode-range 分片，按需下载） */
+:root,
+:root[data-theme],
+:host {
+  --font-sans:
+    "Inter Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC Variable", "Noto Sans CJK SC", "Source Han Sans SC", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --font-heading: var(--font-sans);
+}
+:root:lang(zh-TW),
+:root[data-theme]:lang(zh-TW) {
+  --font-sans: "Inter Variable", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+}
+:root:lang(ja),
+:root[data-theme]:lang(ja) {
+  --font-sans: "Inter Variable", "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", sans-serif;
+}
+:root:lang(ko),
+:root[data-theme]:lang(ko) {
+  --font-sans: "Inter Variable", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+}
+html {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

@@ -4,23 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { config } from "../server/config.ts";
 import { receiveUpload } from "../server/modules/attachments/receive.ts";
-import { admin, app, as, j, login, type Client } from "./helpers.ts";
-
-/** 只看自己负责记录的成员（自定义角色，不动共享夹具）。 */
-async function ownOnly(boss: Client): Promise<{ who: Client; id: string }> {
-  const own = { view: "own", create: true, edit: "own", delete: "none" };
-  const tag = randomUUID().slice(0, 6);
-  const role = await j<{ id: string }>(
-    await boss.post("/v1/roles", {
-      key: `own-${tag}`,
-      name: `只看自己 ${tag}`,
-      permissions: { pages: ["*"], objects: { leads: own, companies: own, opportunities: own }, capabilities: [] },
-    }),
-  );
-  const email = `own.${tag}@example.com`;
-  const m = await j<{ userId: string }>(await boss.post("/v1/members", { name: "只看自己", email, password: "Own#20260", roleId: role.id }));
-  return { who: await login(email, "Own#20260"), id: m.userId };
-}
+import { admin, app, as, j, ownOnly, type Client } from "./helpers.ts";
 
 type Created = { data: { id: string } };
 const upload = (who: Client, object: string, recordId?: string, size = 16) => {
@@ -28,7 +12,7 @@ const upload = (who: Client, object: string, recordId?: string, size = 16) => {
   fd.set("object", object);
   if (recordId) fd.set("recordId", recordId);
   fd.set("file", new File([new Uint8Array(size)], "报价单.pdf", { type: "application/pdf" }));
-  return app.request("/v1/attachments", { method: "POST", headers: { cookie: who.cookie }, body: fd });
+  return app.request("/v1/attachments", { method: "POST", headers: who.auth, body: fd });
 };
 
 describe("附件权限", () => {
@@ -69,11 +53,29 @@ describe("关联名称按目标对象的可见范围", () => {
         ownerId: repId,
       }),
     );
-    type Labeled = { labels: { records: Record<string, string> } };
+    type Labeled = { data: { companyId: string | null }; labels: { records: Record<string, string> } };
     const mine = await j<Labeled>(await rep.get(`/v1/records/opportunities/${opp.data.id}`));
     expect(mine.labels.records[co.data.id]).toBeUndefined();
+    expect(mine.data.companyId).toBeNull();
     const all = await j<Labeled>(await boss.get(`/v1/records/opportunities/${opp.data.id}`));
     expect(all.labels.records[co.data.id]).toBe("老板的大客户");
+    expect(all.data.companyId).toBe(co.data.id);
+    // 列表同样不露引用
+    const list = await j<{ data: { id: string; companyId: string | null }[]; labels: { records: Record<string, string> } }>(
+      await rep.get(`/v1/records/opportunities?pageSize=100`),
+    );
+    expect(list.data.find((r) => r.id === opp.data.id)?.companyId).toBeNull();
+    expect(list.labels.records[co.data.id]).toBeUndefined();
+    // 按公司分组：看不到的公司并进「空」组
+    const g = await j<{ data: { value: string | null; count: number }[]; labels: { records: Record<string, string> } }>(
+      await rep.get(`/v1/records/opportunities/groups?by=companyId`),
+    );
+    expect(g.data.some((r) => r.value === co.data.id)).toBe(false);
+    expect(g.data.find((r) => r.value === null)?.count).toBeGreaterThanOrEqual(1);
+    const bg = await j<{ data: { value: string | null }[]; labels: { records: Record<string, string> } }>(
+      await boss.get(`/v1/records/opportunities/groups?by=companyId`),
+    );
+    expect(bg.labels.records[co.data.id]).toBe("老板的大客户");
   });
 });
 
@@ -85,11 +87,11 @@ describe("附件流式上传", () => {
     late.set("file", new File([new Uint8Array(8)], "a.txt"));
     late.set("object", "leads");
     late.set("recordId", lead.data.id);
-    expect((await app.request("/v1/attachments", { method: "POST", headers: { cookie: boss.cookie }, body: late })).status).toBe(400);
+    expect((await app.request("/v1/attachments", { method: "POST", headers: boss.auth, body: late })).status).toBe(400);
     const logo = new FormData();
     logo.set("object", "tenant-logo");
     logo.set("file", new File([new Uint8Array(3 * 1024 * 1024)], "logo.png", { type: "image/png" }));
-    const r = await app.request("/v1/attachments", { method: "POST", headers: { cookie: boss.cookie }, body: logo });
+    const r = await app.request("/v1/attachments", { method: "POST", headers: boss.auth, body: logo });
     expect(r.status).toBe(413);
   });
 });
@@ -109,7 +111,7 @@ describe("附件接收边界（PR #2 复审 1）", () => {
   const send = (who: Client, chunks: Buffer[], failAfter?: number) =>
     app.request("/v1/attachments", {
       method: "POST",
-      headers: { cookie: who.cookie, "content-type": `multipart/form-data; boundary=${B}` },
+      headers: { ...who.auth, "content-type": `multipart/form-data; boundary=${B}` },
       body: new ReadableStream({
         start(ctl) {
           chunks.forEach((c, i) => (failAfter !== undefined && i >= failAfter ? undefined : ctl.enqueue(new Uint8Array(c))));
@@ -150,7 +152,7 @@ describe("附件接收边界（PR #2 复审 1）", () => {
   const sendWithPause = (who: Client, head: Buffer[], tail: Buffer[], meanwhile: () => Promise<unknown>) =>
     app.request("/v1/attachments", {
       method: "POST",
-      headers: { cookie: who.cookie, "content-type": `multipart/form-data; boundary=${B}` },
+      headers: { ...who.auth, "content-type": `multipart/form-data; boundary=${B}` },
       body: new ReadableStream({
         async start(ctl) {
           for (const c of head) ctl.enqueue(new Uint8Array(c));
@@ -180,6 +182,28 @@ describe("附件接收边界（PR #2 复审 1）", () => {
       admin((c) => c.query("UPDATE app.memberships SET status = 'disabled' WHERE user_id = $1", [repId])),
     );
     expect(disabled.status).toBe(403);
+    expect([await files(), await rows()]).toEqual([f0, r0]);
+    expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
+  });
+
+  it("上传期间公司更新数据规则，登记按更新后的规则决定是否保留附件", async () => {
+    const boss = await as("a", "admin");
+    const { who: rep, id } = await ownOnly(boss);
+    const lead = await j<{ data: { id: string } }>(await rep.post("/v1/records/leads", { name: "权限复核", source: "exhibition" }));
+    const [f0, r0] = [await files(), await rows()];
+    const result = await sendWithPause(rep, [part("object", "leads"), part("recordId", lead.data.id), fileHead("rule.txt")], fileTail, async () => {
+      const response = await boss.post("/v1/data-rules", {
+        key: `upload-${randomUUID().slice(0, 12)}`,
+        name: "上传期间更新编辑范围",
+        object: "leads",
+        kind: "restrict",
+        userIds: [id],
+        roleIds: [],
+        ops: { edit: { type: "filter", filter: { field: "source", op: "eq", value: "website" } } },
+      });
+      expect(response.status).toBe(201);
+    });
+    expect(result.status).toBe(403);
     expect([await files(), await rows()]).toEqual([f0, r0]);
     expect(await readdir(`${config.storageDir}/.tmp`).catch(() => [])).toEqual([]);
   });
