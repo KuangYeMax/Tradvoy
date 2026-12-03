@@ -64,6 +64,8 @@
                   "INVITATION_NEEDS_PROFILE",
                   "INVITATION_LOGIN_FIRST",
                   "MEMBER_IN_OTHER_COMPANY",
+                  "SAVED_VIEW_STATE_CONFLICT",
+                  "SAVED_VIEW_STATE_RESTRICTED",
                   "RULE_VERSION_CONFLICT",
                   "BUILTIN_PROTECTED",
                   "FIELD_LIMIT_REACHED",
@@ -17633,6 +17635,11 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/SavedView"
+                    },
+                    "stateVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "有权覆盖原配置的创建人才能取得；只标识视图配置"
                     }
                   },
                   "required": [
@@ -17871,6 +17878,157 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/views/{id}/state": {
+      "put": {
+        "tags": [
+          "视图"
+        ],
+        "summary": "创建人按已读取的配置版本覆盖视图，仅更新配置",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "leads",
+                "companies",
+                "contacts",
+                "opportunities",
+                "tasks"
+              ]
+            },
+            "required": true,
+            "name": "object",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedStateVersion": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "state": {
+                    "$ref": "#/components/schemas/ViewState"
+                  }
+                },
+                "required": [
+                  "expectedStateVersion",
+                  "state"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SavedView"
+                    },
+                    "stateVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "有权覆盖原配置的创建人才能取得；只标识视图配置"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
                 }
               }
             }

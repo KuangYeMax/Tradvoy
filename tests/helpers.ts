@@ -32,6 +32,7 @@ export type Client = {
   auth: Record<string, string>;
   get: (path: string) => Promise<Response>;
   post: (path: string, body?: unknown) => Promise<Response>;
+  put: (path: string, body?: unknown) => Promise<Response>;
   patch: (path: string, body?: unknown) => Promise<Response>;
   del: (path: string) => Promise<Response>;
 };
@@ -46,7 +47,7 @@ export function client(cookie = "", extra: Record<string, string> = {}): Client 
         body: body === undefined ? undefined : JSON.stringify(body),
       });
   const auth: Record<string, string> = { cookie, ...(extra["x-tenant-id"] ? { "x-tenant-id": extra["x-tenant-id"] } : {}) };
-  return { cookie, auth, get: (p) => call("GET")(p), post: call("POST"), patch: call("PATCH"), del: (p) => call("DELETE")(p) };
+  return { cookie, auth, get: (p) => call("GET")(p), post: call("POST"), put: call("PUT"), patch: call("PATCH"), del: (p) => call("DELETE")(p) };
 }
 
 /** 拿到 Cookie 后像网页一样绑定当前公司（接受邀请等场景）。 */

@@ -94,6 +94,18 @@ export const errorCatalog = {
     en: "This person also belongs to another company; ask them to reset it themselves",
     when: "管理员重置的成员同时属于别家公司",
   },
+  SAVED_VIEW_STATE_CONFLICT: {
+    status: 409,
+    zh: "视图配置已在别处更新，请先另存当前修改，或放弃修改后重新读取。",
+    en: "This view changed elsewhere. Save a copy or discard your changes and reload the view.",
+    when: "覆盖已保存视图时提交的配置版本不是当前版本",
+  },
+  SAVED_VIEW_STATE_RESTRICTED: {
+    status: 400,
+    zh: "配置中有暂不支持的字段或条件，请移除后再保存。",
+    en: "Remove unsupported fields or filters from the view before saving.",
+    when: "覆盖已保存视图时提交了无法完整应用的配置",
+  },
   RULE_VERSION_CONFLICT: {
     status: 409,
     zh: "这条规则已被别人修改，请重新加载后再核对",
