@@ -1,0 +1,103 @@
+# Tradvoy 项目地图
+
+面向十来人外贸公司的多公司 CRM。第一阶段 1:1 复刻 NocoCRM（需求见需求库 `外贸工作台/模块/00 NocoCRM 复刻/10. 需求方案.md`），界面以对方演示站和设计稿为准。
+
+**每批交付都要同步更新本文件**：新目录、新流程、新接口写进来；和代码不一致的批次不通过。
+
+## 技术栈
+
+| 层     | 用什么                                                               | 为什么                                                              |
+| ------ | -------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 服务端 | Node 24 + Hono + @hono/zod-openapi                                   | 接口输入输出都是 zod schema，OpenAPI 由 schema 生成，不会和代码脱节 |
+| 数据库 | PostgreSQL 17 + Kysely                                               | 行级安全（ENABLE + FORCE RLS）做公司隔离；Kysely 类型安全、不藏 SQL |
+| 前端   | React 19 + Vite + TypeScript + Tailwind 4 + Base UI + TanStack Query | 主题变量照搬 NocoCRM，字体自托管                                    |
+| 测试   | Vitest（真数据库、真应用，`app.request` 不走网络）                   | 测行为不测实现                                                      |
+
+## 目录
+
+```
+server/
+  main.ts            进程入口：起 HTTP、托管前端构建产物
+  app.ts             组装应用：请求编号 → 语言 → 日志 → 鉴权 → /v1 路由；错误只在 onError 统一处理
+  config.ts          只读环境变量（.env.example 列全）
+  db/                连接池（pool）、表类型（schema）、公司上下文事务（tx：inTenant / asUser）
+  http/              跨模块的 HTTP 基础：错误类型、鉴权中间件、日志、OpenAPI 帮手、口令与令牌
+  modules/<模块>/    一个业务模块一个目录，routes.ts 是入口；在 modules/index.ts 登记
+    auth/            登录、退出、切换公司、忘记 / 重置密码
+    me/              个人设置：资料、语言、外观、API 密钥
+    tenant/          当前公司资料（地址、Logo、税号、币种、时区、审批开关）
+    members/ invitations/ roles/   用户管理、邀请、角色与权限（角色列表按页）、权限检查
+    platform/        平台管理员开通 / 停用公司
+    options/         选项字典（状态、阶段、原因等）；M0 只读，增改 / 合并 / 归档随选项配置页交付
+    custom-fields/   自定义字段定义与取值校验
+    records/         线索 / 公司 / 联系人 / 商机 / 任务的通用增删改查（字段登记表驱动）
+    attachments/     附件与 Logo 上传
+    audit/           审计日志与字段变更 diff（动态时间线的数据源）
+shared/              前后端共用：错误码表（errors.ts）、权限模型（permissions.ts）、字段登记表（objects.ts）
+db/migrations/       按序号执行的 SQL 迁移（一个文件一个事务）
+scripts/             迁移、种子数据、门禁（行数、契约、行级安全）、本地数据库启停
+perf/                压测数据生成、300 并发压测、EXPLAIN 报告
+tests/               集成测试
+web/                 前端（M0 起：登录、外壳、设置页；见 web/src 下各目录）
+docs/                生成的契约（openapi.json、error-codes.md）、压测报告（perf/）、截图（screenshots/）
+```
+
+模块边界：模块之间只通过 `shared/` 和 `server/db`、`server/http` 交互，不互相 import 路由文件；记录类对象的共同逻辑只在 `records/` 一处（避免对方「线索跟进 / 商机跟进两套代码」的问题）。
+
+## 公司隔离（多租户）
+
+1. 每张业务表都有 `tenant_id`，开启 `ENABLE` + `FORCE ROW LEVEL SECURITY`，策略 `tenant_id = app.tenant_id()`（读写都限制）。
+2. 应用以 `tradvoy_app` 角色连库（NOBYPASSRLS）。每个业务请求在一个事务里先执行 `set_config('app.tenant_id', …, true)`、`set_config('app.user_id', …, true)`，见 `server/db/tx.ts` 的 `inTenant`。没设公司时查询返回 0 行。
+3. 外键都是复合键 `(tenant_id, x_id) → parent(tenant_id, id)`，一条记录不可能指向别家公司的数据。
+4. 跨公司的少数操作（登录、会话解析、邀请、平台开通）走 `SECURITY DEFINER` 函数（属主 `tradvoy_auth`，`search_path` 固定），见 `db/migrations/005`、`006`。
+5. `pnpm check:rls` 是门禁：每张表必须有 RLS + FORCE + 策略 + tenant_id 索引，应用角色不得 BYPASSRLS、读不到口令哈希、不能硬删软删除表、每个外键都有索引，并以应用角色实测「不带公司读 0 行」。
+
+## 鉴权
+
+- 网页：登录后发 `tv_session` Cookie（httpOnly、SameSite=Lax），库里只存 sha256；写请求再校验 Origin。
+- 接口：个人 API 密钥，`Authorization: Bearer tvk_…`，只存哈希，只显示末 4 位。
+- 中间件 `server/http/auth.ts` 解析出 `Auth`（用户、当前公司、角色、权限），路由里用 `requireTenant / requireAdmin / requirePlatformAdmin`。
+- 权限照 NocoCRM 默认：管理员全部；销售经理看 / 改全部、删自己创建的，能分配、审批、导出、发 WhatsApp；销售人员看全部、改 / 删自己负责的。记录范围在服务端生效（`records/scope.ts`）。
+
+## 核心流程
+
+| 流程                                                                                                 | 状态                     | 代码                                  |
+| ---------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------- |
+| 平台开通公司 → 写入出厂角色与选项 → 第一个管理员接受邀请                                             | M0 已有                  | `platform/`、`db/migrations/004、006` |
+| 登录 → 选公司 → 会话；切换公司                                                                       | M0 已有                  | `auth/`                               |
+| 记录增删改查：校验选项 / 归档选项 / 自定义字段 / 唯一值 → 写库 → 审计 diff                           | M0 已有（接口），页面 M1 | `records/service.ts`                  |
+| 线索 → 公司 / 联系人 → 商机 → 成交（转化一次提交、阶段推进、赢单回写公司状态）                       | M1                       | `records/`（转化另立 `conversion/`）  |
+| 邮件到达 → 按发件 / 收件地址、域名走索引找线索 / 联系人 / 公司 / 商机 → 归集（事件驱动，不轮询全量） | M3                       | `mail/`（规划）                       |
+| AI 助手：销售专家对话、后台岗位、确认单                                                              | M4–M5                    | `ai/`（规划）                         |
+
+接受邀请与创建或切换网页会话在同一数据库事务内；只有事务提交后才发新的会话 Cookie。
+
+## 关键接口（/v1）
+
+完整清单见 `docs/openapi.json`（运行时 `GET /v1/openapi.json`），错误码见 `docs/error-codes.md`。
+
+| 路径                                                                               | 说明                                                                            |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `POST /v1/auth/login`、`/logout`、`/switch-tenant`、`/password`、`GET /v1/auth/me` | 登录、退出、切换公司、改密码、当前身份（含可切换的公司）                        |
+| `GET/PATCH /v1/tenant`                                                             | 公司资料、审批开关                                                              |
+| `/v1/members`、`/v1/invitations`、`/v1/public/invitations/peek                     | accept`                                                                         | 用户管理（改角色、停用、踢下线、重置密码）与邀请 |
+| `/v1/roles`、`/v1/roles/check`                                                     | 角色与权限（角色列表按页）、权限检查                                            |
+| `/v1/platform/tenants`                                                             | 平台管理员开通 / 停用公司                                                       |
+| `GET /v1/options?set=…`                                                            | 选项字典（M0 只读）                                                             |
+| `/v1/custom-fields`                                                                | 自定义字段                                                                      |
+| `/v1/records/{leads,companies,contacts,opportunities,tasks}`                       | 列表（分页、搜索、筛选、排序、团队 / 我的）、详情、新建、修改、删除、动态时间线 |
+| `/v1/attachments`                                                                  | 上传、下载                                                                      |
+| `/v1/me`、`/v1/me/api-keys`                                                        | 个人资料 / 语言 / 外观、个人 API 密钥（列表按页，仅本人、当前公司）             |
+
+**内部路径约定**：对外一律 `/v1/...`；记录类统一为 `/v1/records/{object}`，不沿用 NocoCRM 的 `/main/api/...` 写法。破坏性变更开 `/v2`。
+
+> 邀请注册按目标公司的口令规则校验；公司状态、口令规则和会话写入在同一事务内确认。已有账号不通过邀请改密码。没有启用公司的非平台老账号，凭有效邀请及原密码接受，复用登录失败额度；预览的 `requiresExistingPassword` 标识该分支。签发、重发、接受和移出成员在公司内先取得同一事务锁；加入或移出后，作废同公司同邮箱的其余未处理邀请。
+
+## 性能规矩怎么落地（需求 §2.3）
+
+- 列表服务端分页；取页和计数分两条 SQL（取页走 `(tenant_id, 排序列, id)` 索引，计数走仅索引扫描），不用 `count(*) OVER ()`。
+- 线索名称包含搜索先按公司和三字符片段查候选，再用原 ILIKE、角色可见范围和精确分页校对；改名或归档时在同一事务同步候选。短词、带转义字符或没有合适片段的词走原查询。
+- 线索单个自定义字段的简单等值条件先按公司、字段和定长摘要查候选，再用原 JSONB 条件复核；多条件和对象、数组继续走原查询。索引随写入事务更新，不存值原文。
+- 关联名称一次 `ANY($ids)` 取回，`tests/query-count.test.ts` 断言列表 SQL 条数与行数无关。
+- `pnpm perf:explain` 抓应用真实 SQL 跑 EXPLAIN，大表 Seq Scan 或 >200ms 即失败；`pnpm perf:load` 300 并发压测并采样内存。混合负载、隔离造数、硬限取证及启动命令见 `docs/perf/mixed-load.md`。
+- 没有定时全量重读；报表统计用 SQL 聚合（M2 起）。

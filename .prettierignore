@@ -1,0 +1,17 @@
+pnpm-lock.yaml
+docs/openapi.json
+docs/screenshots
+docs/perf
+dist
+coverage
+storage
+.pgdata
+.pgrun
+web/src/locales
+docs/error-codes.md
+# 只跳过 main 合进来的需求 / 设计文档（况野 2026-12-03 同意；作者维护格式，本仓不改内容）：
+# 它们在 docs/ 顶层、文件名以中文开头；本仓自己写的文档用英文文件名（vendor.md 等），照常检查。
+docs/[!a-zA-Z0-9._-]*.md
+# main 的复刻资料镜像由文档源维护，不在代码 PR 里批量改格式。
+docs/复刻/*.md
+docs/复刻/_fonts/字体测试.html

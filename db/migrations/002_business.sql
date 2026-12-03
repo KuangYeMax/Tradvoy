@@ -1,0 +1,285 @@
+-- 002 业务表：选项字典、线索、公司（客户公司）、联系人、商机、商机联系人、任务、任务参与人、审批、评论、自定义字段定义。
+-- 规则：每张表带 tenant_id；关联一律用 (tenant_id, xxx_id) 复合外键，数据库保证不会指向别家公司的记录；
+-- 负责人 / 创建人外键指向本公司成员；软删除 deleted_at（回收站底层）；唯一约束都只看未删除的行且把公司编号放第一位。
+SET ROLE tradvoy_owner;
+
+CREATE TABLE app.options (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  set_key text NOT NULL CHECK (set_key IN ('leadStatus', 'companyStatus', 'stage', 'invalidReason', 'churnReason', 'lostReason', 'pauseReason', 'contactRole')),
+  key text NOT NULL CHECK (key ~ '^[A-Za-z][A-Za-z0-9_-]{0,63}$'),
+  label text NOT NULL DEFAULT '',
+  labels jsonb NOT NULL DEFAULT '{}'::jsonb,
+  color text NOT NULL DEFAULT 'default',
+  sort int NOT NULL DEFAULT 0,
+  builtin boolean NOT NULL DEFAULT false,
+  kind text NOT NULL DEFAULT 'open' CHECK (kind IN ('open', 'won', 'lost', 'paused', 'converted', 'invalid', 'customer', 'churned')),
+  probability numeric(5,4) CHECK (probability BETWEEN 0 AND 1),
+  archived_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, set_key, key)
+);
+CREATE INDEX options_set ON app.options(tenant_id, set_key, sort);
+CREATE TRIGGER touch BEFORE UPDATE ON app.options FOR EACH ROW EXECUTE FUNCTION app.touch_updated_at();
+
+-- 记录表共用的列：负责人、创建人、自定义字段值（JSONB，只存值，不表示关系）、软删除、时间戳。
+CREATE TABLE app.companies (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 200),
+  owner_id uuid NOT NULL,
+  source text NOT NULL,
+  status_id uuid NOT NULL,
+  churn_reason_id uuid,
+  type text CHECK (type IN ('direct', 'partner', 'reseller', 'other')),
+  employees text,
+  currency text,
+  annual_revenue numeric(18,2),
+  industry text,
+  country text,
+  state text,
+  city text,
+  address text,
+  website text,
+  linkedin text,
+  description text,
+  starred_by uuid[] NOT NULL DEFAULT '{}',
+  custom jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  deleted_by uuid,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, owner_id) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, status_id) REFERENCES app.options(tenant_id, id),
+  FOREIGN KEY (tenant_id, churn_reason_id) REFERENCES app.options(tenant_id, id)
+);
+
+CREATE TABLE app.contacts (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 200),
+  company_id uuid NOT NULL,
+  phone text,
+  email citext,
+  linkedin text,
+  job_title text,
+  owner_id uuid NOT NULL,
+  source text,
+  gender text NOT NULL DEFAULT 'unknown' CHECK (gender IN ('male', 'female', 'unknown')),
+  employed boolean NOT NULL DEFAULT true,
+  is_primary boolean NOT NULL DEFAULT false,
+  custom jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  deleted_by uuid,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, company_id) REFERENCES app.companies(tenant_id, id),
+  FOREIGN KEY (tenant_id, owner_id) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id)
+);
+
+CREATE TABLE app.opportunities (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 200),
+  company_id uuid NOT NULL,
+  owner_id uuid NOT NULL,
+  stage_id uuid NOT NULL,
+  amount numeric(18,2),
+  currency text NOT NULL,
+  expected_close_at date,
+  source text NOT NULL,
+  business_type text CHECK (business_type IN ('newBusiness', 'expansion', 'crossSell', 'renewal', 'tender', 'other')),
+  description text,
+  lost_reason_id uuid,
+  pause_reason_id uuid,
+  resume_at date,
+  closed_at timestamptz,
+  custom jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  deleted_by uuid,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, company_id) REFERENCES app.companies(tenant_id, id),
+  FOREIGN KEY (tenant_id, owner_id) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, stage_id) REFERENCES app.options(tenant_id, id),
+  FOREIGN KEY (tenant_id, lost_reason_id) REFERENCES app.options(tenant_id, id),
+  FOREIGN KEY (tenant_id, pause_reason_id) REFERENCES app.options(tenant_id, id)
+);
+
+CREATE TABLE app.opportunity_contacts (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  opportunity_id uuid NOT NULL,
+  contact_id uuid NOT NULL,
+  role_id uuid,
+  PRIMARY KEY (tenant_id, opportunity_id, contact_id),
+  FOREIGN KEY (tenant_id, opportunity_id) REFERENCES app.opportunities(tenant_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, contact_id) REFERENCES app.contacts(tenant_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, role_id) REFERENCES app.options(tenant_id, id)
+);
+CREATE INDEX opportunity_contacts_contact ON app.opportunity_contacts(tenant_id, contact_id);
+
+CREATE TABLE app.leads (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 200),
+  company text,
+  phone text,
+  email citext,
+  linkedin text,
+  job_title text,
+  gender text CHECK (gender IN ('male', 'female', 'unknown')),
+  owner_id uuid NOT NULL,
+  source text NOT NULL,
+  status_id uuid NOT NULL,
+  invalid_reason_id uuid,
+  employees text,
+  currency text,
+  annual_revenue numeric(18,2),
+  industry text,
+  website text,
+  country text,
+  state text,
+  city text,
+  address text,
+  message text,
+  company_description text,
+  converted_company_id uuid,
+  converted_contact_id uuid,
+  converted_opportunity_id uuid,
+  converted_at timestamptz,
+  custom jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  deleted_by uuid,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, owner_id) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, status_id) REFERENCES app.options(tenant_id, id),
+  FOREIGN KEY (tenant_id, invalid_reason_id) REFERENCES app.options(tenant_id, id),
+  FOREIGN KEY (tenant_id, converted_company_id) REFERENCES app.companies(tenant_id, id),
+  FOREIGN KEY (tenant_id, converted_contact_id) REFERENCES app.contacts(tenant_id, id),
+  FOREIGN KEY (tenant_id, converted_opportunity_id) REFERENCES app.opportunities(tenant_id, id)
+);
+
+CREATE TABLE app.tasks (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 300),
+  owner_id uuid NOT NULL,
+  status text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'completed', 'cancelled')),
+  due_at timestamptz,
+  due_all_day boolean NOT NULL DEFAULT false,
+  lead_id uuid,
+  company_id uuid,
+  opportunity_id uuid,
+  description text,
+  result text,
+  custom jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  deleted_by uuid,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, owner_id) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, lead_id) REFERENCES app.leads(tenant_id, id),
+  FOREIGN KEY (tenant_id, company_id) REFERENCES app.companies(tenant_id, id),
+  FOREIGN KEY (tenant_id, opportunity_id) REFERENCES app.opportunities(tenant_id, id)
+);
+
+CREATE TABLE app.task_participants (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  task_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  PRIMARY KEY (tenant_id, task_id, user_id),
+  FOREIGN KEY (tenant_id, task_id) REFERENCES app.tasks(tenant_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id, user_id) REFERENCES app.memberships(tenant_id, user_id) ON DELETE CASCADE
+);
+CREATE INDEX task_participants_user ON app.task_participants(tenant_id, user_id);
+
+CREATE TABLE app.approvals (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 200),
+  opportunity_id uuid NOT NULL,
+  topic text NOT NULL CHECK (topic IN ('discount', 'paymentTerms', 'contractTerms', 'commitment', 'other')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending', 'approved', 'rejected', 'withdrawn')),
+  owner_id uuid NOT NULL,
+  approver_id uuid,
+  description text,
+  decision_note text,
+  submitted_at timestamptz,
+  decided_at timestamptz,
+  custom jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  deleted_by uuid,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, opportunity_id) REFERENCES app.opportunities(tenant_id, id),
+  FOREIGN KEY (tenant_id, owner_id) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, approver_id) REFERENCES app.memberships(tenant_id, user_id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id)
+);
+
+CREATE TABLE app.comments (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  object text NOT NULL CHECK (object IN ('leads', 'companies', 'contacts', 'opportunities', 'tasks', 'approvals')),
+  record_id uuid NOT NULL,
+  body text NOT NULL CHECK (length(body) BETWEEN 1 AND 20000),
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  deleted_at timestamptz,
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  FOREIGN KEY (tenant_id, created_by) REFERENCES app.memberships(tenant_id, user_id)
+);
+CREATE INDEX comments_record ON app.comments(tenant_id, object, record_id, created_at DESC);
+
+-- 自定义字段定义（CF-01/02/06/09/10 的数据层）。值存在各记录表的 custom 列，键是 key（cf_ 开头，改名不影响）。
+CREATE TABLE app.custom_field_defs (
+  tenant_id uuid NOT NULL REFERENCES app.tenants(id) ON DELETE CASCADE,
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  object text NOT NULL CHECK (object IN ('leads', 'companies', 'contacts', 'opportunities', 'tasks', 'approvals')),
+  key text NOT NULL CHECK (key ~ '^cf_[a-z0-9]{6,24}$'),
+  name text NOT NULL CHECK (length(btrim(name)) BETWEEN 1 AND 80),
+  description text NOT NULL DEFAULT '',
+  type text NOT NULL CHECK (type IN ('text', 'longText', 'number', 'currency', 'date', 'datetime', 'boolean', 'select', 'multiSelect', 'link', 'rating', 'address')),
+  required boolean NOT NULL DEFAULT false,
+  default_value jsonb,
+  config jsonb NOT NULL DEFAULT '{}'::jsonb,
+  unique_value boolean NOT NULL DEFAULT false,
+  sort int NOT NULL DEFAULT 0,
+  disabled_at timestamptz,
+  created_by uuid REFERENCES app.users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (id),
+  UNIQUE (tenant_id, id),
+  UNIQUE (tenant_id, object, key)
+);
+CREATE TRIGGER touch BEFORE UPDATE ON app.custom_field_defs FOR EACH ROW EXECUTE FUNCTION app.touch_updated_at();
