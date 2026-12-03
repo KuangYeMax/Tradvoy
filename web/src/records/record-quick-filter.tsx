@@ -13,6 +13,7 @@ import type { ListState } from "./state";
 
 const dimensions = {
   leads: ["statusId", "ownerId", "source"],
+  opportunities: ["stageId", "ownerId", "source"],
   companies: ["statusId", "ownerId", "source"],
   contacts: ["ownerId", "employed", "source"],
 } as const;
@@ -20,6 +21,7 @@ type QuickObject = keyof typeof dimensions;
 type DimensionKey = (typeof dimensions)[QuickObject][number];
 const promptKey: Record<QuickObject, string> = {
   leads: "records.filterPanel.leadQuickKeywordPh",
+  opportunities: "records.filterPanel.opportunityQuickKeywordPh",
   companies: "records.filterPanel.companyKeywordPh",
   contacts: "records.filterPanel.contactQuickKeywordPh",
 };
@@ -169,7 +171,7 @@ export function RecordQuickFilter({
   const dict = useDict();
   // 命中一个维度只替换这一项，不丢掉高级筛选已选的其他字段。
   const props = (key: DimensionKey) => ({
-    label: dict.field(key),
+    label: dict.field(key === "stageId" ? "statusId" : key),
     value: state.filter[key]?.length === 1 ? state.filter[key][0]! : "",
     choose: (id: string) => set({ filter: { ...state.filter, [key]: [id] } }),
   });
