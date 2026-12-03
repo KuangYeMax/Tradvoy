@@ -13,11 +13,10 @@ export function leadWordSearch(query: string) {
         .filter(Boolean),
     ),
   ].slice(0, 8);
-  const indexed = words.filter((s) => [...s].length >= 3);
-  if (!indexed.length) return;
-  // 长词先筛候选；其他长词用同租户同记录键相交，短词留给回表判断。
-  const seed = [...indexed].sort((a, b) => [...b].length - [...a].length)[0];
-  const required = indexed
+  if (!words.length) return;
+  // 优先用长词筛候选；仅一两个字时仍走同一个租户索引，同一记录再确认每个词。
+  const seed = [...words].sort((a, b) => [...b].length - [...a].length)[0];
+  const required = words
     .filter((s) => s !== seed)
     .map(
       (s) =>
@@ -32,6 +31,7 @@ export function leadWordSearch(query: string) {
     )})`;
   });
   return {
+    shortOnly: words.every((word) => [...word].length <= 2),
     candidates: sql`(SELECT i.tenant_id,i.record_id FROM app.leads_lookup_grams i
       WHERE i.tenant_id=(SELECT app.tenant_id()) AND i.gram=${nameGram(seed)}
       ${sql.join(required, sql` `)})`,

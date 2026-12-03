@@ -56,6 +56,10 @@ try {
         await row.waitFor();
         if (object === "leads") {
           // 原版搜索的词可分别命中不同字段，词序不限制。
+          await search("野杉");
+          await row.waitFor();
+          await search("野杉 89");
+          await row.waitFor({ state: "hidden" });
           await search(`geodemo${width}，野杉`);
           await row.waitFor();
           await search(`geodemo${width} 不相关`);
