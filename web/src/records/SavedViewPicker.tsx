@@ -6,10 +6,11 @@ import { useToast } from "../ui/feedback";
 import { Popover } from "../ui/popover";
 import { Button } from "../ui/primitives";
 import { ui, type RecordObject } from "./config";
+import { SavedViewManageDialog, type SavedViewAction } from "./SavedViewManageDialog";
 import type { ListState } from "./state";
 
 type ViewConfig = Pick<ListState, "mode"> & Partial<Pick<ListState, "scope" | "q" | "filter" | "sort" | "group" | "cols">>;
-type SavedView = { id: string; name: string; configurationRestricted: boolean; state: ViewConfig };
+type SavedView = { id: string; name: string; configurationRestricted: boolean; mine: boolean; state: ViewConfig };
 type ViewPage = { data: SavedView[]; meta: { hasMore: boolean } };
 
 export function SavedViewPicker({ object, onApply }: { object: RecordObject; onApply: (patch: Partial<ListState>) => void }) {
@@ -20,6 +21,7 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
   const [page, setPage] = useState(1);
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
+  const [action, setAction] = useState<SavedViewAction>();
   const alive = useRef(false);
   useEffect(() => {
     alive.current = true;
@@ -71,6 +73,11 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
       if (alive.current) setChecking(false);
     }
   };
+  const startManage = (kind: SavedViewAction["kind"], view: SavedView) => {
+    if (view.mine !== true || query.isError || checking) return;
+    setOpen(false);
+    setAction({ kind, id: view.id, name: view.name });
+  };
   return (
     <div ref={anchor}>
       <Button
@@ -100,10 +107,34 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
           {query.isError ? <p role="status">{message("error")}</p> : null}
           {query.data?.data.length === 0 ? <p>{message("empty")}</p> : null}
           {query.data?.data.map((view) => (
-            <Button key={view.id} variant="outline" small disabled={checking} onClick={() => void select(view)}>
-              {view.name}
-              {view.configurationRestricted !== false ? " · " + message("restrictedTag") : ""}
-            </Button>
+            <div key={view.id} className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" small disabled={checking} onClick={() => void select(view)}>
+                {view.name}
+                {view.configurationRestricted !== false ? " · " + message("restrictedTag") : ""}
+              </Button>
+              {view.mine === true && !query.isError ? (
+                <>
+                  <Button
+                    variant="outline"
+                    small
+                    disabled={checking}
+                    aria-label={t("records.savedViewManage.renameNamed", { name: view.name })}
+                    onClick={() => startManage("rename", view)}
+                  >
+                    {t("records.savedViewManage.rename")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    small
+                    disabled={checking}
+                    aria-label={t("records.savedViewManage.removeNamed", { name: view.name })}
+                    onClick={() => startManage("remove", view)}
+                  >
+                    {t("records.savedViewManage.remove")}
+                  </Button>
+                </>
+              ) : null}
+            </div>
           ))}
           {notice ? <p role="status">{notice}</p> : null}
           {page > 1 || query.data?.meta.hasMore ? (
@@ -134,6 +165,7 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
           ) : null}
         </div>
       </Popover>
+      {action ? <SavedViewManageDialog object={object} action={action} onClose={() => setAction(undefined)} /> : null}
     </div>
   );
 }

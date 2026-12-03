@@ -105,6 +105,46 @@ try {
       const views = ((await seen.json()) as { data: { id: string; state: Record<string, unknown> }[] }).data;
       assert(!views.some((view) => view.id === blank.id));
       assert.deepEqual(views.find((view) => view.id === shared.id)?.state.filter, { source: ["website"] });
+      const originalName = "明确共享 " + width;
+      const renamed = "改名后仍共享 " + width;
+      const picker = editor.getByRole("button", { name: "已保存视图", exact: true });
+      await colleague.goto(new URL("/leads", base).href);
+      await colleague.getByRole("button", { name: "已保存视图", exact: true }).click();
+      await colleague.getByRole("button", { name: originalName, exact: true }).waitFor();
+      assert.equal(await colleague.getByRole("button", { name: "改名 " + originalName, exact: true }).count(), 0);
+      assert.equal(await colleague.getByRole("button", { name: "删除 " + originalName, exact: true }).count(), 0);
+
+      await picker.click();
+      await editor.getByRole("button", { name: "改名 " + originalName, exact: true }).click();
+      await dialog.getByRole("textbox", { name: "视图名称" }).fill(renamed);
+      const patch = editor.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === "/v1/views/" + shared.id);
+      await dialog.getByRole("button", { name: "保存", exact: true }).click();
+      const patched = await patch;
+      assert.equal(patched.status(), 200, await patched.text());
+      assert.deepEqual(patched.request().postDataJSON(), { name: renamed });
+      assert.equal((await patched.json()).data.visibility, "company");
+      await dialog.waitFor({ state: "hidden" });
+      const visible = async () => {
+        const list = await colleague.request.get(new URL("/v1/views?object=leads", base).href, { headers: viewerHeaders });
+        assert.equal(list.status(), 200);
+        return ((await list.json()) as { data: { id: string; name: string }[] }).data.find((x) => x.id === shared.id);
+      };
+      assert.equal((await visible())?.name, renamed);
+
+      await picker.click();
+      await editor.getByRole("button", { name: "删除 " + renamed, exact: true }).click();
+      await dialog.getByText("确定删除「" + renamed + "」？不会删除任何客户记录。").waitFor();
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      assert.equal((await visible())?.name, renamed);
+      await picker.click();
+      await editor.getByRole("button", { name: "删除 " + renamed, exact: true }).click();
+      const deletion = editor.waitForResponse((r) => r.request().method() === "DELETE" && new URL(r.url()).pathname === "/v1/views/" + shared.id);
+      await dialog.getByRole("button", { name: "确认删除", exact: true }).click();
+      assert.equal((await deletion).status(), 200);
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(await visible(), undefined);
+      assert.equal(editor.url(), start.href);
+      console.log(`✓ ${width}px：仅创建者看到管理入口，改名保留共享，取消不删，确认后同事不可见`);
       console.log(`✓ ${width}px：新建默认私有，明确另存共享才对同事可见；当前筛选未改`);
     } finally {
       await editor.close();

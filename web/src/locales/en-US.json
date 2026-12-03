@@ -64,6 +64,18 @@
   }
  },
  "records": {
+  "savedViewManage": {
+   "rename": "Rename",
+   "remove": "Delete",
+   "renameNamed": "Rename {{name}}",
+   "removeNamed": "Delete {{name}}",
+   "name": "View name",
+   "confirmRemove": "Confirm deletion",
+   "removeQuestion": "Delete “{{name}}”? No customer records will be removed.",
+   "renamed": "View renamed",
+   "removed": "View deleted",
+   "failed": "Could not update the view"
+  },
   "savedViewForm": {
    "new": "New view",
    "copy": "Save as a new view",
