@@ -9,6 +9,7 @@ import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { auditMany, diff, type AuditEntry } from "../audit/audit.ts";
+import { captureOptionHistory, optionHistoryKey, pickOptionHistory } from "./option-history.ts";
 import { opFilter, viewFilter } from "./scope.ts";
 import { applyCompanyRelationships, lockContactChanges } from "./company-relationships.ts";
 import { assertVisibleRefs, holdTaskParents } from "./project.ts";
@@ -163,12 +164,23 @@ export async function bulkUpdate(trx: Trx, auth: TenantAuth, object: ObjectKey, 
   if (!Object.keys(values).length) return ids.length;
   const after = (await loose(trx).updateTable(objects[object].table).set(values).where("id", "in", ids).returningAll().execute()) as RawRow[];
   const before = new Map(rows.map((r) => [r.id, r]));
-  const entries: AuditEntry[] = [];
+  const entries: (AuditEntry & { changes: Record<string, unknown> })[] = [];
   for (const a of after) {
     const changes = diff(toApi(object, before.get(a.id)!), toApi(object, a));
     delete changes.updatedAt;
     if (Object.keys(changes).length) entries.push({ action: "record.update", object, recordId: a.id, changes });
   }
+  // One lookup for the batch; each audit row stores only the labels for its own changed fields.
+  const captions = await captureOptionHistory(
+    trx,
+    object,
+    entries.map((entry) => entry.changes),
+  );
+  if (captions)
+    for (const entry of entries) {
+      const own = pickOptionHistory(object, entry.changes, captions);
+      if (own) entry.changes[optionHistoryKey] = own;
+    }
   await auditMany(trx, auth, entries, requestId);
   return ids.length;
 }

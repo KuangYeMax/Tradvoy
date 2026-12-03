@@ -137,7 +137,7 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   const changes = diff(toApi(object, before), toApi(object, after));
   delete changes.updatedAt;
   if (Object.keys(changes).length) {
-    const captions = await captureOptionHistory(trx, object, changes);
+    const captions = await captureOptionHistory(trx, object, [changes]);
     await audit(
       trx,
       auth,

@@ -9,8 +9,8 @@ export const OptionHistoryLabels = z.record(z.uuid(), optionCaption);
 export type OptionHistoryCaptions = z.infer<typeof OptionHistoryLabels>;
 export const optionHistoryKey = "__optionHistoryLabels";
 
-function changedOptions(object: ObjectKey, changes: Record<string, unknown>) {
-  const byId = new Map<string, Set<string>>();
+type ChangedIds = Map<string, Set<string>>;
+function collectChangedOptions(object: ObjectKey, changes: Record<string, unknown>, byId: ChangedIds) {
   for (const f of objects[object].fields) {
     const pair = changes[f.key];
     if (f.type !== "option" || !f.optionSet || !Array.isArray(pair)) continue;
@@ -21,11 +21,15 @@ function changedOptions(object: ObjectKey, changes: Record<string, unknown>) {
       byId.set(id, sets);
     }
   }
-  return byId;
 }
 
-export async function captureOptionHistory(trx: Trx, object: ObjectKey, changes: Record<string, unknown>): Promise<OptionHistoryCaptions | undefined> {
-  const ids = changedOptions(object, changes);
+export async function captureOptionHistory(
+  trx: Trx,
+  object: ObjectKey,
+  entries: Iterable<Record<string, unknown>>,
+): Promise<OptionHistoryCaptions | undefined> {
+  const ids: ChangedIds = new Map();
+  for (const changes of entries) collectChangedOptions(object, changes, ids);
   if (!ids.size) return undefined;
   const rows = await trx
     .selectFrom("app.options")
@@ -37,14 +41,19 @@ export async function captureOptionHistory(trx: Trx, object: ObjectKey, changes:
   return Object.keys(captions).length ? captions : undefined;
 }
 
-export function visibleOptionHistory(object: ObjectKey, changes: Record<string, unknown>, snapshot: unknown): OptionHistoryCaptions | undefined {
-  const parsed = OptionHistoryLabels.safeParse(snapshot);
-  if (!parsed.success) return undefined;
+export function pickOptionHistory(object: ObjectKey, changes: Record<string, unknown>, captions: OptionHistoryCaptions): OptionHistoryCaptions | undefined {
+  const ids: ChangedIds = new Map();
+  collectChangedOptions(object, changes, ids);
   const selected: OptionHistoryCaptions = {};
-  for (const [id, sets] of changedOptions(object, changes)) {
-    if (!Object.hasOwn(parsed.data, id)) continue;
-    const caption = parsed.data[id]!;
+  for (const [id, sets] of ids) {
+    if (!Object.hasOwn(captions, id)) continue;
+    const caption = captions[id]!;
     if (sets.has(caption.set)) selected[id] = caption;
   }
   return Object.keys(selected).length ? selected : undefined;
+}
+
+export function visibleOptionHistory(object: ObjectKey, changes: Record<string, unknown>, snapshot: unknown): OptionHistoryCaptions | undefined {
+  const parsed = OptionHistoryLabels.safeParse(snapshot);
+  return parsed.success ? pickOptionHistory(object, changes, parsed.data) : undefined;
 }
