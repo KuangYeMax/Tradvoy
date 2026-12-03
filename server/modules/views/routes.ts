@@ -10,26 +10,13 @@ import { inTenant, type Trx } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
 import { lockOwnViews, reorderOwnViews } from "./order.ts";
 import { viewFilter } from "../records/scope.ts";
+import { projectViewState, ViewState, viewObjects } from "./state.ts";
 
 const tags = ["视图"];
-const objects = ["leads", "companies", "contacts", "opportunities", "tasks"] as const;
-const key = z.string().max(40);
-
-export const ViewState = z
-  .object({
-    mode: z.enum(["list", "kanban"]).default("list"),
-    scope: z.enum(["team", "mine"]).optional(),
-    q: z.string().max(100).optional(),
-    filter: z.record(key, z.array(z.string().max(100)).max(50)).optional(),
-    sort: key.optional(),
-    group: key.optional(),
-    cols: z.array(key).max(60).optional(),
-  })
-  .openapi("ViewState");
 export const SavedView = z
   .object({
     id: z.string(),
-    object: z.enum(objects),
+    object: z.enum(viewObjects),
     name: z.string(),
     icon: z.string(),
     visibility: z.enum(["private", "company"]),
@@ -60,11 +47,11 @@ type Row = {
 };
 const toApi = (r: Row, userId: string): z.infer<typeof SavedView> => ({
   id: r.id,
-  object: r.object as (typeof objects)[number],
+  object: r.object as (typeof viewObjects)[number],
   name: r.name,
   icon: r.icon,
   visibility: r.visibility as "private" | "company",
-  state: ViewState.parse(r.state ?? {}),
+  state: projectViewState(r.object as (typeof viewObjects)[number], ViewState.parse(r.state ?? {}), r.created_by === userId),
   sort: r.sort,
   mine: r.created_by === userId,
   createdAt: new Date(r.created_at).toISOString(),
@@ -72,7 +59,7 @@ const toApi = (r: Row, userId: string): z.infer<typeof SavedView> => ({
 async function ownedViewObject(trx: Trx, id: string, userId: string) {
   const row = await trx.selectFrom("app.saved_views").select("object").where("id", "=", id).where("created_by", "=", userId).forUpdate().executeTakeFirst();
   if (!row) throw new AppError("NOT_FOUND");
-  return z.enum(objects).parse(row.object);
+  return z.enum(viewObjects).parse(row.object);
 }
 
 const COLS = ["id", "object", "name", "icon", "visibility", "state", "sort", "created_by", "created_at"] as const;
@@ -84,7 +71,7 @@ const list = defineRoute({
   summary: "按页读取当前账号可见的保存视图",
   request: {
     query: z.object({
-      object: z.enum(objects),
+      object: z.enum(viewObjects),
       page: z.coerce.number().int().min(1).max(10000).default(1),
       pageSize: z.coerce.number().int().min(1).max(100).default(20),
     }),
@@ -96,7 +83,7 @@ const create = defineRoute({
   path: "/v1/views",
   tags,
   summary: "保存为新视图（放在最后）",
-  request: body(Input.extend({ object: z.enum(objects) })),
+  request: body(Input.extend({ object: z.enum(viewObjects) })),
   responses: { 201: json(z.object({ data: SavedView })) },
 });
 const update = defineRoute({
@@ -120,7 +107,7 @@ const reorder = defineRoute({
   path: "/v1/views/reorder",
   tags,
   summary: "拖动排序：按给定顺序重排我建的视图（别人的视图忽略）",
-  request: body(z.object({ object: z.enum(objects), ids: z.array(z.uuid()).min(1).max(100) })),
+  request: body(z.object({ object: z.enum(viewObjects), ids: z.array(z.uuid()).min(1).max(100) })),
   responses: { 200: json(Ok) },
 });
 

@@ -78,4 +78,26 @@ describe("保存视图", () => {
     expect((await j<Page>(await a.get("/v1/views?object=opportunities"))).data).toEqual([expect.objectContaining({ id: other.id, sort: other.sort })]);
     expect((await j<Page>(await b.get("/v1/views?object=tasks"))).data).toEqual([expect.objectContaining({ id: tenantB.id, sort: tenantB.sort })]);
   });
+  it("共享配置不向同事返回自由文本、自定义条件或关联；固定选项可用，原配置仍可由本人打开", async () => {
+    const owner = await as("a", "admin");
+    const colleague = await as("a", "sales-manager");
+    const input = {
+      mode: "list",
+      q: "内部备注字样",
+      sort: "companyId",
+      group: "stageId",
+      cols: ["name", "companyId", "cf_private"],
+      filter: { source: ["website"], companyId: ["内部关联编号"], cf_private: ["内部配置"], description: ["内部值"] },
+    };
+    const hot = await owner.post("/v1/views", { object: "opportunities", name: "共享安全示例", visibility: "company", state: input });
+    expect(hot.status).toBe(201);
+    const created = (await j<{ data: View }>(hot)).data;
+    expect(created.state.q).toBe(input.q);
+    const result = await j<{ data: View[] }>(await colleague.get("/v1/views?object=opportunities"));
+    const seen = result.data.find((row) => row.id === created.id)!;
+    expect(seen.state).toEqual({ mode: "list", group: "stageId", cols: ["name"], filter: { source: ["website"] } });
+    const again = await j<{ data: View[] }>(await owner.get("/v1/views?object=opportunities"));
+    expect(again.data.find((row) => row.id === created.id)?.state.q).toBe(input.q);
+    await owner.del("/v1/views/" + created.id);
+  });
 });
