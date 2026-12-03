@@ -34,6 +34,7 @@ function RecordViewRoute({ object }: { object: RecordObject }) {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const id = params.get("sv");
+  const [discardVersion, setDiscardVersion] = useState(0);
   const selected = useQuery({
     queryKey: ["saved-views", object, "active", id],
     queryFn: () => api.get<{ data: SavedView }>("/v1/views/" + encodeURIComponent(id!) + "?" + new URLSearchParams({ object })),
@@ -45,6 +46,11 @@ function RecordViewRoute({ object }: { object: RecordObject }) {
   });
   const choose = (viewId: string) => setParams({ sv: viewId }, { replace: true });
   const leave = () => setParams({}, { replace: true });
+  const discard = async () => {
+    // Recheck the server instead of restoring a possibly revoked in-memory snapshot.
+    const fresh = await selected.refetch({ cancelRefetch: false });
+    if (fresh.isSuccess) setDiscardVersion((version) => version + 1);
+  };
   if (id) {
     const view = selected.data?.data;
     // Even a warm browser cache cannot authorize restoration. Wait for the current read.
@@ -65,7 +71,16 @@ function RecordViewRoute({ object }: { object: RecordObject }) {
         </main>
       );
     }
-    return <ListPage key={id} object={object} onChoose={choose} onLeave={leave} saved={{ name: view.name, state: viewListState(object, view.state) }} />;
+    return (
+      <ListPage
+        key={id + ":" + discardVersion}
+        object={object}
+        onChoose={choose}
+        onLeave={leave}
+        onDiscard={() => void discard()}
+        saved={{ name: view.name, state: viewListState(object, view.state) }}
+      />
+    );
   }
   return <ListPage key="default" object={object} onChoose={choose} />;
 }
@@ -75,11 +90,13 @@ function ListPage({
   saved,
   onChoose,
   onLeave,
+  onDiscard,
 }: {
   object: RecordObject;
   saved?: { name: string; state: ListState };
   onChoose: (id: string) => void;
   onLeave?: () => void;
+  onDiscard?: () => void;
 }) {
   const { t } = useTranslation();
   const { state, set: setState, dirty, temporary } = useListState(object, saved?.state);
@@ -137,7 +154,14 @@ function ListPage({
           <SavedViewCreator object={object} state={state} />
         </div>
         {saved ? <p role="status">{t("records.savedViews.active", { name: saved.name })}</p> : null}
-        {saved && temporary ? <p role="status">{t("records.savedViews.temporary")}</p> : null}
+        {saved && temporary ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <p role="status">{t("records.savedViews.temporary")}</p>
+            <Button variant="outline" small onClick={onDiscard}>
+              {t("records.savedViews.discard")}
+            </Button>
+          </div>
+        ) : null}
         <FilterChips object={object} state={state} set={set} dirty={dirty} />
       </div>
       <Popover anchor={filterAnchor} open={filterOpen} onClose={() => setFilterOpen(false)} align="end" className="tv-pop">
