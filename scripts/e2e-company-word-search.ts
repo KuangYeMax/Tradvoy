@@ -32,7 +32,7 @@ try {
       await row.waitFor();
       const filter = page.getByRole("button", { name: "筛选", exact: true });
       await filter.click();
-      const input = page.getByRole("textbox", { name: "搜索公司名、网站或 LinkedIn" });
+      const input = page.getByRole("textbox", { name: "在公司中筛选…" });
       const query = `峡桐，company-${width} rigworks`;
       await input.dispatchEvent("compositionstart");
       await input.fill(query);

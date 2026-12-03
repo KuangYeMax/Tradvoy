@@ -10,7 +10,7 @@ const searchFields = {
 
 export function recordWordSearch(object: keyof typeof searchFields, query: string) {
   const { table, columns } = searchFields[object];
-  const words = searchWords(query);
+  const words = searchWords(query, object === "companies");
   if (!words.length) return;
   // 优先用长词筛候选；仅一两个字时仍走同一个租户索引，同一记录再确认每个词。
   const seed = [...words].sort((a, b) => [...b].length - [...a].length)[0];

@@ -28,6 +28,8 @@ it("公司列表跨名称、网站与 LinkedIn 逐词搜索，分页与统计只
   expect((await results(owner, "boreworks 峡桐 NORTH-TOOL", 2, 1)).data.map((r) => r.id)).toEqual([b]);
   expect((await results(who, "桐 no-match")).meta.total).toBe(0);
   expect((await results(who, "桐")).meta.total).toBe(1);
+  expect((await results(who, `${"桐 ".repeat(8)}排除词`)).meta.total).toBe(1);
+  expect((await results(who, `${"桐 ".repeat(7)}排除词`)).meta.total).toBe(0);
   expect((await results(owner, "%_")).meta.total).toBe(0);
   const g = await who.get("/v1/records/companies/groups?" + new URLSearchParams({ q: filter, by: "ownerId" }));
   expect(g.status, await g.clone().text()).toBe(200);
