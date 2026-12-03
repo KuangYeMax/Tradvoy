@@ -54,7 +54,7 @@ export function toApi(object: ObjectKey, r: RawRow): Record<string, unknown> {
   return out;
 }
 
-type Filters = Pick<ListQuery, "q" | "mine" | "filter" | "custom">;
+export type Filters = Pick<ListQuery, "q" | "mine" | "filter" | "custom">;
 
 /** 列表与分组共用可见范围和筛选；命中快速候选仍以原条件校验。 */
 function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
@@ -94,6 +94,18 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
   }
   return { base, customLookup };
+}
+
+/** 导出严格使用列表相同范围；只选登记列，直接用 (tenant_id,id) 游标，不重复 COUNT / OFFSET。 */
+export async function exportLeadBatch(trx: Trx, auth: Auth & { tenantId: string }, filters: Filters, columns: string[], after?: string) {
+  const { base } = filtered(trx, auth, "leads", filters);
+  let page = base.where("tenant_id", "=", auth.tenantId);
+  if (after) page = page.where("id", ">", after);
+  return (await page
+    .select(["id", ...columns])
+    .orderBy("id")
+    .limit(200)
+    .execute()) as (Record<string, unknown> & { id: string })[];
 }
 
 async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undefined, base: ReturnType<typeof filtered>["base"]) {
