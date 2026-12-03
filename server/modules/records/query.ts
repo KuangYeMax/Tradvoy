@@ -25,9 +25,7 @@ export const ListQuery = Paging.extend({
     .trim()
     .max(100)
     .optional()
-    .describe(
-      "按名称模糊搜；线索支持名称、公司、邮箱、电话、官网、LinkedIn 多词（至少一词达三字）；联系人可用邮箱或电话；联系人和商机可用可见公司名（三字及以上）",
-    ),
+    .describe("按名称模糊搜；线索支持名称、公司、邮箱、电话、官网、LinkedIn 多词；联系人可用邮箱或电话；联系人和商机可用可见公司名（三字及以上）"),
   scope: z.enum(["team", "mine"]).default("team").describe("团队 / 我负责的（R-01）"),
   filter: jsonParam("filter").describe('内置字段条件，JSON：{"statusId":"…","source":["website","ai"]}'),
   custom: jsonParam("custom").describe('自定义字段等值条件，JSON：{"cf_xxx":"值"}'),

@@ -1,6 +1,6 @@
 import type { SnapshotCount } from "./snapshot-count.ts";
 // 通用记录读写：表名和列名都来自字段登记表（不拼接用户输入）；列表服务端分页、走索引；关联名一次取回（不做 N+1）。
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type SqlBool } from "kysely";
 import { objects, type FieldDef } from "../../../shared/objects.ts";
 import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
@@ -29,6 +29,7 @@ export type ListQuery = {
 export type RawRow = Record<string, unknown> & { id: string; owner_id: string; created_by: string; custom: Record<string, unknown> };
 
 const MAX_LATERAL_LEAD_MATCHES = 512;
+const MAX_LATERAL_SHORT_WORD_MATCHES = 256;
 const SORTABLE_SYSTEM = new Set(["createdAt", "updatedAt", "name"]);
 const camel = (c: string) => c.replace(/_([a-z])/g, (_, x: string) => x.toUpperCase());
 
@@ -60,7 +61,7 @@ export function toApi(object: ObjectKey, r: RawRow): Record<string, unknown> {
 type Filters = Pick<ListQuery, "q" | "mine" | "filter" | "custom">;
 
 /** 列表与分组共用可见范围和筛选；命中快速候选仍以原条件校验。 */
-function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
+async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
   const def = objects[object];
   const fields = fieldsOf(object);
   const telephone = q.q ? contactSearch(object, q.q) : undefined;
@@ -70,9 +71,22 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     .where("deleted_at", "is", null)
     .where(linked && object === "opportunities" && canReadAll(auth, object) ? sql<boolean>`true` : (listViewFilter(auth, object) as never));
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
-  const contact = telephone ?? linked ?? (object === "leads" && q.q ? leadWordSearch(q.q) : undefined);
-  if (contact) base = base.where(contact.exact);
-  else if (q.q) {
+  const leadWords = !telephone && object === "leads" && q.q ? leadWordSearch(q.q) : undefined;
+  let lookup = telephone ?? linked ?? leadWords;
+  if (leadWords?.shortOnly) {
+    // 短词完整等于派生键。稀疏结果按主键回表；热门词通过有序列表和索引半连接读取。
+    const observed = await sql<{ n: string }>`
+      SELECT count(*) AS n FROM (SELECT 1 FROM ${leadWords.candidates} AS hits LIMIT ${MAX_LATERAL_SHORT_WORD_MATCHES + 1}) cap
+    `.execute(trx);
+    if (Number(observed.rows[0]?.n) <= MAX_LATERAL_SHORT_WORD_MATCHES) {
+      lookup = { ...leadWords, exact: sql<SqlBool>`true` };
+    } else {
+      lookup = undefined;
+      base = base.where("id", "in", sql`(SELECT record_id FROM ${leadWords.candidates} AS short_hits)`);
+    }
+  }
+  if (lookup) base = base.where(lookup.exact);
+  else if (q.q && !leadWords?.shortOnly) {
     if (object === "leads" && indexableName(q.q)) {
       base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${nameGram(q.q)})`);
     }
@@ -99,7 +113,7 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     // 摘要相同只是候选，仍以原 JSONB 条件为准；多条件或复杂值保持原路径。
     base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
   }
-  if (contact) {
+  if (lookup) {
     // 由租户索引取得候选，逐条按主键回表；内层保留精确匹配、软删、权限及其它筛选。
     const matched = base
       .whereRef(`${def.table}.tenant_id`, "=", "lookup_seed.tenant_id")
@@ -109,7 +123,7 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
       .as("lookup_record");
     return {
       base: loose(trx)
-        .selectFrom(sql`${contact.candidates}`.as("lookup_seed"))
+        .selectFrom(sql`${lookup.candidates}`.as("lookup_seed"))
         .innerJoinLateral(matched, (j) => j.onTrue()) as unknown as typeof base,
       lookup: true,
     };
@@ -117,7 +131,7 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
   return { base, customLookup, lookup: false };
 }
 
-async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undefined, base: ReturnType<typeof filtered>["base"]) {
+async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undefined, base: Awaited<ReturnType<typeof filtered>>["base"]) {
   if (!auth.tenantId || !term || !indexableName(term)) return;
   // 对短词或热门词不强制逐行回表。小候选才走主键，行权限和原 ILIKE 仍在内层。
   const seeds = loose(trx)
@@ -139,7 +153,7 @@ async function smallOpportunitySearch(trx: Trx, auth: Auth, term: string | undef
 export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: ListQuery, snapshotCount?: SnapshotCount) {
   const def = objects[object];
   const fields = fieldsOf(object);
-  const { base: initial, customLookup, lookup } = filtered(trx, auth, object, q);
+  const { base: initial, customLookup, lookup } = await filtered(trx, auth, object, q);
   let base = initial;
   const desc = q.sort ? q.sort.startsWith("-") : true;
   const key = q.sort?.replace(/^-/, "") || "updatedAt";
@@ -223,7 +237,7 @@ export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: 
   if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
   const stageView = object === "opportunities" && by === "stageId" ? stageRead(auth, q) : undefined;
   if (stageView) return collectGroups(await stageTotals(trx, stageView), true);
-  const { base, lookup } = filtered(trx, auth, object, q);
+  const { base, lookup } = await filtered(trx, auth, object, q);
   if (
     !lookup &&
     object === "opportunities" &&
