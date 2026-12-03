@@ -30,7 +30,13 @@ const TAB_ICON: Record<string, string> = {
 export function RecordDetailRoute() {
   const { object, id } = useParams();
   if (!isRecordObject(object) || !id) return <Placeholder />;
-  return <DetailPage key={id} object={object} id={id} />;
+  return <RecordDetailScreen key={id} object={object} id={id} />;
+}
+
+function RecordDetailScreen({ object, id }: { object: RecordObject; id: string }) {
+  const { t } = useTranslation();
+  usePage([{ label: t(`objects.${object}.title`), to: `/${object}` }]);
+  return <DetailPage object={object} id={id} />;
 }
 
 function TitlePart({ object, row, k, labels }: { object: RecordObject; row: Row; k: string; labels?: Labels }) {
@@ -81,7 +87,7 @@ function TitlePart({ object, row, k, labels }: { object: RecordObject; row: Row;
   );
 }
 
-function MoreMenu({ object, row }: { object: RecordObject; row: Row }) {
+function MoreMenu({ object, row, onClose }: { object: RecordObject; row: Row; onClose?: () => void }) {
   const { t } = useTranslation();
   const nav = useNavigate();
   const toast = useToast();
@@ -103,7 +109,8 @@ function MoreMenu({ object, row }: { object: RecordObject; row: Row }) {
       return;
     try {
       await remove.mutateAsync(row.id);
-      nav(`/${object}`);
+      if (onClose) onClose();
+      else nav(`/${object}`);
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     }
@@ -128,7 +135,11 @@ function MoreMenu({ object, row }: { object: RecordObject; row: Row }) {
             role="menuitem"
             tabIndex={0}
             className="tv-menu-item"
-            onClick={() => (navigator.clipboard?.writeText(location.href), setOpen(false), toast(t("common.copied")))}
+            onClick={() => (
+              navigator.clipboard?.writeText(onClose ? new URL(`/${object}/${row.id}`, location.origin).href : location.href),
+              setOpen(false),
+              toast(t("common.copied"))
+            )}
           >
             <Icon name="link" />
             {t("records.detail.copyLink")}
@@ -182,12 +193,12 @@ function CompanyFields({ id, fields }: { id: string; fields: string[] }) {
   );
 }
 
-function DetailPage({ object, id }: { object: RecordObject; id: string }) {
+function DetailPage({ object, id, onClose }: { object: RecordObject; id: string; onClose?: () => void }) {
   const { t } = useTranslation();
   const nav = useNavigate();
   const toast = useToast();
   const q = useRecord(object, id);
-  usePage([{ label: t(`objects.${object}.title`), to: `/${object}` }]);
+  const Surface = onClose ? "section" : "main";
   const [tab, setTab] = useState("activity");
   const cfg = ui[object];
   const row = q.data?.data;
@@ -195,7 +206,7 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
   const counts = useTabCounts(object, row, q.data?.relatedTaskCount);
   if (q.isError)
     return (
-      <main className={N.d_main}>
+      <Surface className={N.d_main}>
         <section className="space-y-3 py-8" role="alert">
           <h1 className="text-lg font-semibold">
             {q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404) ? t("records.detail.notAvailable") : q.error.message}
@@ -204,18 +215,18 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
             {t("records.detail.backToList")}
           </Link>
         </section>
-      </main>
+      </Surface>
     );
   if (!row)
     return (
-      <main className={N.d_main}>
+      <Surface className={N.d_main}>
         <p className="py-8 text-sm text-muted-foreground" role="status">
           {t("records.detail.loading")}
         </p>
-      </main>
+      </Surface>
     );
   return (
-    <main className={N.d_main}>
+    <Surface className={N.d_main}>
       <div className={N.d_container}>
         <div className={N.d_frame}>
           <div className={N.d_scroll}>
@@ -228,7 +239,7 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
                       type="button"
                       aria-label={t("records.detail.backToList")}
                       className={N.d_backButton}
-                      onClick={() => (history.length > 1 ? nav(-1) : nav(`/${object}`))}
+                      onClick={() => (onClose ? onClose() : history.length > 1 ? nav(-1) : nav(`/${object}`))}
                     >
                       <Icon name="arrow-left" className="size-4" />
                     </button>
@@ -253,7 +264,7 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
                         ) : null}
                       </div>
                     </div>
-                    <MoreMenu object={object} row={row} />
+                    <MoreMenu object={object} row={row} onClose={onClose} />
                   </div>
                   {object === "leads" && (
                     <div className={N.d_chips}>
@@ -311,7 +322,11 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
                   {tab === "activity" ? (
                     <Activity object={object} id={row.id} />
                   ) : tab === "contacts" && object === "opportunities" ? (
-                    <OpportunityContacts id={row.id} />
+                    <OpportunityContacts
+                      id={row.id}
+                      companyId={typeof row.companyId === "string" ? row.companyId : undefined}
+                      renderContact={(contactId, close) => <DetailPage key={contactId} object="contacts" id={contactId} onClose={close} />}
+                    />
                   ) : tab === "contacts" || tab === "opportunities" ? (
                     <Related object={object} row={row} tab={tab} />
                   ) : (
@@ -323,6 +338,6 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
           </div>
         </div>
       </div>
-    </main>
+    </Surface>
   );
 }

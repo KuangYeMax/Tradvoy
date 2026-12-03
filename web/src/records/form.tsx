@@ -14,7 +14,17 @@ import { FieldInput, toApi } from "./editors";
 import { reasonKeysFor, statusFieldOf } from "./status";
 import type { FieldDef } from "../../../shared/objects";
 
-export function NewRecordDialog({ object, onClose, preset = {} }: { object: RecordObject; onClose: () => void; preset?: Record<string, string> }) {
+export function NewRecordDialog({
+  object,
+  onClose,
+  preset = {},
+  onCreated,
+}: {
+  object: RecordObject;
+  onClose: () => void;
+  preset?: Record<string, string>;
+  onCreated?: (id: string) => void;
+}) {
   const { t } = useTranslation();
   const d = useDict();
   const toast = useToast();
@@ -48,7 +58,8 @@ export function NewRecordDialog({ object, onClose, preset = {} }: { object: Reco
       const r = await create.mutateAsync(body);
       toast(t("records.newDialog.created"));
       onClose();
-      nav(`/${object}/${r.data.id}`);
+      if (onCreated) onCreated(r.data.id);
+      else nav(`/${object}/${r.data.id}`);
     } catch (e) {
       if (e instanceof ApiError && e.details.length) setErrors(Object.fromEntries(e.details.map((x) => [x.path.split(".").pop() ?? x.path, x.message])));
       toast(e instanceof Error ? e.message : String(e), "error");

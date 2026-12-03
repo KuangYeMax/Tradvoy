@@ -17,6 +17,16 @@ async function record(who: Client, object: "companies" | "contacts" | "opportuni
 const roles = async (who: Client) => (await j<{ data: { id: string; key: string }[] }>(await who.get("/v1/options?set=contactRole"))).data;
 
 describe("O-11 商机联系人及角色", () => {
+  it("新建入口只取联系人创建权限，不能用商机编辑权限代替", async () => {
+    const boss = await as("a", "admin");
+    const { who, id } = await ownOnly(boss, { contacts: { view: "own", create: false, edit: "own", delete: "none" } });
+    const companyId = await record(boss, "companies", { name: "新建入口测试公司", ownerId: id });
+    const opportunityId = await record(who, "opportunities", { name: "可编辑但不能新建联系人", companyId });
+    const path = `/v1/records/opportunities/${opportunityId}/contacts?mode=available`;
+    expect(await j(await who.get(path))).toMatchObject({ canEdit: true, canCreateContact: false });
+    expect(await j(await boss.get(path))).toMatchObject({ canEdit: true, canCreateContact: true });
+  });
+
   it("分页区分已加入和其它在职联系人，添加、换角色和移除不覆盖其它人", async () => {
     const boss = await as("a", "admin");
     const companyId = await record(boss, "companies", { name: "角色演练公司" });

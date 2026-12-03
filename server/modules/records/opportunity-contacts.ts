@@ -1,5 +1,6 @@
 // O-11：商机联系人和角色。分开分页查询「已加入」和「其它在职」，写入只改一条关联，不覆盖整份名单。
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { objectPermission } from "../../../shared/permissions.ts";
 import { requireTenant } from "../../http/auth.ts";
 import type { AppEnv, Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
@@ -37,7 +38,7 @@ const list = defineRoute({
     params: idParams,
     query: z.object({ mode: z.enum(["assigned", "available"]).default("assigned"), after: z.uuid().optional() }),
   },
-  responses: { 200: json(z.object({ data: z.array(Person), next: z.string().nullable(), canEdit: z.boolean() })) },
+  responses: { 200: json(z.object({ data: z.array(Person), next: z.string().nullable(), canEdit: z.boolean(), canCreateContact: z.boolean() })) },
 });
 
 const add = defineRoute({
@@ -115,7 +116,12 @@ async function contactsFor(trx: Trx, auth: Auth, id: string, mode: "assigned" | 
         .execute()
     : [];
   const editableIds = new Set(editable.map((person) => person.id));
-  return { data: page.map((person) => ({ ...person, canEditContact: editableIds.has(person.id) })), next: rows.length > 50 ? rows[49]!.id : null, canEdit };
+  return {
+    data: page.map((person) => ({ ...person, canEditContact: editableIds.has(person.id) })),
+    next: rows.length > 50 ? rows[49]!.id : null,
+    canEdit,
+    canCreateContact: objectPermission(auth.permissions, "contacts").create,
+  };
 }
 
 async function eligibleContact(trx: Trx, auth: Auth, id: string, contactId: string, mustBeEmployed: boolean) {

@@ -73,12 +73,41 @@ try {
   await assigned.getByRole("button", { name: "移除", exact: true }).click();
   await dialog.getByRole("button", { name: "确定" }).click();
   await assigned.getByText("暂无联系人").waitFor();
-  await buyer()
-    .getByRole("link", { name: /赵采购/ })
-    .click();
+  const buyerLink = buyer().getByRole("link", { name: /赵采购/ });
+  const originalUrl = page.url();
+  await buyerLink.click();
+  const drawer = page.getByRole("dialog", { name: "赵采购" });
+  await drawer
+    .getByRole("heading", { name: /赵采购/ })
+    .first()
+    .waitFor();
+  assert.equal(page.url(), originalUrl);
+  // 抽屉内 Portal 仍在顶层：选项能打开，Esc 先关下拉，不关整层。
+  await drawer.getByRole("button", { name: "性别", exact: true }).click();
+  await drawer.getByRole("combobox", { name: "性别" }).click();
+  await drawer.getByRole("option", { name: "未知", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await drawer.getByRole("option", { name: "未知", exact: true }).waitFor({ state: "detached" });
+  assert(await drawer.isVisible());
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "detached" });
+
+  await page.getByRole("button", { name: "新建联系人" }).click();
+  await dialog.getByRole("textbox", { name: "姓名", exact: true }).fill("新采购联系人");
+  assert.match(await dialog.getByRole("combobox", { name: "公司名" }).innerText(), /商机联系人浏览器测试公司/);
+  await dialog.getByRole("combobox", { name: "性别" }).click();
+  await page.getByRole("option", { name: "未知", exact: true }).click();
+  await dialog.getByRole("button", { name: "创建", exact: true }).click();
+  await available.getByRole("link", { name: /新采购联系人/ }).waitFor();
+  assert.equal(page.url(), originalUrl);
+  assert.equal(await assigned.getByRole("link", { name: /新采购联系人/ }).count(), 0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await buyerLink.click();
   await page.waitForURL(/\/contacts\/[0-9a-f-]{36}$/);
+  assert.equal(await page.getByRole("dialog").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("✓ 商机联系人 Chromium：只能加在职联系人、先选角色、换角色、星标取消和替换、移除取消和确认、联系人详情导航");
+  console.log("✓ 商机联系人 Chromium：只能加在职联系人、先选角色、换角色、星标取消和替换、移除取消和确认、桌面抽屉/手机整页、新建不自动加入");
 } finally {
   await browser.close();
 }

@@ -13514,12 +13514,16 @@
                     },
                     "canEdit": {
                       "type": "boolean"
+                    },
+                    "canCreateContact": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "data",
                     "next",
-                    "canEdit"
+                    "canEdit",
+                    "canCreateContact"
                   ]
                 }
               }

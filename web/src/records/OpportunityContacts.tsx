@@ -1,17 +1,19 @@
 // 商机「联系人」页签：已参与与同公司的其它在职联系人各自分页，加入前明确选择角色。
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Star } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, ApiError } from "../lib/api";
 import { useDict } from "../lib/dict";
 import { useConfirm } from "../ui/confirm";
 import { useToast } from "../ui/feedback";
+import { Drawer } from "../ui/Drawer";
 import { Button, Dialog } from "../ui/primitives";
 import { Select } from "../ui/select";
 import { LoadMore } from "./activity";
 import { recordsKey } from "./data";
+import { NewRecordDialog } from "./form";
 
 type Person = {
   id: string;
@@ -23,7 +25,7 @@ type Person = {
   canEditContact: boolean;
   roleId: string | null;
 };
-type Page = { data: Person[]; next: string | null; canEdit: boolean };
+type Page = { data: Person[]; next: string | null; canEdit: boolean; canCreateContact: boolean };
 type Mode = "assigned" | "available";
 type Change = { kind: "add" | "update"; contactId: string; roleId: string } | { kind: "remove"; contactId: string };
 
@@ -36,7 +38,15 @@ function usePeople(id: string, mode: Mode) {
   });
 }
 
-export function OpportunityContacts({ id }: { id: string }) {
+export function OpportunityContacts({
+  id,
+  companyId,
+  renderContact,
+}: {
+  id: string;
+  companyId?: string;
+  renderContact: (id: string, close: () => void) => ReactNode;
+}) {
   const { t } = useTranslation();
   const d = useDict();
   const q = useQueryClient();
@@ -46,6 +56,13 @@ export function OpportunityContacts({ id }: { id: string }) {
   const available = usePeople(id, "available");
   const [adding, setAdding] = useState<Person>();
   const [role, setRole] = useState("");
+  const [opened, setOpened] = useState<Person>();
+  const [creating, setCreating] = useState(false);
+  const closeContact = () => {
+    setOpened(undefined);
+    void q.invalidateQueries({ queryKey: [...recordsKey("opportunities"), id, "contacts"] });
+  };
+  const canCreate = !!companyId && available.data?.pages[0]?.canCreateContact === true;
   const choices = d.optionsOf("contactRole").map((o) => ({ value: o.id, label: d.optionLabel(o) }));
   const canEdit = assigned.data?.pages[0]?.canEdit === true && available.data?.pages[0]?.canEdit === true;
   const change = useMutation({
@@ -122,7 +139,23 @@ export function OpportunityContacts({ id }: { id: string }) {
                 ) : person.primary ? (
                   <Star role="img" aria-label={t("fields.primary")} className="size-4 fill-primary text-primary" />
                 ) : null}
-                <Link to={`/contacts/${person.id}`} className="flex min-w-0 flex-1 items-baseline gap-3 py-1 hover:underline">
+                <Link
+                  to={`/contacts/${person.id}`}
+                  className="flex min-w-0 flex-1 items-baseline gap-3 py-1 hover:underline"
+                  onClick={(event) => {
+                    if (
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey ||
+                      !window.matchMedia("(min-width: 768px)").matches
+                    )
+                      return;
+                    event.preventDefault();
+                    setOpened(person);
+                  }}
+                >
                   <span className="max-w-[60%] shrink-0 truncate text-sm font-medium" title={person.name}>
                     {person.name}
                   </span>
@@ -176,8 +209,28 @@ export function OpportunityContacts({ id }: { id: string }) {
 
   return (
     <div className="space-y-4">
+      {canCreate && (
+        <div className="flex justify-end">
+          <Button small variant="dark" icon="plus" onClick={() => setCreating(true)}>
+            {t("objects.contacts.new")}
+          </Button>
+        </div>
+      )}
       {section("assigned", assigned)}
       {section("available", available)}
+      {opened && (
+        <Drawer title={opened.name} onClose={closeContact}>
+          {renderContact(opened.id, closeContact)}
+        </Drawer>
+      )}
+      {canCreate && creating && (
+        <NewRecordDialog
+          object="contacts"
+          preset={{ companyId }}
+          onClose={() => setCreating(false)}
+          onCreated={() => void q.invalidateQueries({ queryKey: [...recordsKey("opportunities"), id, "contacts", "available"] })}
+        />
+      )}
       {adding && (
         <Dialog
           title={t("records.dealContacts.chooseRole", { name: adding.name })}
