@@ -3658,6 +3658,10 @@
           "state": {
             "$ref": "#/components/schemas/ViewState"
           },
+          "configurationRestricted": {
+            "type": "boolean",
+            "description": "部分原配置不可用；不要当作原配置自动应用"
+          },
           "sort": {
             "type": "number"
           },
@@ -3676,6 +3680,7 @@
           "icon",
           "visibility",
           "state",
+          "configurationRestricted",
           "sort",
           "mine",
           "createdAt"
