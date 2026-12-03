@@ -29,16 +29,30 @@ try {
         [tenant.id, "histCaption" + width, old],
       );
       const option = rows[0]!.id;
-      const made = await page.request.post(new URL("/v1/records/leads", base).href, { headers, data: { name: "选项历史 " + width, source: "website" } });
-      assert.equal(made.status(), 201, await made.text());
-      const { id } = (await made.json()).data as { id: string };
-      const moved = await page.request.patch(new URL("/v1/records/leads/" + id, base).href, { headers, data: { statusId: option } });
+      const make = async (suffix: string) => {
+        const made = await page.request.post(new URL("/v1/records/leads", base).href, {
+          headers,
+          data: { name: "选项历史 " + width + suffix, source: "website" },
+        });
+        assert.equal(made.status(), 201, await made.text());
+        return ((await made.json()).data as { id: string }).id;
+      };
+      const single = await make(" 单条");
+      const group = [await make(" 批次甲"), await make(" 批次乙")];
+      const moved = await page.request.patch(new URL("/v1/records/leads/" + single, base).href, { headers, data: { statusId: option } });
       assert.equal(moved.status(), 200, await moved.text());
+      const batch = await page.request.post(new URL("/v1/records/leads/bulk", base).href, {
+        headers,
+        data: { ids: group, action: "update", patch: { statusId: option } },
+      });
+      assert.equal(batch.status(), 200, await batch.text());
       await db.query("update app.options set label = $1 where tenant_id = $2 and id = $3", [current, tenant.id, option]);
-      await page.goto(new URL("/leads/" + id, base).href);
-      await page.getByText(new RegExp("→ " + old)).waitFor();
-      await page.getByText(current, { exact: true }).first().waitFor();
-      console.log(`✓ ${width}px：详情显示新名称，动态仍保留变更时的旧名称`);
+      for (const id of [single, ...group]) {
+        await page.goto(new URL("/leads/" + id, base).href);
+        await page.getByText(new RegExp("→ " + old)).waitFor();
+        await page.getByText(current, { exact: true }).first().waitFor();
+      }
+      console.log(`✓ ${width}px：单条和批量详情显示新名称，动态仍保留变更时的旧名称`);
     } finally {
       await page.close();
     }
