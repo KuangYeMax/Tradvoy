@@ -46,9 +46,28 @@ try {
       await viewer.getByRole("button", { name: "正常保存视图", exact: true }).click();
       assert.equal((await applied).status(), 200);
       const active = new URL(viewer.url());
-      assert.equal(active.searchParams.has("q"), false);
-      assert.equal(active.searchParams.get("cols"), "name");
-      assert.deepEqual(JSON.parse(active.searchParams.get("f")!), { source: ["website"] });
+      assert.deepEqual([...active.searchParams.entries()], [["sv", safe]]);
+      await viewer.getByText("当前视图：正常保存视图", { exact: true }).waitFor();
+      await viewer.keyboard.press("/");
+      const keyword = viewer.getByPlaceholder("按名称搜索…");
+      await keyword.fill("临时筛选");
+      const temporaryResult = viewer.waitForResponse((r) => {
+        const u = new URL(r.url());
+        return u.pathname === "/v1/records/leads" && u.searchParams.get("q") === "临时筛选";
+      });
+      await keyword.press("Enter");
+      assert.equal((await temporaryResult).status(), 200);
+      await viewer.getByText("调整尚未保存，刷新会恢复保存的版本。可用「另存为视图」保留调整。").waitFor();
+      assert.equal(viewer.url(), active.href);
+      const fresh = viewer.waitForResponse((r) => new URL(r.url()).pathname === "/v1/views/" + safe);
+      const filtered = viewer.waitForResponse((r) => {
+        const u = new URL(r.url());
+        return u.pathname === "/v1/records/leads" && !u.searchParams.has("q") && u.searchParams.get("filter")?.includes("website") === true;
+      });
+      await viewer.reload();
+      assert.equal((await fresh).status(), 200);
+      assert.equal((await filtered).status(), 200);
+      assert.equal(viewer.url(), active.href);
 
       await control.click();
       await viewer.getByRole("button", { name: "正常保存视图", exact: true }).waitFor();
@@ -57,9 +76,22 @@ try {
       await viewer.getByRole("button", { name: "正常保存视图", exact: true }).click();
       await viewer.getByText("视图已变更或不可用，已保留当前筛选。").waitFor();
       assert.equal(viewer.url(), active.href);
+      const attempted: string[] = [];
+      const watchRecords = (r: { url(): string }) => {
+        if (new URL(r.url()).pathname.startsWith("/v1/records/leads")) attempted.push(r.url());
+      };
+      viewer.on("request", watchRecords);
+      const notVisible = viewer.waitForResponse((r) => new URL(r.url()).pathname === "/v1/views/" + safe);
+      await viewer.reload();
+      assert.equal((await notVisible).status(), 404);
+      await viewer.getByText("这个保存视图已不可用或无权使用，未加载其筛选。").waitFor();
+      assert.deepEqual(attempted, []);
+      viewer.off("request", watchRecords);
+      await viewer.getByRole("button", { name: "返回普通列表", exact: true }).click();
+      await viewer.waitForURL(new URL("/leads", base).href);
       const restored = await owner.request.patch(new URL("/v1/views/" + safe, base).href, { headers, data: { visibility: "company" } });
       assert.equal(restored.status(), 200);
-      console.log(`✓ ${width}px：受限不应用，正常视图应用完整过滤，陈旧共享重新校验`);
+      console.log(`✓ ${width}px：受限不应用，刷新恢复真实筛选；撤销共享后刷新无记录请求`);
     } finally {
       await viewer.close();
     }
@@ -224,6 +256,8 @@ try {
       assert.equal(editor.url(), start.href);
       await editor.reload();
       await picker.click();
+      await editor.getByRole("button", { name: "排序测试 " + width, exact: true }).waitFor();
+      await editor.getByRole("button", { name: "默认私有 " + width, exact: true }).waitFor();
       const buttons = await editor.getByRole("button").allTextContents();
       assert(buttons.indexOf("排序测试 " + width) < buttons.indexOf("默认私有 " + width));
       console.log(`✓ ${width}px：仅本人同页视图参与重排；失败不改序，成功刷新保持，不改筛选`);

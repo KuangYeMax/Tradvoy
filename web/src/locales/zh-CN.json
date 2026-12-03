@@ -104,6 +104,10 @@
    "failed": "保存失败"
   },
   "savedViews": {
+   "restoreUnavailable": "这个保存视图已不可用或无权使用，未加载其筛选。",
+   "backToList": "返回普通列表",
+   "active": "当前视图：{{name}}",
+   "temporary": "调整尚未保存，刷新会恢复保存的版本。可用「另存为视图」保留调整。",
    "drag": "拖动调整本页视图顺序",
    "moveUp": "上移 {{name}}",
    "moveDown": "下移 {{name}}",

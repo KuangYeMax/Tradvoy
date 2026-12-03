@@ -6,17 +6,15 @@ import { Icon } from "../ui/icons";
 import { useToast } from "../ui/feedback";
 import { Popover } from "../ui/popover";
 import { Button, IconButton } from "../ui/primitives";
-import { ui, type RecordObject } from "./config";
+import { type RecordObject } from "./config";
 import { SavedViewManageDialog, type SavedViewAction } from "./SavedViewManageDialog";
 import { savedViewIcon } from "./saved-view-icons";
-import type { ListState } from "./state";
+import type { SavedView } from "./saved-view-state";
 
-type ViewConfig = Pick<ListState, "mode"> & Partial<Pick<ListState, "scope" | "q" | "filter" | "sort" | "group" | "cols">>;
-type SavedView = { id: string; name: string; icon: string; configurationRestricted: boolean; mine: boolean; state: ViewConfig };
 type ViewPage = { data: SavedView[]; meta: { hasMore: boolean } };
 const ownIds = (views: SavedView[]) => views.filter((view) => view.mine === true).map((view) => view.id);
 
-export function SavedViewPicker({ object, onApply }: { object: RecordObject; onApply: (patch: Partial<ListState>) => void }) {
+export function SavedViewPicker({ object, onChoose }: { object: RecordObject; onChoose: (id: string) => void }) {
   const { t } = useTranslation();
   const toast = useToast();
   const client = useQueryClient();
@@ -92,18 +90,7 @@ export function SavedViewPicker({ object, onApply }: { object: RecordObject; onA
         setNotice(message(latest ? "restricted" : "changed"));
         return;
       }
-      const state = latest.state;
-      onApply({
-        mode: ui[object].board ? state.mode : "list",
-        scope: state.scope ?? "team",
-        q: state.q ?? "",
-        filter: state.filter ?? {},
-        sort: state.sort,
-        group: state.group,
-        cols: state.cols?.length ? state.cols : ui[object].columns,
-        page: 1,
-        bulk: false,
-      });
+      onChoose(latest.id);
       setOpen(false);
     } catch (error) {
       if (!alive.current) return;

@@ -81,6 +81,14 @@ const list = defineRoute({
   },
   responses: { 200: json(z.object({ data: z.array(SavedView), meta: z.object({ page: z.number(), pageSize: z.number(), hasMore: z.boolean() }) })) },
 });
+const get = defineRoute({
+  method: "get",
+  path: "/v1/views/{id}",
+  tags,
+  summary: "按编号读取一个当前账号可见的保存视图",
+  request: { params: IdParam, query: z.object({ object: z.enum(viewObjects) }) },
+  responses: { 200: json(z.object({ data: SavedView })) },
+});
 const create = defineRoute({
   method: "post",
   path: "/v1/views",
@@ -132,6 +140,18 @@ export function viewRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
         .execute();
     });
     return c.json({ data: rows.slice(0, pageSize).map((r) => toApi(r as Row, auth.userId)), meta: { page, pageSize, hasMore: rows.length > pageSize } }, 200);
+  });
+  app.openapi(get, async (c) => {
+    const auth = requireTenant(c);
+    const { id } = c.req.valid("param");
+    const { object } = c.req.valid("query");
+    c.header("Cache-Control", "private, no-store");
+    const row = await inTenant(db, auth, (trx) => {
+      viewFilter(auth, object);
+      return trx.selectFrom("app.saved_views").select(COLS).where("id", "=", id).where("object", "=", object).executeTakeFirst();
+    });
+    if (!row) throw new AppError("NOT_FOUND");
+    return c.json({ data: toApi(row as Row, auth.userId) }, 200);
   });
   app.openapi(create, async (c) => {
     const auth = requireTenant(c);

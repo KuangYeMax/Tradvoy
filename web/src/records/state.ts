@@ -29,12 +29,13 @@ function parseFilter(s: string | null): Record<string, string[]> {
   }
 }
 
-export function useListState(object: RecordObject) {
+export function useListState(object: RecordObject, savedView?: ListState) {
   const [sp, setSp] = useSearchParams();
   const cfg = ui[object];
   const [tenant] = useState(() => boundTenantId() ?? "-");
   const savedCols = typeof localStorage !== "undefined" ? localStorage.getItem(colsKey(tenant, object)) : null;
-  const state: ListState = {
+  const [temporary, setTemporary] = useState<Partial<ListState>>({});
+  const urlState: ListState = {
     mode: cfg.board && (sp.get("view") ?? cfg.defaultMode) === "kanban" ? "kanban" : "list",
     scope: sp.get("scope") === "mine" ? "mine" : "team",
     q: sp.get("q") ?? "",
@@ -45,7 +46,13 @@ export function useListState(object: RecordObject) {
     sort: sp.get("sort") ?? undefined,
     bulk: sp.get("bulk") === "1",
   };
+  const state = savedView ? { ...savedView, ...temporary } : urlState;
   const set = (patch: Partial<ListState>, { rememberCols = true }: { rememberCols?: boolean } = {}) => {
+    if (savedView) {
+      // A view URL carries only its reference. Never write shared filter values into it.
+      setTemporary((previous) => ({ ...previous, ...patch, page: patch.page ?? 1 }));
+      return;
+    }
     const next = { ...state, ...patch };
     if (!("page" in patch)) next.page = 1;
     const out = new URLSearchParams();
@@ -62,7 +69,7 @@ export function useListState(object: RecordObject) {
     setSp(out, { replace: true });
   };
   const dirty = Boolean(state.q || Object.keys(state.filter).length || state.group || state.sort);
-  return { state, set, dirty };
+  return { state, set, dirty, temporary: Object.keys(temporary).some((key) => key !== "page" && key !== "bulk") };
 }
 
 /** 发给接口的筛选：数组为空的条件不发。 */

@@ -61,6 +61,27 @@ describe("保存视图", () => {
     expect((await a.post("/v1/views", { object: "audit", name: "坏", state })).status).toBe(400);
     await a.del(`/v1/views/${v.data.id}`);
   });
+  it("按编号只读取当前对象下可见的视图，撤销共享后不再返回", async () => {
+    const owner = await as("a", "admin");
+    const colleague = await as("a", "sales-manager");
+    const outside = await as("b", "admin");
+    const made = await owner.post("/v1/views", { object: "leads", name: "按编号读取", visibility: "company", state });
+    expect(made.status).toBe(201);
+    const { id } = (await j<{ data: View }>(made)).data;
+    const url = `/v1/views/${id}?object=leads`;
+    const r = await colleague.get(url);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("private, no-store");
+    expect((await j<{ data: View }>(r)).data).toMatchObject({ id, mine: false, configurationRestricted: false, state });
+    expect((await outside.get(url)).status).toBe(404);
+    expect((await owner.get(`/v1/views/${id}?object=contacts`)).status).toBe(404);
+    expect((await owner.get("/v1/views/not-an-id?object=leads")).status).toBe(400);
+    expect((await owner.patch(`/v1/views/${id}`, { visibility: "private" })).status).toBe(200);
+    expect((await colleague.get(url)).status).toBe(404);
+    expect((await owner.get(url)).status).toBe(200);
+    expect((await owner.del(`/v1/views/${id}`)).status).toBe(200);
+    expect((await owner.get(url)).status).toBe(404);
+  });
   it("分页有上限；同一人并发新建有序，重排只移动本对象选中的本人视图", async () => {
     const a = await as("a", "admin");
     const manager = await as("a", "sales-manager");
@@ -112,6 +133,9 @@ describe("保存视图", () => {
     const seen = result.data.find((row) => row.id === created.id)!;
     expect(seen.configurationRestricted).toBe(true);
     expect(seen.state).toEqual({ mode: "list", group: "stageId", cols: ["name"], filter: { source: ["website"] } });
+    const detail = await colleague.get(`/v1/views/${created.id}?object=opportunities`);
+    expect(detail.status).toBe(200);
+    expect((await j<{ data: View }>(detail)).data).toEqual(seen);
     const again = await j<{ data: View[] }>(await owner.get("/v1/views?object=opportunities"));
     expect(again.data.find((row) => row.id === created.id)?.state.q).toBe(input.q);
     await owner.del("/v1/views/" + created.id);
