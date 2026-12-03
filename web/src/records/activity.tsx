@@ -106,6 +106,8 @@ function AuditLine({ object, e }: { object: RecordObject; e: TimelineEntry }) {
       "record.create": "created",
       "record.delete": "deleted",
       "comment.delete": "commentDeleted",
+      "opportunity.contactAdded": "contactAdded",
+      "opportunity.contactRoleChanged": "contactRoleChanged",
       "opportunity.contactRemoved": "contactRemoved",
       "attachment.upload": "attachmentUploaded",
       "task.cascadeDelete": "cascadeDeleted",
