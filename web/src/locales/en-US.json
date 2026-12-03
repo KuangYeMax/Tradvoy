@@ -148,6 +148,8 @@
    "roleFor": "Opportunity role for {{name}}"
   },
   "detail": {
+   "editAddress": "Edit address",
+   "addressSaveFailed": "Could not save the address. Try again.",
    "notAvailable": "Record not found or access denied",
    "loading": "Loading record…",
    "contactRemovedNamed": "Removed “{{name}}” from the opportunity",
