@@ -107,6 +107,8 @@
    "toOpen": "打开筛选"
   },
   "bulkBar": {
+   "confirmStageTitle": "确认批量改阶段",
+   "confirmStage": "将选中的 {{n}} 条商机改为「{{stage}}」？",
    "assign": "改负责人",
    "setStatus": "改{{field}}",
    "delete": "删除",
@@ -123,6 +125,7 @@
   "createdAt": "创建时间",
   "owner": "负责人",
   "newDialog": {
+   "nonnegativeAmount": "金额必须是大于或等于 0 的数字。",
    "ai": "AI 整理",
    "form": "表单录入",
    "aiSoon": "AI 整理随 M4 交付，现在请用表单录入。",
@@ -130,6 +133,9 @@
    "created": "已创建"
   },
   "detail": {
+   "notAvailable": "记录不存在或无权查看",
+   "loading": "正在加载记录…",
+   "contactRemovedNamed": "已从商机移除联系人「{{name}}」",
    "moveCompany": "更换所属公司",
    "moveCompanyHint": "更换公司会从商机中移除原公司的联系人。",
    "contactSeparator": "、",

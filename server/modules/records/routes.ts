@@ -16,6 +16,7 @@ import { IdParam, Labels, ListQuery } from "./query.ts";
 import { viewFilter } from "./scope.ts";
 import { deleteRecords } from "./bulk.ts";
 import { createRecord, updateRecord } from "./service.ts";
+import { visibleTaskCount } from "./task-count.ts";
 
 const TimelineEntry = z
   .object({
@@ -24,6 +25,7 @@ const TimelineEntry = z
     actorId: z.string().nullable(),
     actorName: z.string().nullable(),
     changes: z.record(z.string(), z.unknown()),
+    recordLabels: Labels.optional(),
     at: z.string(),
   })
   .openapi("TimelineEntry");
@@ -48,7 +50,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     tags,
     summary: "详情",
     request: { params: IdParam },
-    responses: { 200: json(z.object({ data: s.record, labels: Labels })) },
+    responses: { 200: json(z.object({ data: s.record, labels: Labels, relatedTaskCount: z.number().optional() })) },
   });
   const create = defineRoute({
     method: "post",
@@ -109,7 +111,8 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const out = await inTenant(db, auth, async (trx) => {
       const row = await getRecord(trx, object, id, viewFilter(auth, object) as never);
       const labels = await labelsFor(trx, auth, object, [row]);
-      return { data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!), labels };
+      const relatedTaskCount = await visibleTaskCount(trx, auth, object, id);
+      return { data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!), labels, relatedTaskCount };
     });
     return c.json(out, 200);
   });
@@ -155,7 +158,15 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     });
     return c.json(
       {
-        data: rows.map((r) => ({ id: r.id, action: r.action, actorId: r.actor_id, actorName: r.name, changes: r.changes, at: new Date(r.at).toISOString() })),
+        data: rows.map((r) => ({
+          id: r.id,
+          action: r.action,
+          actorId: r.actor_id,
+          actorName: r.name,
+          changes: r.changes,
+          recordLabels: r.recordLabels,
+          at: new Date(r.at).toISOString(),
+        })),
         meta: { page, pageSize },
       },
       200,

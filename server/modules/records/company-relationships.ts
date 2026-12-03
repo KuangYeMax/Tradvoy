@@ -61,17 +61,23 @@ export async function applyCompanyRelationships(trx: Trx, auth: TenantAuth, obje
     const ids = moved.map((r) => r.id);
     const tasks = await trx.selectFrom("app.tasks").select("id").where("opportunity_id", "in", ids).where("deleted_at", "is", null).executeTakeFirst();
     if (tasks) throw blocked("该商机已有任务，不能更换所属公司。");
+    const actorVisible = trx
+      .selectFrom("app.contacts")
+      .select("id")
+      .where("deleted_at", "is", null)
+      .where("id", "in", sql<string>`(SELECT contact_id FROM removed)`)
+      .where(relatedViewFilter(auth, "contacts") as never);
     await sql`
       WITH removed AS (
         DELETE FROM app.opportunity_contacts oc USING app.contacts c, app.opportunities o
         WHERE oc.opportunity_id=ANY(${ids}::uuid[]) AND o.tenant_id=oc.tenant_id AND o.id=oc.opportunity_id
           AND c.tenant_id=oc.tenant_id AND c.id=oc.contact_id AND c.company_id=o.company_id
         RETURNING oc.opportunity_id, oc.contact_id, oc.role_id
-      )
+      ), actor_visible AS (${actorVisible})
       INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, request_id)
       SELECT ${auth.tenantId}, ${auth.userId}, 'opportunity.contactRemoved','opportunities',opportunity_id,
-             jsonb_build_object('contactId',contact_id,'roleId',role_id), ${requestId}
-      FROM removed`.execute(trx);
+             jsonb_build_object('contactId',contact_id,'roleId',role_id,'showContactName',actor_visible.id IS NOT NULL), ${requestId}
+      FROM removed LEFT JOIN actor_visible ON actor_visible.id=removed.contact_id`.execute(trx);
   }
 }
 

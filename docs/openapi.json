@@ -2197,6 +2197,15 @@
             "type": "object",
             "additionalProperties": {}
           },
+          "recordLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
           "at": {
             "type": "string"
           }
@@ -3020,11 +3029,12 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "minimum": 0
               },
               {
                 "type": "string",
-                "pattern": "^-?\\d+(\\.\\d+)?$"
+                "pattern": "^\\d+(\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -3197,11 +3207,12 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "minimum": 0
               },
               {
                 "type": "string",
-                "pattern": "^-?\\d+(\\.\\d+)?$"
+                "pattern": "^\\d+(\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -10064,6 +10075,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -11502,6 +11516,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -12940,6 +12957,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -14492,6 +14512,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -15930,6 +15953,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [

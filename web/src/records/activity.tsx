@@ -79,7 +79,7 @@ function AuditLine({ object, e }: { object: RecordObject; e: TimelineEntry }) {
     if (v === null || v === undefined || v === "") return t("common.none");
     const f = fieldOf(object, k);
     if (f.type === "user") return members.get(String(v)) ?? "…";
-    if (f.type === "relation") return "…";
+    if (f.type === "relation") return e.recordLabels?.[k]?.[String(v)] ?? t("common.none");
     return d.value(f, v) || String(v);
   };
   if (e.action === "record.update") {
@@ -96,6 +96,10 @@ function AuditLine({ object, e }: { object: RecordObject; e: TimelineEntry }) {
         ))}
       </>
     );
+  }
+  if (e.action === "opportunity.contactRemoved") {
+    const name = e.recordLabels?.contactId?.[String(e.changes.contactId)];
+    if (name) return <span className="text-muted-foreground">{t("records.detail.contactRemovedNamed", { name })}</span>;
   }
   const key =
     {

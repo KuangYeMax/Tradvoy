@@ -6,7 +6,9 @@ import { z } from "../../http/openapi.ts";
 function fieldSchema(f: FieldDef): z.ZodTypeAny {
   switch (f.type) {
     case "number":
-      return z.union([z.number(), z.string().regex(/^-?\d+(\.\d+)?$/)]).transform(String);
+      return z
+        .union([f.nonnegative ? z.number().nonnegative() : z.number(), z.string().regex(f.nonnegative ? /^\d+(\.\d+)?$/ : /^-?\d+(\.\d+)?$/)])
+        .transform(String);
     case "boolean":
       return z.boolean();
     case "date":

@@ -1,4 +1,5 @@
 // 记录详情（原版 07 / 09 / 11 / 13 快照）：左边标题、正文、页签（动态 / 任务 / 邮件 / WhatsApp / 关联记录 / 附件），右边信息卡片。
+import { ApiError } from "../lib/api";
 import { Placeholder } from "../pages/Placeholder";
 import { usePage } from "../shell/AppShell";
 import { useRef, useState } from "react";
@@ -153,13 +154,13 @@ function Related({ object, row, tab }: { object: RecordObject; row: Row; tab: "c
   );
 }
 
-/** 页签上的条数：关联的联系人 / 商机按所属公司数；任务、邮件、附件随各自的里程碑接上，目前都是 0。 */
-function useTabCounts(object: RecordObject, row?: Row): Record<string, number | undefined> {
+/** 联系人和商机按所属公司统计；任务数由详情接口按当前成员可见范围查询。 */
+function useTabCounts(object: RecordObject, row?: Row, relatedTaskCount?: number): Record<string, number | undefined> {
   const companyId = object === "companies" ? row?.id : (row?.companyId as string | undefined);
   const filter = companyId ? { companyId } : {};
   const contacts = useList("contacts", { filter, pageSize: 1 }, !!companyId && ui[object].tabs.includes("contacts"));
   const opportunities = useList("opportunities", { filter, pageSize: 1 }, !!companyId && ui[object].tabs.includes("opportunities"));
-  return { tasks: 0, mail: 0, attachments: 0, contacts: contacts.data?.meta.total, opportunities: opportunities.data?.meta.total };
+  return { tasks: relatedTaskCount, mail: 0, attachments: 0, contacts: contacts.data?.meta.total, opportunities: opportunities.data?.meta.total };
 }
 
 /** 「所属公司」卡片里从公司带出来的字段：读的是公司记录，改了也改公司。 */
@@ -190,14 +191,28 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
   const cfg = ui[object];
   const row = q.data?.data;
   const labels = q.data?.labels;
-  const counts = useTabCounts(object, row);
+  const counts = useTabCounts(object, row, q.data?.relatedTaskCount);
   if (q.isError)
     return (
       <main className={N.d_main}>
-        <p className="p-8 text-sm text-muted-foreground">{q.error.message}</p>
+        <section className="space-y-3 py-8" role="alert">
+          <h1 className="text-lg font-semibold">
+            {q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404) ? t("records.detail.notAvailable") : q.error.message}
+          </h1>
+          <Link to={`/${object}`} className="text-sm text-primary hover:underline">
+            {t("records.detail.backToList")}
+          </Link>
+        </section>
       </main>
     );
-  if (!row) return <main className={N.d_main} />;
+  if (!row)
+    return (
+      <main className={N.d_main}>
+        <p className="py-8 text-sm text-muted-foreground" role="status">
+          {t("records.detail.loading")}
+        </p>
+      </main>
+    );
   return (
     <main className={N.d_main}>
       <div className={N.d_container}>

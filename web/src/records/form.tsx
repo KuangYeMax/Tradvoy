@@ -38,8 +38,12 @@ export function NewRecordDialog({ object, onClose, preset = {} }: { object: Reco
   const submit = async () => {
     const body: Record<string, unknown> = {};
     for (const f of fields) if (valueOf(f)) body[f.key] = toApi(f, valueOf(f));
-    const missing = fields.filter((f) => f.required && !valueOf(f));
-    if (missing.length) return setErrors(Object.fromEntries(missing.map((f) => [f.key, t("common.required", { defaultValue: "必填" })])));
+    const issues: Record<string, string> = {};
+    for (const f of fields)
+      if (f.required && !valueOf(f)) issues[f.key] = t("common.required");
+      else if (f.nonnegative && valueOf(f) && Number(valueOf(f)) < 0) issues[f.key] = t("records.newDialog.nonnegativeAmount");
+    setErrors(issues);
+    if (Object.keys(issues).length) return;
     try {
       const r = await create.mutateAsync(body);
       toast(t("records.newDialog.created"));

@@ -35,7 +35,7 @@ async function opportunity(who: Client, companyId: string, name: string, amount:
 }
 
 describe("商机看板增量汇总", () => {
-  it("跨账号实时一致；批量、空金额、零、负数、阶段迁移和软删都与原 SQL 一致", async () => {
+  it("跨账号实时一致；批量、空金额、零、存量负数、阶段迁移和软删都与原 SQL 一致", async () => {
     const boss = await as("a", "admin");
     const manager = await as("a", "sales-manager");
     const other = await as("b", "admin");
@@ -45,7 +45,9 @@ describe("商机看板增量汇总", () => {
     const stage = await stageFor(co);
     const filter = "&filter=" + encodeURIComponent(JSON.stringify({ companyId: co }));
     const a = await opportunity(boss, co, tag + " A", null, "USD", firstStage);
-    const b = await opportunity(boss, co, tag + " B", "-1.13", "USD", firstStage);
+    const b = await opportunity(boss, co, tag + " B", null, "USD", firstStage);
+    // API 已禁止新增负额，仍有可能读到上线前的存量数据；汇总不能裁掉它。
+    await admin((db) => db.query("UPDATE app.opportunities SET amount = -1.13 WHERE id = $1", [b.id]));
     const c = await opportunity(boss, co, tag + " C", "0.00", "EUR", firstStage);
     expect((await rows(manager))[firstStage]).toEqual((await rows(boss, filter))[firstStage]);
     expect((await rows(manager))[a.stageId]).toEqual({ n: 3, amounts: { USD: "-1.13", EUR: "0.00" } });
