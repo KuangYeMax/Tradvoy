@@ -13,6 +13,7 @@ import { NewRecordDialog } from "./form";
 import { RecordHeader } from "./header";
 import { Kanban } from "./Kanban";
 import { apiFilter, useListState } from "./state";
+import { SavedViewPicker } from "./SavedViewPicker";
 import { Pager, RecordTable } from "./table";
 import { FilterChips, FilterPanel, ViewBar } from "./toolbar";
 
@@ -71,6 +72,13 @@ function ListPage({ object }: { object: RecordObject }) {
       <RecordHeader object={object} total={total} state={state} set={set} onNew={() => setCreating(true)} onFilter={() => setFilterOpen(!filterOpen)} />
       <div className="relative space-y-3" ref={filterAnchor}>
         <ViewBar object={object} state={state} set={set} dirty={dirty} />
+        <SavedViewPicker
+          object={object}
+          onApply={(patch) => {
+            setSelected(new Set());
+            setState(patch, { rememberCols: false });
+          }}
+        />
         <FilterChips object={object} state={state} set={set} dirty={dirty} />
       </div>
       <Popover anchor={filterAnchor} open={filterOpen} onClose={() => setFilterOpen(false)} align="end" className="tv-pop">

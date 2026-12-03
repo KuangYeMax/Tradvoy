@@ -45,7 +45,7 @@ export function useListState(object: RecordObject) {
     sort: sp.get("sort") ?? undefined,
     bulk: sp.get("bulk") === "1",
   };
-  const set = (patch: Partial<ListState>) => {
+  const set = (patch: Partial<ListState>, { rememberCols = true }: { rememberCols?: boolean } = {}) => {
     const next = { ...state, ...patch };
     if (!("page" in patch)) next.page = 1;
     const out = new URLSearchParams();
@@ -57,7 +57,8 @@ export function useListState(object: RecordObject) {
     if (next.page > 1) out.set("page", String(next.page));
     if (next.sort) out.set("sort", next.sort);
     if (next.bulk) out.set("bulk", "1");
-    if ("cols" in patch) localStorage.setItem(colsKey(tenant, object), next.cols.join(","));
+    if ("cols" in patch ? !rememberCols : sp.has("cols")) out.set("cols", next.cols.join(","));
+    if ("cols" in patch && rememberCols) localStorage.setItem(colsKey(tenant, object), next.cols.join(","));
     setSp(out, { replace: true });
   };
   const dirty = Boolean(state.q || Object.keys(state.filter).length || state.group || state.sort);
