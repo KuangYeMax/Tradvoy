@@ -46,7 +46,8 @@ try {
         data: { ids: group, action: "update", patch: { statusId: option } },
       });
       assert.equal(batch.status(), 200, await batch.text());
-      await db.query("update app.options set label = $1 where tenant_id = $2 and id = $3", [current, tenant.id, option]);
+      const rename = await page.request.patch(new URL("/v1/options/" + option + "/labels", base).href, { headers, data: { label: current } });
+      assert.equal(rename.status(), 200, await rename.text());
       for (const id of [single, ...group]) {
         await page.goto(new URL("/leads/" + id, base).href);
         await page.getByText(new RegExp("→ " + old)).waitFor();
