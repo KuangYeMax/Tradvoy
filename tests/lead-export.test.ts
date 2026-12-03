@@ -72,10 +72,13 @@ it("CSV 单元格保留中文、标点、引号和文本边界，保守保护潜
 
 it("并发限额在生成失败和取消时归还，不让临时下载持续占槽", async () => {
   const signal = new AbortController().signal;
-  const barrier = Promise.withResolvers<void>();
+  let release = () => {};
+  const barrier = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const outstanding = Array.from({ length: 4 }, () =>
     csvDownload(signal, async () => {
-      await barrier.promise;
+      await barrier;
       throw new Error("测试生成失败");
     }),
   );
@@ -83,7 +86,7 @@ it("并发限额在生成失败和取消时归还，不让临时下载持续占�
   try {
     await expect(csvDownload(signal, async () => {})).rejects.toMatchObject({ code: "RATE_LIMITED" });
   } finally {
-    barrier.resolve();
+    release();
     await settled;
   }
   const ok = await csvDownload(signal, (append) => append("验证归还\r\n"));
