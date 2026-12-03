@@ -1,5 +1,9 @@
 {
  "optionConfig": {
+  "color": "颜色",
+  "editColor": "修改 {{name}} 的颜色",
+  "colorSaved": "选项颜色已保存",
+  "colors": {"default": "默认颜色", "blue": "蓝色", "green": "绿色", "orange": "橙色", "red": "红色", "purple": "紫色", "gray": "灰色"},
   "order": "顺序",
   "moveUp": "上移 {{name}}",
   "moveDown": "下移 {{name}}",

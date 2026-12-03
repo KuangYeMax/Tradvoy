@@ -11,6 +11,7 @@ import { Page } from "../../ui/page";
 import { Badge, Button, Card, Dialog, Field, IconButton, Input } from "../../ui/primitives";
 import { Select } from "../../ui/select";
 import { DataTable, type Column } from "../../ui/table";
+import { OptionColorCell, OptionColorDialog } from "./OptionColor";
 import { useOptionOrder } from "./option-order";
 import { localeOptions } from "./options";
 
@@ -113,6 +114,7 @@ export function BusinessOptions() {
   const [group, setGroup] = useState<OptionGroup>("stage");
   const [page, setPage] = useState(1);
   const [renaming, setRenaming] = useState<OptionItem>();
+  const [recoloring, setRecoloring] = useState<OptionItem>();
   const rows = useQuery({
     queryKey: ["managed-options", group, page],
     queryFn: () => api.get<ManagedOptions>("/v1/options/manage?" + new URLSearchParams({ set: group, page: String(page) })),
@@ -148,6 +150,7 @@ export function BusinessOptions() {
       title: msg("displayName"),
       render: (o) => (
         <div className="flex flex-wrap items-center gap-2">
+          <OptionColorCell row={o} name={nameOf(o)} onChange={() => setRecoloring(o)} />
           {nameOf(o)}
           {o.builtin ? <Badge variant="success">{msg("builtin")}</Badge> : null}
         </div>
@@ -234,6 +237,7 @@ export function BusinessOptions() {
           )}
         </Card>
       </div>
+      {recoloring ? <OptionColorDialog key={recoloring.id} row={recoloring} name={nameOf(recoloring)} onClose={() => setRecoloring(undefined)} /> : null}
       {renaming ? <RenameOption key={renaming.id} row={renaming} onClose={() => setRenaming(undefined)} /> : null}
     </Page>
   );
