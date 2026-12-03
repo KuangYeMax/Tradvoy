@@ -58,15 +58,42 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
     .where("deleted_at", "is", null)
     .where(viewFilter(auth, object) as never);
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
-  if (q.q) base = base.where("name", "ilike", `%${q.q.replace(/[%_\\]/g, "\\$&")}%`);
+  if (q.q) {
+    const pattern = `%${q.q.replace(/[%_\\]/g, "\\$&")}%`;
+    if (object === "leads" && /[\p{Script=Han}A-Za-z0-9 ]{3}$/u.test(q.q) && !/[%_\\]/.test(q.q)) {
+      // 仅对折叠后仍至少有三个字符的常见词尾走候选索引；其余原样 ILIKE。
+      const gram = sql<string>`right(trim(both '%' from lower(${pattern}::text)), 3)`;
+      base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${gram})`);
+    }
+    base = base.where("name", "ilike", pattern);
+  }
   for (const [k, v] of Object.entries(q.filter ?? {})) {
     const f = fields.get(k);
     if (!f) throw new AppError("VALIDATION_FAILED", {}, [{ path: `filter.${k}`, message: "不能按这个字段筛选" }]);
     const column = f.relation ? visibleRef(trx, auth, def, f) : f.column;
     base = Array.isArray(v) ? base.where(column, "in", v.length ? v : [null]) : v === null ? base.where(column, "is", null) : base.where(column, "=", v);
   }
-  // 自定义字段等值筛选走 GIN（custom @> {...}）
-  if (q.custom && Object.keys(q.custom).length) base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
+  const customTerms = Object.entries(q.custom ?? {});
+  if (customTerms.length) {
+    const [field, value] = customTerms[0];
+    if (
+      object === "leads" &&
+      customTerms.length === 1 &&
+      Buffer.byteLength(field) <= 128 &&
+      (value === null || ["string", "number", "boolean"].includes(typeof value))
+    ) {
+      base = base.where(
+        "id",
+        "in",
+        sql`(
+        SELECT lead_id FROM app.lead_custom_filter_terms
+        WHERE field_key = ${field} AND term = app.lead_custom_term(${JSON.stringify(value)}::jsonb)
+      )`,
+      );
+    }
+    // 摘要相同只是候选，仍以原 JSONB 条件为准；多条件或复杂值保持原路径。
+    base = base.where(sql<boolean>`custom @> ${JSON.stringify(q.custom)}::jsonb`);
+  }
   const desc = q.sort ? q.sort.startsWith("-") : true;
   const key = q.sort?.replace(/^-/, "") || "updatedAt";
   const col = SORTABLE_SYSTEM.has(key) ? key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) : fields.get(key)?.column;

@@ -63,13 +63,22 @@ async function assertUnique(
   custom: Record<string, unknown>,
   selfId: string | null,
 ): Promise<void> {
-  for (const d of defs.filter((x) => x.unique_value && custom[x.key] !== undefined)) {
+  // 只按稳定字段键取锁，不依赖管理员可修改的显示顺序。
+  const uniqueDefs = defs.filter((d) => d.unique_value && custom[d.key] !== undefined).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  for (const d of uniqueDefs) {
     await sql`SELECT pg_advisory_xact_lock(hashtext(${`uniq:${auth.tenantId}:${object}:${d.key}`}))`.execute(trx);
+    const value = custom[d.key];
+    const stored = sql`(custom -> ${d.key}::text)`;
+    const incoming = sql`${JSON.stringify(value)}::jsonb`;
     let q = loose(trx)
       .selectFrom(objects[object].table)
       .select("id")
+      .where("tenant_id", "=", auth.tenantId)
       .where("deleted_at", "is", null)
-      .where(sql<boolean>`custom @> ${JSON.stringify({ [d.key]: custom[d.key] })}::jsonb`);
+      // 正向包含供 GIN 筛候选；多选再做反向包含，按集合判重且不改存储顺序。
+      .where(sql<boolean>`custom @> ${JSON.stringify({ [d.key]: value })}::jsonb`)
+      .where(d.type === "multiSelect" ? sql<boolean>`jsonb_typeof(${stored}) = 'array' AND ${incoming} @> ${stored}` : sql<boolean>`${stored} = ${incoming}`)
+      .limit(1);
     if (selfId) q = q.where("id", "<>", selfId);
     if (await q.executeTakeFirst()) throw new AppError("CONFLICT", { field: d.name });
   }
@@ -108,7 +117,8 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   if (input.custom) {
     const defs = await fieldDefs(trx, object);
     const custom = mergeCustom(defs, before.custom, input.custom, false);
-    await assertUnique(trx, auth, object, defs, input.custom, id);
+    const touched = Object.fromEntries(Object.keys(input.custom).map((key) => [key, custom[key]]));
+    await assertUnique(trx, auth, object, defs, touched, id);
     values.custom = JSON.stringify(custom);
   }
   if (!Object.keys(values).length) return toApi(object, before);

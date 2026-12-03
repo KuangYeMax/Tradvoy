@@ -26,7 +26,7 @@ server/
     auth/            登录、退出、切换公司、忘记 / 重置密码
     me/              个人设置：资料、语言、外观、API 密钥
     tenant/          当前公司资料（地址、Logo、税号、币种、时区、审批开关）
-    members/ invitations/ roles/   用户管理、邀请、角色与权限、权限检查
+    members/ invitations/ roles/   用户管理、邀请、角色与权限（角色列表按页）、权限检查
     platform/        平台管理员开通 / 停用公司
     options/         选项字典（状态、阶段、原因等）；M0 只读，增改 / 合并 / 归档随选项配置页交付
     custom-fields/   自定义字段定义与取值校验
@@ -72,6 +72,8 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 | 邮件到达 → 按发件 / 收件地址、域名走索引找线索 / 联系人 / 公司 / 商机 → 归集（事件驱动，不轮询全量） | M3                       | `mail/`（规划）                       |
 | AI 助手：销售专家对话、后台岗位、确认单                                                              | M4–M5                    | `ai/`（规划）                         |
 
+接受邀请与创建或切换网页会话在同一数据库事务内；只有事务提交后才发新的会话 Cookie。
+
 ## 关键接口（/v1）
 
 完整清单见 `docs/openapi.json`（运行时 `GET /v1/openapi.json`），错误码见 `docs/error-codes.md`。
@@ -81,19 +83,23 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 | `POST /v1/auth/login`、`/logout`、`/switch-tenant`、`/password`、`GET /v1/auth/me` | 登录、退出、切换公司、改密码、当前身份（含可切换的公司）                        |
 | `GET/PATCH /v1/tenant`                                                             | 公司资料、审批开关                                                              |
 | `/v1/members`、`/v1/invitations`、`/v1/public/invitations/peek                     | accept`                                                                         | 用户管理（改角色、停用、踢下线、重置密码）与邀请 |
-| `/v1/roles`、`/v1/roles/check`                                                     | 角色与权限、权限检查                                                            |
+| `/v1/roles`、`/v1/roles/check`                                                     | 角色与权限（角色列表按页）、权限检查                                            |
 | `/v1/platform/tenants`                                                             | 平台管理员开通 / 停用公司                                                       |
 | `GET /v1/options?set=…`                                                            | 选项字典（M0 只读）                                                             |
 | `/v1/custom-fields`                                                                | 自定义字段                                                                      |
 | `/v1/records/{leads,companies,contacts,opportunities,tasks}`                       | 列表（分页、搜索、筛选、排序、团队 / 我的）、详情、新建、修改、删除、动态时间线 |
 | `/v1/attachments`                                                                  | 上传、下载                                                                      |
-| `/v1/me`、`/v1/me/api-keys`                                                        | 个人资料 / 语言 / 外观、个人 API 密钥                                           |
+| `/v1/me`、`/v1/me/api-keys`                                                        | 个人资料 / 语言 / 外观、个人 API 密钥（列表按页，仅本人、当前公司）             |
 
 **内部路径约定**：对外一律 `/v1/...`；记录类统一为 `/v1/records/{object}`，不沿用 NocoCRM 的 `/main/api/...` 写法。破坏性变更开 `/v2`。
+
+> 邀请注册按目标公司的口令规则校验；公司状态、口令规则和会话写入在同一事务内确认。已有账号不通过邀请改密码。没有启用公司的非平台老账号，凭有效邀请及原密码接受，复用登录失败额度；预览的 `requiresExistingPassword` 标识该分支。签发、重发、接受和移出成员在公司内先取得同一事务锁；加入或移出后，作废同公司同邮箱的其余未处理邀请。
 
 ## 性能规矩怎么落地（需求 §2.3）
 
 - 列表服务端分页；取页和计数分两条 SQL（取页走 `(tenant_id, 排序列, id)` 索引，计数走仅索引扫描），不用 `count(*) OVER ()`。
+- 线索名称包含搜索先按公司和三字符片段查候选，再用原 ILIKE、角色可见范围和精确分页校对；改名或归档时在同一事务同步候选。短词、带转义字符或没有合适片段的词走原查询。
+- 线索单个自定义字段的简单等值条件先按公司、字段和定长摘要查候选，再用原 JSONB 条件复核；多条件和对象、数组继续走原查询。索引随写入事务更新，不存值原文。
 - 关联名称一次 `ANY($ids)` 取回，`tests/query-count.test.ts` 断言列表 SQL 条数与行数无关。
-- `pnpm perf:explain` 抓应用真实 SQL 跑 EXPLAIN，大表 Seq Scan 或 >200ms 即失败；`pnpm perf:load` 300 并发压测并采样内存。结果在 `docs/perf/`。
+- `pnpm perf:explain` 抓应用真实 SQL 跑 EXPLAIN，大表 Seq Scan 或 >200ms 即失败；`pnpm perf:load` 300 并发压测并采样内存。混合负载、隔离造数、硬限取证及启动命令见 `docs/perf/mixed-load.md`。
 - 没有定时全量重读；报表统计用 SQL 聚合（M2 起）。
