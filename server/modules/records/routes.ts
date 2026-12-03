@@ -1,3 +1,4 @@
+import { SnapshotCount } from "./snapshot-count.ts";
 // /v1/records/{对象}：六类记录共用一套列表 / 详情 / 新建 / 修改 / 删除 / 动态时间线接口（R-01/R-02/R-04/R-08/R-12）。
 // 每类对象单独注册路由，OpenAPI 里各有自己的字段 schema。
 import type { OpenAPIHono } from "@hono/zod-openapi";
@@ -82,15 +83,24 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     responses: { 200: json(z.object({ data: z.array(TimelineEntry), meta: z.object({ page: z.number(), pageSize: z.number() }) })) },
   });
 
+  const snapshotCount = object === "leads" ? new SnapshotCount() : undefined;
   app.openapi(list, async (c) => {
     const auth = requireTenant(c);
     const q = c.req.valid("query");
-    const out = await inTenant(db, auth, async (trx) => {
-      const { rows, total } = await listRecords(trx, object, viewFilter(auth, object) as never, auth.userId, { ...q, mine: q.scope === "mine" });
-      const labels = await labelsFor(trx, auth, object, rows);
-      const data = hideInvisibleRefs(object, rows, labels.records!).map((r) => toApi(object, r));
-      return { data, labels, meta: { page: q.page, pageSize: q.pageSize, total } };
-    });
+    const out = await inTenant(
+      db,
+      auth,
+      async (trx) => {
+        const { rows, total } = await listRecords(trx, auth, object, { ...q, mine: q.scope === "mine" }, snapshotCount);
+        const labels = await labelsFor(trx, auth, object, rows);
+        return {
+          data: hideInvisibleRefs(object, rows, labels.records).map((r) => toApi(object, r)),
+          labels,
+          meta: { page: q.page, pageSize: q.pageSize, total },
+        };
+      },
+      Boolean(snapshotCount),
+    );
     return c.json(out, 200);
   });
   app.openapi(get, async (c) => {
@@ -105,21 +115,18 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
   });
   app.openapi(create, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, async (trx) =>
-      projectRecord(trx, auth, object, await createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId)),
-    );
+    const data = await inTenant(db, auth, async (trx) => {
+      const row = await createRecord(trx, auth, object, c.req.valid("json") as Record<string, unknown>, c.var.requestId);
+      return projectRecord(trx, auth, object, row);
+    });
     return c.json({ data }, 201);
   });
   app.openapi(update, async (c) => {
     const auth = requireTenant(c);
-    const data = await inTenant(db, auth, async (trx) =>
-      projectRecord(
-        trx,
-        auth,
-        object,
-        await updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId),
-      ),
-    );
+    const data = await inTenant(db, auth, async (trx) => {
+      const row = await updateRecord(trx, auth, object, c.req.valid("param").id, c.req.valid("json") as Record<string, unknown>, c.var.requestId);
+      return projectRecord(trx, auth, object, row);
+    });
     return c.json({ data }, 200);
   });
   app.openapi(remove, async (c) => {
@@ -133,7 +140,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const { page, pageSize } = c.req.valid("query");
     const rows = await inTenant(db, auth, async (trx) => {
       await getRecord(trx, object, id, viewFilter(auth, object) as never);
-      const raw = await trx
+      const auditRows = await trx
         .selectFrom("app.audit_log as a")
         .leftJoin("app.users as u", "u.id", "a.actor_id")
         .select(["a.id", "a.action", "a.actor_id", "u.name", "a.changes", "a.at"])
@@ -144,7 +151,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
         .limit(pageSize)
         .offset((page - 1) * pageSize)
         .execute();
-      return projectTimeline(trx, auth, object, raw);
+      return projectTimeline(trx, auth, object, auditRows);
     });
     return c.json(
       {

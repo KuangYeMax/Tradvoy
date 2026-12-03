@@ -1,6 +1,6 @@
 // 用户管理与邀请（P-01–P-04、A-03、A-08）。
 import { describe, expect, it } from "vitest";
-import { admin, as, client, fixtures, j, login } from "./helpers.ts";
+import { bound, admin, as, client, fixtures, j, login } from "./helpers.ts";
 
 const tokenOf = (link: string) => link.split("/invite#")[1];
 
@@ -79,6 +79,49 @@ describe("成员管理保护（P-04、A-08）", () => {
     await rep.post("/v1/records/leads", { name: "占着负责人", source: "ai" });
     const del = await boss.del(`/v1/members/${f.tenants.a.users["sales-representative"].id}`);
     expect((await j<{ error: { code: string } }>(del)).error.code).toBe("STILL_REFERENCED");
+  });
+
+  it("两位管理员并发交接角色仍会保留一位，另一家公司不受影响", async () => {
+    const f = await fixtures();
+    const platform = await login(f.platformAdmin.email);
+    const opened = await platform.post("/v1/platform/tenants", { name: "管理员交接演练", adminEmail: "lead@handover.example" });
+    expect(opened.status).toBe(201);
+    const { id: tenantId, link } = await j<{ id: string; link: string }>(opened);
+    const accepted = await client().post("/v1/public/invitations/accept", {
+      token: tokenOf(link),
+      name: "交接管理员甲",
+      password: "Handover#2026",
+    });
+    expect(accepted.status).toBe(200);
+    const first = await bound(accepted.headers.get("set-cookie")!.split(";")[0]);
+    const { user } = await j<{ user: { id: string } }>(await first.get("/v1/auth/me"));
+    const roles = (await j<{ data: { id: string; key: string }[] }>(await first.get("/v1/roles"))).data;
+    const adminId = roles.find((r) => r.key === "admin")!.id;
+    const managerId = roles.find((r) => r.key === "sales-manager")!.id;
+    const secondMember = await first.post("/v1/members", {
+      name: "交接管理员乙",
+      email: "second@handover.example",
+      password: "Handover#2026",
+      roleId: adminId,
+    });
+    expect(secondMember.status).toBe(201);
+    const { userId: secondId } = await j<{ userId: string }>(secondMember);
+    const second = await login("second@handover.example", "Handover#2026");
+
+    const changes = await Promise.all([
+      first.patch(`/v1/members/${user.id}`, { roleId: managerId }),
+      second.patch(`/v1/members/${secondId}`, { roleId: managerId }),
+    ]);
+    expect(changes.filter((r) => r.status === 200)).toHaveLength(1);
+    const refused = changes.find((r) => r.status !== 200)!;
+    expect((await j<{ error: { code: string } }>(refused)).error.code).toBe("LAST_ADMIN");
+    const winner = changes[0].status === 200 ? second : first;
+    const current = await j<{ data: { userId: string }[] }>(await winner.get(`/v1/members?status=active&roleId=${adminId}`));
+    expect(current.data).toEqual([expect.objectContaining({ userId: changes[0].status === 200 ? secondId : user.id })]);
+    expect((await j<{ tenant: { id: string } }>(await winner.get("/v1/auth/me"))).tenant.id).toBe(tenantId);
+
+    const other = await as("b", "admin");
+    expect((await other.get("/v1/members")).status).toBe(200);
   });
 
   it("新建成员、列表搜索、重置密码会踢下线", async () => {

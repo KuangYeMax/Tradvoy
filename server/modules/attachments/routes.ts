@@ -11,12 +11,12 @@ import type { AppEnv, Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import { defineRoute, json, z } from "../../http/openapi.ts";
 import type { ObjectKey } from "../../../shared/permissions.ts";
-import { inTenant, type Trx } from "../../db/tx.ts";
+import { inTenant, loadRules, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
-import { getRecord } from "../records/repo.ts";
+import { getRecord, getRecordForWrite } from "../records/repo.ts";
 import { receiveUpload, UPLOAD_TIMEOUT_MS } from "./receive.ts";
-import { assertCanEdit, viewFilter } from "../records/scope.ts";
+import { viewFilter } from "../records/scope.ts";
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_BYTES = MAX_UPLOAD_BYTES;
@@ -79,13 +79,15 @@ async function freshAuth(trx: Trx, auth: Auth & { tenantId: string }): Promise<A
     .selectFrom("app.memberships as m")
     .innerJoin("app.roles as r", (j) => j.onRef("r.tenant_id", "=", "m.tenant_id").onRef("r.id", "=", "m.role_id"))
     .innerJoin("app.tenants as t", "t.id", "m.tenant_id")
-    .select(["r.permissions"])
+    .select(["r.id as roleId", "r.key as roleKey", "r.permissions"])
     .where("m.user_id", "=", auth.userId)
     .where("m.status", "=", "active")
     .where("t.status", "=", "active")
     .executeTakeFirst();
   if (!r) throw new AppError("FORBIDDEN");
-  return { ...auth, permissions: (r.permissions ?? {}) as Auth["permissions"] };
+  const permissions = (r.permissions ?? {}) as Auth["permissions"];
+  const rules = permissions.admin ? [] : await loadRules(trx, auth.userId, r.roleId);
+  return { ...auth, roleId: r.roleId, roleKey: r.roleKey, permissions, rules };
 }
 
 async function assertAccess(
@@ -102,8 +104,9 @@ async function assertAccess(
   }
   if (!recordId) throw new AppError("VALIDATION_FAILED", {}, [{ path: "recordId", message: "请指定附件所属的记录" }]);
   if (RECORD_OBJECTS.has(object)) {
-    const row = await getRecord(trx, object as ObjectKey, recordId, viewFilter(auth, object as ObjectKey) as never, lock);
-    if (mode === "write") assertCanEdit(auth, object as ObjectKey, row as { owner_id: string; created_by: string });
+    const target = object as ObjectKey;
+    if (mode === "write") await getRecordForWrite(trx, auth, target, recordId, "edit", lock);
+    else await getRecord(trx, target, recordId, viewFilter(auth, target) as never, lock);
     return;
   }
   if (object === "comments") {
@@ -115,7 +118,7 @@ async function assertAccess(
       .$if(lock, (qb) => qb.forUpdate())
       .executeTakeFirst();
     if (!cm || !RECORD_OBJECTS.has(cm.object)) throw new AppError("NOT_FOUND");
-    await getRecord(trx, cm.object as ObjectKey, cm.record_id, viewFilter(auth, cm.object as ObjectKey) as never);
+    await getRecord(trx, cm.object as ObjectKey, cm.record_id, viewFilter(auth, cm.object as ObjectKey) as never, lock);
     if (mode === "write" && cm.created_by !== auth.userId) throw new AppError("FORBIDDEN");
     return;
   }
