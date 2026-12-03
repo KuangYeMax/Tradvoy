@@ -143,6 +143,55 @@ try {
       assert.equal((await deletion).status(), 200);
       await dialog.waitFor({ state: "hidden" });
       assert.equal(await visible(), undefined);
+      const readOrder = async () => {
+        const res = await editor.request.get(new URL("/v1/views?object=leads", base).href, { headers });
+        assert.equal(res.status(), 200);
+        return ((await res.json()) as { data: { id: string; name: string; sort: number; mine: boolean }[] }).data;
+      };
+      const teammateName = "同事视图 " + width;
+      const teammate = await colleague.request.post(new URL("/v1/views", base).href, {
+        headers: viewerHeaders,
+        data: { object: "leads", name: teammateName, state: { mode: "list" }, visibility: "company" },
+      });
+      assert.equal(teammate.status(), 201, await teammate.text());
+      const last = await create("新建视图", "排序测试 " + width, false);
+      const original = await readOrder();
+      await picker.click();
+      await editor.getByText(teammateName, { exact: true }).waitFor();
+      assert.equal(await editor.getByRole("button", { name: "上移 " + teammateName, exact: true }).count(), 0);
+      assert(await editor.getByRole("button", { name: "下移 排序测试 " + width, exact: true }).isDisabled());
+      const reorderPath = "**/v1/views/reorder";
+      await editor.route(reorderPath, (route) => route.fulfill({ status: 503, json: { error: { code: "TEST", message: "test unavailable" } } }));
+      const up = editor.getByRole("button", { name: "上移 排序测试 " + width, exact: true });
+      await up.click();
+      await editor.getByText("未能保存顺序，请刷新列表后再试。").waitFor();
+      assert.deepEqual(await readOrder(), original);
+      await editor.unroute(reorderPath);
+      const saveOrder = editor.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/v1/views/reorder");
+      if (width === 1440) {
+        await editor.locator('[data-view-drag="' + last.id + '"]').dragTo(editor.locator('[data-view-drag="' + blank.id + '"]'));
+      } else {
+        await up.focus();
+        await up.press("Enter");
+      }
+      const moved = await saveOrder;
+      assert.equal(moved.status(), 200, await moved.text());
+      const sent = moved.request().postDataJSON() as { object: string; ids: string[] };
+      assert.equal(sent.object, "leads");
+      assert.deepEqual(new Set(sent.ids), new Set(original.filter((x) => x.mine).map((x) => x.id)));
+      await editor.getByText("视图顺序已保存。").waitFor();
+      const saved = await readOrder();
+      assert(saved.findIndex((x) => x.id === last.id) < saved.findIndex((x) => x.id === blank.id));
+      assert.deepEqual(
+        saved.find((x) => x.name === teammateName),
+        original.find((x) => x.name === teammateName),
+      );
+      assert.equal(editor.url(), start.href);
+      await editor.reload();
+      await picker.click();
+      const buttons = await editor.getByRole("button").allTextContents();
+      assert(buttons.indexOf("排序测试 " + width) < buttons.indexOf("默认私有 " + width));
+      console.log(`✓ ${width}px：仅本人同页视图参与重排；失败不改序，成功刷新保持，不改筛选`);
       assert.equal(editor.url(), start.href);
       console.log(`✓ ${width}px：仅创建者看到管理入口，改名保留共享，取消不删，确认后同事不可见`);
       console.log(`✓ ${width}px：新建默认私有，明确另存共享才对同事可见；当前筛选未改`);

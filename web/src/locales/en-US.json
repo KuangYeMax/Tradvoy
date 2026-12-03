@@ -89,6 +89,13 @@
    "failed": "Could not save view"
   },
   "savedViews": {
+   "drag": "Drag to reorder views on this page",
+   "moveUp": "Move {{name}} up",
+   "moveDown": "Move {{name}} down",
+   "orderSaved": "View order saved.",
+   "orderChanged": "The view list changed. Try again with the new order.",
+   "orderError": "Could not save the order. Refresh the list and try again.",
+   "orderReadError": "Order saved, but the list could not refresh. Reopen it.",
    "label": "Saved views",
    "loading": "Loading views",
    "error": "Could not load views",
