@@ -6,9 +6,9 @@ import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
-import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
+import { listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
 import { indexableName, MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram, namePattern } from "./name-search.ts";
-import { opportunitySourceCount, searchedStageTotals, stageRead, stageTotals } from "./opportunity-read.ts";
+import { opportunitySourceCount, searchedOpportunityCount, searchedStageTotals, stageRead, stageTotals, teamOpportunitySearch } from "./opportunity-read.ts";
 
 // 动态表名只能在这里用；外面拿到的都是登记表里的对象。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -187,7 +187,9 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
     .offset(reverse ? known - offset - limit : offset)
     .execute()) as RawRow[];
   if (reverse) rows.reverse();
-  const total = known ?? (rows.length > 0 && rows.length < q.pageSize ? offset + rows.length : await count());
+  const searchView = object === "opportunities" ? teamOpportunitySearch(auth, q) : undefined;
+  const exactCount = () => (searchView ? searchedOpportunityCount(trx, searchView, countQuery.compile(), count) : count());
+  const total = known ?? (rows.length > 0 && rows.length < q.pageSize ? offset + rows.length : await exactCount());
   return { rows, total };
 }
 
@@ -202,19 +204,8 @@ export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: 
   if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
   const stageView = object === "opportunities" && by === "stageId" ? stageRead(auth, q) : undefined;
   if (stageView) return collectGroups(await stageTotals(trx, stageView), true);
-  if (
-    object === "opportunities" &&
-    by === "stageId" &&
-    auth.tenantId &&
-    q.q &&
-    indexableName(q.q) &&
-    !q.mine &&
-    !Object.keys(q.filter ?? {}).length &&
-    !Object.keys(q.custom ?? {}).length &&
-    canReadAll(auth, object)
-  ) {
-    return collectGroups(await searchedStageTotals(trx, auth, q.q, namePattern(q.q)), true);
-  }
+  const searchView = object === "opportunities" && by === "stageId" ? teamOpportunitySearch(auth, q) : undefined;
+  if (searchView) return collectGroups(await searchedStageTotals(trx, searchView), true);
   const hasAmount = fieldsOf(object).has("amount");
   // 隐藏的关联在数据库里就并入空组，不把原始标识符传出。
   const value = f.relation ? visibleRef(trx, auth, objects[object], f) : sql.ref(f.column);
