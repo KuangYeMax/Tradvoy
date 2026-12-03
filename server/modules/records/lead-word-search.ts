@@ -1,18 +1,12 @@
 import { sql, type SqlBool } from "kysely";
 import { nameGram, namePattern } from "./name-search.ts";
 
-const wordBreak = /[\s,，、;；/|()（）[\]【】%_\\]+/u;
+import { searchWords } from "./search-words.ts";
+
 const columns = [sql`name`, sql`company`, sql`email::text`, sql`phone`, sql`website`, sql`linkedin`] as const;
 
 export function leadWordSearch(query: string) {
-  const words = [
-    ...new Set(
-      query
-        .split(wordBreak)
-        .map((s) => s.trim())
-        .filter(Boolean),
-    ),
-  ].slice(0, 8);
+  const words = searchWords(query);
   if (!words.length) return;
   // 优先用长词筛候选；仅一两个字时仍走同一个租户索引，同一记录再确认每个词。
   const seed = [...words].sort((a, b) => [...b].length - [...a].length)[0];
