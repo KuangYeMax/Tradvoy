@@ -2206,6 +2206,35 @@
               }
             }
           },
+          "optionLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "set": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "labels": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "set",
+                "key",
+                "label",
+                "labels"
+              ]
+            }
+          },
           "at": {
             "type": "string"
           }
