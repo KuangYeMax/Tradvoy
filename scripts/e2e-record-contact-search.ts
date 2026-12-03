@@ -28,16 +28,17 @@ try {
             email: `test-${width}@parity.example`,
             phone: `0086 010 1234 ${width === 1440 ? "1440" : "0390"}`,
             source: "website",
-            ...(object === "contacts" ? { companyId, gender: "unknown" } : {}),
+            ...(object === "contacts" ? { companyId, gender: "unknown" } : { company: "野杉勘探", website: `https://geodemo${width}.example` }),
           },
         });
         assert.equal(r.status(), 201, await r.text());
+        const { id } = (await r.json()).data as { id: string };
         await page.goto(new URL(`/${object}`, base).href);
-        const row = page.getByText("列表搜索夹具 " + width, { exact: true });
+        const row = page.locator(`a[href="/${object}/${id}"]`);
         await row.waitFor();
         const search = async (q: string) => {
           await page.getByRole("button", { name: "筛选", exact: true }).click();
-          const input = page.getByPlaceholder(object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索名称、邮箱或电话", { exact: true });
+          const input = page.getByPlaceholder(object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索线索、公司、邮箱或电话", { exact: true });
           await input.fill(q);
           const request = page.waitForResponse((res) => {
             const url = new URL(res.url());
@@ -53,6 +54,15 @@ try {
         await row.waitFor({ state: "hidden" });
         await search(`+86 (10) 1234-${width === 1440 ? "1440" : "0390"}`);
         await row.waitFor();
+        if (object === "leads") {
+          // 原版搜索的词可分别命中不同字段，词序不限制。
+          await search(`geodemo${width}，野杉`);
+          await row.waitFor();
+          await search(`geodemo${width} 不相关`);
+          await row.waitFor({ state: "hidden" });
+          await search(`野杉 geodemo${width}`);
+          await row.waitFor();
+        }
         console.log(`✓ ${object} ${width}px：列表实际按邮件和格式化电话找到客户，无匹配时不显示`);
       }
     } finally {
