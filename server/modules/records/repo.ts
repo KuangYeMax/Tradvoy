@@ -263,7 +263,7 @@ export async function labelsFor(trx: Trx, auth: Auth, object: ObjectKey, rows: R
 }
 
 /** 关联目标使用与直接访问相同的当前用户权限。 */
-export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids: string[]): Promise<Record<string, string>> {
+export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids: string[], holdForLink = false): Promise<Record<string, string>> {
   if (!ids.length) return {};
   const rows = await loose(trx)
     .selectFrom(objects[target].table)
@@ -271,6 +271,8 @@ export async function visibleNames(trx: Trx, auth: Auth, target: ObjectKey, ids:
     .where("id", "in", ids)
     .where("deleted_at", "is", null)
     .where(relatedViewFilter(auth, target) as never)
+    // C-15：目标仍有效才锁。与删除的 FOR UPDATE 互斥，直到关联写入所在事务结束。
+    .$if(holdForLink, (qb) => qb.orderBy("id").forKeyShare())
     .execute();
   return Object.fromEntries((rows as { id: string; name: string }[]).map((r) => [r.id, r.name]));
 }

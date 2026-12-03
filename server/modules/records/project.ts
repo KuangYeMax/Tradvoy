@@ -13,9 +13,10 @@ const want = (ids: Ids, target: ObjectKey, value: unknown) => {
   const id = canonicalId(value);
   if (id) (ids.get(target) ?? ids.set(target, new Set()).get(target)!).add(id);
 };
-async function resolve(trx: Trx, auth: Auth, ids: Ids): Promise<Ids> {
+async function resolve(trx: Trx, auth: Auth, ids: Ids, holdCompanies = false): Promise<Ids> {
   const seen: Ids = new Map();
-  for (const [target, set] of ids) seen.set(target, new Set(Object.keys(await visibleNames(trx, auth, target, [...set]))));
+  for (const [target, set] of ids)
+    seen.set(target, new Set(Object.keys(await visibleNames(trx, auth, target, [...set], holdCompanies && target === "companies"))));
   return seen;
 }
 const keep = (seen: Ids, target: ObjectKey, value: unknown) => {
@@ -45,7 +46,7 @@ export async function assertVisibleRefs(
   const refs = refColumns(object).filter((r) => canonicalId(columns[r.column]) !== null && canonicalId(columns[r.column]) !== canonicalId(before?.[r.column]));
   const ids: Ids = new Map();
   for (const r of refs) want(ids, r.target, columns[r.column]);
-  const seen = await resolve(trx, auth, ids);
+  const seen = await resolve(trx, auth, ids, object === "contacts" || object === "opportunities");
   for (const r of refs) if (!seen.get(r.target)?.has(canonicalId(columns[r.column])!)) throw new AppError("REFERENCE_INVALID", { field: r.key });
 }
 

@@ -102,6 +102,7 @@ export async function applyStatusRules(
 /**
  * C-06：商机赢单 → 所属公司改成成交客户（已经是的不动），并逐家写变更记录。
  * 查选项、改公司、写审计是同一条语句，往返次数和公司数无关。
+ * 回写不改外键键值，用 NO KEY UPDATE，兼容关联校验持有的 KEY SHARE 锁。
  */
 async function markCustomers(trx: Trx, auth: TenantAuth, companyIds: string[], requestId: string) {
   if (!companyIds.length) return;
@@ -113,7 +114,8 @@ async function markCustomers(trx: Trx, auth: TenantAuth, companyIds: string[], r
     ), o AS (
       SELECT c.id, c.status_id AS old FROM app.companies c, cust
       WHERE c.id = ANY(${companyIds}::uuid[]) AND c.deleted_at IS NULL AND c.status_id <> cust.id
-      FOR UPDATE OF c
+      ORDER BY c.id
+      FOR NO KEY UPDATE OF c
     ), u AS (
       UPDATE app.companies c SET status_id = cust.id, churn_reason_id = NULL, updated_at = now()
       FROM o, cust WHERE c.id = o.id
