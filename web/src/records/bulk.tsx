@@ -9,6 +9,7 @@ import { Popover } from "../ui/popover";
 import { fieldOf, ui, type RecordObject } from "./config";
 import { useRecordMutations } from "./data";
 import { useFieldChoices } from "./editors";
+import { useStatusChange } from "./status";
 
 function PickMenu({
   object,
@@ -52,6 +53,7 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
   const confirm = useConfirm();
   const { bulk } = useRecordMutations(object);
   const statusKey = ui[object].board;
+  const status = useStatusChange(object);
   const run = async (action: "update" | "delete", patch?: Record<string, unknown>) => {
     if (!ids.length) return;
     try {
@@ -61,6 +63,19 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     }
+  };
+  const changeStatus = async (to: string) => {
+    const body = await status.request(to);
+    if (!body) return;
+    if (
+      object === "opportunities" &&
+      !(await confirm({
+        title: t("records.bulkBar.confirmStageTitle"),
+        body: t("records.bulkBar.confirmStage", { n: ids.length, stage: d.optionLabel(d.option(to)) }),
+      }))
+    )
+      return;
+    await run("update", body);
   };
   const del = async () => {
     const ok = await confirm({
@@ -82,7 +97,7 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
           fieldKey={statusKey}
           icon="circle-dot"
           label={t("records.bulkBar.setStatus", { field: d.field(statusKey) })}
-          onPick={(v) => run("update", { [statusKey]: v })}
+          onPick={(v) => void changeStatus(v)}
         />
       )}
       <button type="button" onClick={del}>
@@ -93,6 +108,7 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
       <button type="button" aria-label={t("records.bulkBar.exit")} title={t("records.bulkBar.exit")} onClick={onExit}>
         <Icon name="x" />
       </button>
+      {status.node}
     </div>
   );
 }

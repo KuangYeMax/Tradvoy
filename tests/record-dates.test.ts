@@ -1,0 +1,33 @@
+import { expect, it } from "vitest";
+import { as, j } from "./helpers.ts";
+
+it("商机只含日期的字段可从读取结果原样写回，时间戳仍用 ISO", async () => {
+  const boss = await as("a", "admin");
+  const company = await boss.post("/v1/records/companies", { name: "日期回归公司", source: "ai" });
+  expect(company.status).toBe(201);
+  const companyId = (await j<{ data: { id: string } }>(company)).data.id;
+  const base = "/v1/records/opportunities";
+  const dates = { expectedCloseAt: "2028-02-29", resumeAt: "2028-03-01" };
+  const options = async (set: string) => (await j<{ data: { id: string; key: string }[] }>(await boss.get(`/v1/options?set=${set}`))).data;
+  const stageId = (await options("stage")).find((o) => o.key === "paused")!.id;
+  const pauseReasonId = (await options("pauseReason"))[0]!.id;
+  const create = await boss.post(base, { name: "日期回归商机", companyId, source: "ai", stageId, pauseReasonId, ...dates });
+  expect(create.status).toBe(201);
+  const { data: original } = await j<{ data: { id: string } }>(create);
+  expect(original).toMatchObject(dates);
+  const path = `${base}/${original.id}`;
+  const detail = await boss.get(path);
+  expect(detail.status).toBe(200);
+  const { data: record } = await j<{ data: typeof dates & { createdAt: string } }>(detail);
+  expect(record).toMatchObject(dates);
+  expect(record.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+  const list = await boss.get(`${base}?q=${encodeURIComponent("日期回归商机")}`);
+  expect(list.status).toBe(200);
+  expect((await j<{ data: unknown[] }>(list)).data).toContainEqual(expect.objectContaining({ id: original.id, ...dates }));
+  const patched = await boss.patch(path, { expectedCloseAt: record.expectedCloseAt, resumeAt: record.resumeAt });
+  expect(patched.status).toBe(200);
+  expect(await j(patched)).toMatchObject({ data: dates });
+  const cleared = await boss.patch(path, { expectedCloseAt: null, resumeAt: null });
+  expect(cleared.status).toBe(200);
+  expect(await j(cleared)).toMatchObject({ data: { expectedCloseAt: null, resumeAt: null } });
+});

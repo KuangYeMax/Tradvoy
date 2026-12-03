@@ -35,11 +35,23 @@ export const errorCatalog = {
     en: "Not found, or you don't have access",
     when: "记录不存在、属于别家公司，或不在你的可见范围（三者同一提示）",
   },
+  RECORD_DELETE_BLOCKED: {
+    status: 409,
+    zh: "不能删除：{{reason}}",
+    en: "Cannot delete: {{reason}}",
+    when: "删除规则不允许（如已转化线索、有审批的商机、公司下还有联系人 / 商机）",
+  },
+  RECORD_READONLY: {
+    status: 409,
+    zh: "这条记录只读：{{reason}}",
+    en: "This record is read-only: {{reason}}",
+    when: "已转化的线索等只读记录被修改",
+  },
   CONFLICT: { status: 409, zh: "已有相同的{{field}}，请换一个", en: "{{field}} already exists", when: "违反唯一约束" },
   REFERENCE_INVALID: {
     status: 400,
-    zh: "关联的{{field}}不存在或不属于本公司",
-    en: "The referenced {{field}} does not exist",
+    zh: "关联的{{fieldZh}}不存在或不可用，请重新选择。",
+    en: "The referenced {{field}} does not exist or is unavailable. Select another record.",
     when: "外键指向不存在或别家公司的记录",
   },
   STILL_REFERENCED: {
@@ -82,6 +94,12 @@ export const errorCatalog = {
     en: "This person also belongs to another company; ask them to reset it themselves",
     when: "管理员重置的成员同时属于别家公司",
   },
+  RULE_VERSION_CONFLICT: {
+    status: 409,
+    zh: "这条规则已被别人修改，请重新加载后再核对",
+    en: "This rule was changed by someone else; reload and review it",
+    when: "保存数据规则时版本号不是最新（P-10）",
+  },
   BUILTIN_PROTECTED: { status: 409, zh: "内置项不能删除，只能改名或调整", en: "Built-in items can't be deleted", when: "删除内置角色 / 选项 / 字段" },
   FIELD_LIMIT_REACHED: {
     status: 409,
@@ -95,7 +113,21 @@ export const errorCatalog = {
     en: "Disable the field before deleting it",
     when: "彻底删除未停用的自定义字段（CF-06）",
   },
+  TENANT_UNBOUND: {
+    status: 409,
+    zh: "页面没有绑定公司，请刷新后再试",
+    en: "This page is not bound to a company, please reload",
+    when: "网页会话调公司业务接口没带 X-Tenant-Id",
+  },
+  TENANT_MISMATCH: {
+    status: 409,
+    zh: "当前公司已在其他标签页切换，请刷新页面",
+    en: "The company was switched in another tab; please reload",
+    when: "请求头 X-Tenant-Id（界面所示公司）和会话当前公司不一致",
+  },
   FILE_TOO_LARGE: { status: 413, zh: "文件太大，最大 {{max}}", en: "File too large (max {{max}})", when: "上传超过大小限制" },
+  UPLOAD_TIMEOUT: { status: 408, zh: "上传超时，请重试", en: "Upload timed out, please retry", when: "整个上传超过时限（5 分钟）仍未收完" },
+  PAYLOAD_TOO_LARGE: { status: 413, zh: "提交的内容太大，最大 {{max}}", en: "Request body too large (max {{max}})", when: "请求体超过上限（普通接口 1MB）" },
   FILE_TYPE_NOT_ALLOWED: { status: 415, zh: "不支持这种文件类型", en: "File type not allowed", when: "上传了不允许的类型（如 Logo 不是图片）" },
   MAIL_NOT_CONFIGURED: {
     status: 503,
@@ -121,5 +153,5 @@ export type ErrorBody = {
 export function errorMessage(code: ErrorCode, locale: string, params: Record<string, string> = {}): string {
   const entry = errorCatalog[code];
   const template = locale.startsWith("zh") ? entry.zh : entry.en;
-  return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => params[k] ?? "");
+  return template.replace(/\{\{(\w+)\}\}/g, (_, k: string) => params[k] ?? (k === "fieldZh" ? params.field : "") ?? "");
 }

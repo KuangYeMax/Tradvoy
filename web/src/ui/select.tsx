@@ -18,24 +18,30 @@ type Props = {
   className?: string;
   name?: string;
   "aria-label"?: string;
+  /** 远程搜索：给了就总显示搜索框、不在本地过滤，输入交给调用方去查 */
+  onSearch?: (q: string) => void;
+  /** 当前值不在 options 里时（远程搜索结果没包含它）显示的名字 */
+  valueLabel?: string;
 };
 
 const norm = (o: Props["options"]): SelectOption[] =>
   o.map((x) => (typeof x === "string" ? { value: x, label: x } : Array.isArray(x) ? { value: x[0], label: x[1] } : x));
 
-export function Select({ value, onValueChange, options, placeholder, disabled, size = "default", className, name, ...rest }: Props) {
+export function Select({ value, onValueChange, options, placeholder, disabled, size = "default", className, name, onSearch, valueLabel, ...rest }: Props) {
   const { t } = useTranslation();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const all = norm(options);
-  const shown = query ? all.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()) || o.value.toLowerCase().includes(query.toLowerCase())) : all;
+  const shown =
+    query && !onSearch ? all.filter((o) => o.label.toLowerCase().includes(query.toLowerCase()) || o.value.toLowerCase().includes(query.toLowerCase())) : all;
   const current = all.find((o) => o.value === (value ?? ""));
   const pick = (v: string) => {
     onValueChange(v);
     setOpen(false);
     setQuery("");
+    onSearch?.("");
     anchor.current?.focus();
   };
   const show = () => {
@@ -81,20 +87,20 @@ export function Select({ value, onValueChange, options, placeholder, disabled, s
         {...rest}
       >
         <span data-slot="select-value" className="truncate">
-          {current?.label ?? placeholder ?? ""}
+          {current?.label ?? (value ? valueLabel : undefined) ?? placeholder ?? ""}
         </span>
         <Icon name="chevron-down" className="pointer-events-none size-4 text-muted-foreground" />
       </button>
       {name && <input type="hidden" name={name} value={value ?? ""} />}
-      <Popover anchor={anchor} open={open} onClose={() => (setOpen(false), setQuery(""))} matchWidth>
+      <Popover anchor={anchor} open={open} onClose={() => (setOpen(false), setQuery(""), onSearch?.(""))} matchWidth>
         <div role="listbox" onKeyDown={onKey}>
-          {all.length > 12 && (
+          {(all.length > 12 || onSearch) && (
             <input
               autoFocus
               className={cx(N.c_input, "mb-1 h-7")}
               placeholder={t("common.search")}
               value={query}
-              onChange={(e) => (setQuery(e.target.value), setActive(0))}
+              onChange={(e) => (setQuery(e.target.value), setActive(0), onSearch?.(e.target.value))}
             />
           )}
           {shown.length === 0 && <div className="tv-menu-label">{t("common.noResults")}</div>}

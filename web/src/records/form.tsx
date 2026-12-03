@@ -11,8 +11,20 @@ import { fieldOf, ui, type RecordObject } from "./config";
 import { useRecordMutations } from "./data";
 import { Tabs } from "./header";
 import { FieldInput, toApi } from "./editors";
+import { reasonKeysFor, statusFieldOf } from "./status";
+import type { FieldDef } from "../../../shared/objects";
 
-export function NewRecordDialog({ object, onClose, preset = {} }: { object: RecordObject; onClose: () => void; preset?: Record<string, string> }) {
+export function NewRecordDialog({
+  object,
+  onClose,
+  preset = {},
+  onCreated,
+}: {
+  object: RecordObject;
+  onClose: () => void;
+  preset?: Record<string, string>;
+  onCreated?: (id: string) => void;
+}) {
   const { t } = useTranslation();
   const d = useDict();
   const toast = useToast();
@@ -22,20 +34,32 @@ export function NewRecordDialog({ object, onClose, preset = {} }: { object: Reco
   const [tab, setTab] = useState<"ai" | "form">("form");
   const [vals, setVals] = useState<Record<string, string>>({ ownerId: me?.user.id ?? "", ...preset });
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const fields = ui[object].form.map((k) => fieldOf(object, k));
-  // 必填的状态 / 阶段默认第一项（新线索、初步接触…）。
-  const valueOf = (f: (typeof fields)[number]) => vals[f.key] ?? (f.type === "option" && f.required ? (d.optionsOf(f.optionSet!)[0]?.id ?? "") : "");
+  const statusKey = statusFieldOf(object);
+  // 状态 / 阶段默认第一项（初步接触、潜在客户…）；原因不给默认值，必须自己选。
+  const valueOf = (f: FieldDef) => vals[f.key] ?? (f.type === "option" && f.key === statusKey ? (d.optionsOf(f.optionSet!)[0]?.id ?? "") : "");
+  // 选了流失 / 输单 / 暂停：紧跟状态字段显示对应原因（必填），暂停再加恢复日期（C-05/O-06/O-07）
+  const base = ui[object].form.map((k) => fieldOf(object, k));
+  const statusField = base.find((f) => f.key === statusKey);
+  const { reason, extra } = reasonKeysFor(object, statusField ? d.option(valueOf(statusField))?.kind : undefined);
+  const fields = base.flatMap((f) =>
+    f.key === statusKey && reason ? [f, { ...fieldOf(object, reason), required: true }, ...extra.map((k) => fieldOf(object, k))] : [f],
+  );
 
   const submit = async () => {
     const body: Record<string, unknown> = {};
     for (const f of fields) if (valueOf(f)) body[f.key] = toApi(f, valueOf(f));
-    const missing = fields.filter((f) => f.required && !valueOf(f));
-    if (missing.length) return setErrors(Object.fromEntries(missing.map((f) => [f.key, t("common.required", { defaultValue: "必填" })])));
+    const issues: Record<string, string> = {};
+    for (const f of fields)
+      if (f.required && !valueOf(f)) issues[f.key] = t("common.required");
+      else if (f.nonnegative && valueOf(f) && Number(valueOf(f)) < 0) issues[f.key] = t("records.newDialog.nonnegativeAmount");
+    setErrors(issues);
+    if (Object.keys(issues).length) return;
     try {
       const r = await create.mutateAsync(body);
       toast(t("records.newDialog.created"));
       onClose();
-      nav(`/${object}/${r.data.id}`);
+      if (onCreated) onCreated(r.data.id);
+      else nav(`/${object}/${r.data.id}`);
     } catch (e) {
       if (e instanceof ApiError && e.details.length) setErrors(Object.fromEntries(e.details.map((x) => [x.path.split(".").pop() ?? x.path, x.message])));
       toast(e instanceof Error ? e.message : String(e), "error");

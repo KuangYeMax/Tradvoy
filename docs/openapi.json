@@ -50,6 +50,8 @@
                   "PASSWORD_TOO_WEAK",
                   "FORBIDDEN",
                   "NOT_FOUND",
+                  "RECORD_DELETE_BLOCKED",
+                  "RECORD_READONLY",
                   "CONFLICT",
                   "REFERENCE_INVALID",
                   "STILL_REFERENCED",
@@ -62,10 +64,15 @@
                   "INVITATION_NEEDS_PROFILE",
                   "INVITATION_LOGIN_FIRST",
                   "MEMBER_IN_OTHER_COMPANY",
+                  "RULE_VERSION_CONFLICT",
                   "BUILTIN_PROTECTED",
                   "FIELD_LIMIT_REACHED",
                   "FIELD_NOT_DISABLED",
+                  "TENANT_UNBOUND",
+                  "TENANT_MISMATCH",
                   "FILE_TOO_LARGE",
+                  "UPLOAD_TIMEOUT",
+                  "PAYLOAD_TOO_LARGE",
                   "FILE_TYPE_NOT_ALLOWED",
                   "MAIL_NOT_CONFIGURED",
                   "RATE_LIMITED",
@@ -268,6 +275,40 @@
         },
         "required": [
           "ok"
+        ]
+      },
+      "ApiKeyPage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiKey"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "number"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ]
       },
       "ApiKey": {
@@ -522,10 +563,49 @@
                 "status"
               ]
             }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "还有更多匹配，需继续输入搜索"
           }
         },
         "required": [
-          "data"
+          "data",
+          "hasMore"
+        ]
+      },
+      "InvitationPage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Invitation"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "number"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ]
       },
       "Invitation": {
@@ -543,6 +623,9 @@
           "roleKey": {
             "type": "string"
           },
+          "roleName": {
+            "type": "string"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -555,6 +638,7 @@
           "email",
           "roleId",
           "roleKey",
+          "roleName",
           "createdAt",
           "expiresAt"
         ]
@@ -588,13 +672,51 @@
           },
           "hasAccount": {
             "type": "boolean"
+          },
+          "requiresExistingPassword": {
+            "type": "boolean"
           }
         },
         "required": [
           "tenantName",
           "email",
           "roleKey",
-          "hasAccount"
+          "hasAccount",
+          "requiresExistingPassword"
+        ]
+      },
+      "RolePage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "number"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ]
       },
       "Role": {
@@ -917,13 +1039,283 @@
           },
           "roleName": {
             "type": "string"
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "default",
+                    "share",
+                    "restrict"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "name",
+                "kind"
+              ]
+            },
+            "description": "参与判定的数据规则（P-10）"
           }
         },
         "required": [
           "result",
           "scope",
           "roleKey",
-          "roleName"
+          "roleName",
+          "rules"
+        ]
+      },
+      "DataRulePage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataRule"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "number"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "DataRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "default",
+              "share",
+              "restrict"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "object": {
+            "type": "string",
+            "enum": [
+              "leads",
+              "companies",
+              "contacts",
+              "opportunities",
+              "tasks",
+              "approvals"
+            ]
+          },
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 200
+          },
+          "roleIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 50
+          },
+          "ops": {
+            "type": "object",
+            "properties": {
+              "view": {
+                "$ref": "#/components/schemas/DataRuleScope"
+              },
+              "edit": {
+                "$ref": "#/components/schemas/DataRuleScope"
+              },
+              "delete": {
+                "$ref": "#/components/schemas/DataRuleScope"
+              }
+            }
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "kind",
+          "name",
+          "object",
+          "userIds",
+          "roleIds",
+          "ops",
+          "enabled",
+          "version",
+          "updatedAt"
+        ]
+      },
+      "DataRuleScope": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "all"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "own"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "created"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ids"
+                ]
+              },
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "maxItems": 500
+              }
+            },
+            "required": [
+              "type",
+              "ids"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "filter"
+                ]
+              },
+              "filter": {
+                "description": "条件：{all:[…]} / {any:[…]} / {field, op, value}，见 shared/data-rules.ts"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "PlatformTenantPage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformTenant"
+            }
+          },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "number"
+              },
+              "pageSize": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "page",
+              "pageSize",
+              "total"
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
         ]
       },
       "PlatformTenant": {
@@ -1168,13 +1560,35 @@
           "count": {
             "type": "number"
           },
-          "amount": {
-            "type": "string"
+          "amounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordGroupAmount"
+            },
+            "description": "商机：按币种分别合计（不同币种不相加）"
           }
         },
         "required": [
           "value",
           "count"
+        ]
+      },
+      "RecordGroupAmount": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount"
         ]
       },
       "leadsBulk": {
@@ -1242,7 +1656,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -1388,7 +1803,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "country": {
             "type": [
@@ -1557,7 +1973,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -1699,7 +2116,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "country": {
             "type": [
@@ -1778,6 +2196,15 @@
           "changes": {
             "type": "object",
             "additionalProperties": {}
+          },
+          "recordLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           },
           "at": {
             "type": "string"
@@ -1996,14 +2423,16 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "linkedin": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "description": {
             "type": [
@@ -2236,14 +2665,16 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "linkedin": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "description": {
             "type": [
@@ -2328,7 +2759,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -2467,7 +2899,8 @@
               "string",
               "null"
             ],
-            "maxLength": 500
+            "maxLength": 500,
+            "format": "uri"
           },
           "jobTitle": {
             "type": [
@@ -2534,6 +2967,59 @@
         ],
         "additionalProperties": false
       },
+      "OpportunityPerson": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "jobTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "canEditContact": {
+            "type": "boolean"
+          },
+          "roleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "jobTitle",
+          "phone",
+          "email",
+          "primary",
+          "canEditContact",
+          "roleId"
+        ]
+      },
       "opportunitiesBulk": {
         "type": "object",
         "properties": {
@@ -2596,11 +3082,12 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "minimum": 0
               },
               {
                 "type": "string",
-                "pattern": "^-?\\d+(\\.\\d+)?$"
+                "pattern": "^\\d+(\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -2773,11 +3260,12 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "minimum": 0
               },
               {
                 "type": "string",
-                "pattern": "^-?\\d+(\\.\\d+)?$"
+                "pattern": "^\\d+(\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -4085,7 +4573,7 @@
         "tags": [
           "个人设置"
         ],
-        "summary": "我的 API 密钥",
+        "summary": "我的未吊销 API 密钥（按页）",
         "security": [
           {
             "session": []
@@ -4094,24 +4582,37 @@
             "apiKey": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/ApiKey"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
+                  "$ref": "#/components/schemas/ApiKeyPage"
                 }
               }
             }
@@ -4410,7 +4911,7 @@
         "tags": [
           "个人"
         ],
-        "summary": "登录过的设备：本人的有效会话（当前设备排第一）",
+        "summary": "登录过的设备：本人的有效会话（当前设备排第一）；API 密钥调用返回 403",
         "security": [
           {
             "session": []
@@ -4976,6 +5477,7 @@
             "schema": {
               "type": "integer",
               "minimum": 1,
+              "maximum": 1000000,
               "default": 1
             },
             "required": false,
@@ -5021,6 +5523,23 @@
             },
             "required": false,
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name",
+                "joinedAt",
+                "-joinedAt"
+              ],
+              "default": "joinedAt",
+              "description": "排序：姓名 / 加入时间，前缀 - 为倒序"
+            },
+            "required": false,
+            "description": "排序：姓名 / 加入时间，前缀 - 为倒序",
+            "name": "sort",
             "in": "query"
           }
         ],
@@ -5237,13 +5756,58 @@
         "tags": [
           "用户与角色"
         ],
-        "summary": "成员下拉（选负责人、参与人用）",
+        "summary": "成员下拉（选负责人、参与人用）：按姓名 / 用户名 / 邮箱搜，最多取 limit 个；ids 指定的（已选中的）总会带上",
         "security": [
           {
             "session": []
           },
           {
             "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 1850,
+              "description": "逗号分隔的成员编号"
+            },
+            "required": false,
+            "description": "逗号分隔的成员编号",
+            "name": "ids",
+            "in": "query"
           }
         ],
         "responses": {
@@ -5769,7 +6333,7 @@
         "tags": [
           "用户与角色"
         ],
-        "summary": "待接受的邀请",
+        "summary": "待接受及已过期的邀请（按页）",
         "security": [
           {
             "session": []
@@ -5778,24 +6342,37 @@
             "apiKey": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Invitation"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
+                  "$ref": "#/components/schemas/InvitationPage"
                 }
               }
             }
@@ -6172,25 +6749,33 @@
         }
       }
     },
-    "/v1/public/invitations/{token}": {
-      "get": {
+    "/v1/public/invitations/peek": {
+      "post": {
         "tags": [
           "用户与角色"
         ],
         "summary": "凭链接查看邀请",
         "security": [],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 20,
-              "maxLength": 100
-            },
-            "required": true,
-            "name": "token",
-            "in": "path"
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
           }
-        ],
+        },
         "responses": {
           "200": {
             "description": "成功",
@@ -6265,25 +6850,13 @@
         }
       }
     },
-    "/v1/public/invitations/{token}/accept": {
+    "/v1/public/invitations/accept": {
       "post": {
         "tags": [
           "用户与角色"
         ],
         "summary": "接受邀请",
         "security": [],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 20,
-              "maxLength": 100
-            },
-            "required": true,
-            "name": "token",
-            "in": "path"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6291,6 +6864,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 20,
+                    "maxLength": 100
+                  },
                   "name": {
                     "type": "string",
                     "maxLength": 80
@@ -6299,7 +6877,10 @@
                     "type": "string",
                     "maxLength": 200
                   }
-                }
+                },
+                "required": [
+                  "token"
+                ]
               }
             }
           }
@@ -6391,7 +6972,7 @@
         "tags": [
           "用户与角色"
         ],
-        "summary": "角色列表",
+        "summary": "角色列表（按页）",
         "security": [
           {
             "session": []
@@ -6400,24 +6981,37 @@
             "apiKey": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "成功",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Role"
-                      }
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
+                  "$ref": "#/components/schemas/RolePage"
                 }
               }
             }
@@ -6829,7 +7423,7 @@
         "tags": [
           "用户与角色"
         ],
-        "summary": "权限检查：某人对某类记录的某操作是允许、限范围还是禁止，来自哪个角色（P-11）",
+        "summary": "权限检查：成员或有效 API 密钥对某类记录的操作和规则来源（P-11）",
         "security": [
           {
             "session": []
@@ -6842,10 +7436,23 @@
           {
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "format": "uuid",
+              "description": "在职成员 ID，与 apiKeyId 二选一"
             },
-            "required": true,
+            "required": false,
+            "description": "在职成员 ID，与 apiKeyId 二选一",
             "name": "userId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "description": "API 密钥记录 ID（不是密钥本身），与 userId 二选一"
+            },
+            "required": false,
+            "description": "API 密钥记录 ID（不是密钥本身），与 userId 二选一",
+            "name": "apiKeyId",
             "in": "query"
           },
           {
@@ -6957,12 +7564,12 @@
         }
       }
     },
-    "/v1/platform/tenants": {
+    "/v1/data-rules": {
       "get": {
         "tags": [
-          "平台"
+          "用户与角色"
         ],
-        "summary": "公司开通列表",
+        "summary": "数据规则列表（P-10）",
         "security": [
           {
             "session": []
@@ -6971,6 +7578,384 @@
             "apiKey": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataRulePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "用户与角色"
+        ],
+        "summary": "新建数据规则：名称、标识、对象、适用的人 / 角色、各操作范围",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{1,39}$"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "share",
+                      "restrict"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "object": {
+                    "type": "string",
+                    "enum": [
+                      "leads",
+                      "companies",
+                      "contacts",
+                      "opportunities",
+                      "tasks",
+                      "approvals"
+                    ]
+                  },
+                  "userIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 200
+                  },
+                  "roleIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 50
+                  },
+                  "ops": {
+                    "type": "object",
+                    "properties": {
+                      "view": {
+                        "$ref": "#/components/schemas/DataRuleScope"
+                      },
+                      "edit": {
+                        "$ref": "#/components/schemas/DataRuleScope"
+                      },
+                      "delete": {
+                        "$ref": "#/components/schemas/DataRuleScope"
+                      }
+                    }
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "required": [
+                  "key",
+                  "kind",
+                  "name",
+                  "object",
+                  "userIds",
+                  "roleIds",
+                  "ops"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/data-rules/{id}": {
+      "patch": {
+        "tags": [
+          "用户与角色"
+        ],
+        "summary": "改数据规则；必须带读到的 version，别人改过就 409",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "default",
+                      "share",
+                      "restrict"
+                    ]
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60
+                  },
+                  "object": {
+                    "type": "string",
+                    "enum": [
+                      "leads",
+                      "companies",
+                      "contacts",
+                      "opportunities",
+                      "tasks",
+                      "approvals"
+                    ]
+                  },
+                  "userIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 200
+                  },
+                  "roleIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 50
+                  },
+                  "ops": {
+                    "type": "object",
+                    "properties": {
+                      "view": {
+                        "$ref": "#/components/schemas/DataRuleScope"
+                      },
+                      "edit": {
+                        "$ref": "#/components/schemas/DataRuleScope"
+                      },
+                      "delete": {
+                        "$ref": "#/components/schemas/DataRuleScope"
+                      }
+                    }
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "version"
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "成功",
@@ -6979,16 +7964,243 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/PlatformTenant"
-                      }
+                    "version": {
+                      "type": "number"
                     }
                   },
                   "required": [
-                    "data"
+                    "version"
                   ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "用户与角色"
+        ],
+        "summary": "删除数据规则",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/platform/tenants": {
+      "get": {
+        "tags": [
+          "平台"
+        ],
+        "summary": "公司开通列表：按名称 / 编号搜、按状态筛，服务端分页",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformTenantPage"
                 }
               }
             }
@@ -8191,7 +9403,7 @@
         "tags": [
           "记录：leads"
         ],
-        "summary": "批量修改或删除（一次最多 500 条，整批一个事务：任一条没权限或不合法则全部不改）",
+        "summary": "批量修改或删除（一次最多 500 条，整批一个事务、集合式查询：任一条没权限或不合法则全部不改；删除照各对象规则；自定义字段不能批量改）",
         "security": [
           {
             "session": []
@@ -9022,6 +10234,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -9629,7 +10844,7 @@
         "tags": [
           "记录：companies"
         ],
-        "summary": "批量修改或删除（一次最多 500 条，整批一个事务：任一条没权限或不合法则全部不改）",
+        "summary": "批量修改或删除（一次最多 500 条，整批一个事务、集合式查询：任一条没权限或不合法则全部不改；删除照各对象规则；自定义字段不能批量改）",
         "security": [
           {
             "session": []
@@ -10460,6 +11675,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -11067,7 +12285,7 @@
         "tags": [
           "记录：contacts"
         ],
-        "summary": "批量修改或删除（一次最多 500 条，整批一个事务：任一条没权限或不合法则全部不改）",
+        "summary": "批量修改或删除（一次最多 500 条，整批一个事务、集合式查询：任一条没权限或不合法则全部不改；删除照各对象规则；自定义字段不能批量改）",
         "security": [
           {
             "session": []
@@ -11898,6 +13116,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -12330,6 +13551,507 @@
         }
       }
     },
+    "/v1/records/opportunities/{id}/contacts": {
+      "get": {
+        "tags": [
+          "记录：商机联系人"
+        ],
+        "summary": "按页查看已参与者或公司里尚未加入的在职联系人",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "assigned",
+                "available"
+              ],
+              "default": "assigned"
+            },
+            "required": false,
+            "name": "mode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OpportunityPerson"
+                      }
+                    },
+                    "next": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "canEdit": {
+                      "type": "boolean"
+                    },
+                    "canCreateContact": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "next",
+                    "canEdit",
+                    "canCreateContact"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "记录：商机联系人"
+        ],
+        "summary": "为现有商机增加一位联系人并选择角色",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roleId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "contactId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "roleId",
+                  "contactId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/records/opportunities/{id}/contacts/{contactId}": {
+      "patch": {
+        "tags": [
+          "记录：商机联系人"
+        ],
+        "summary": "修改已参与联系人的角色",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "contactId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roleId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                },
+                "required": [
+                  "roleId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "记录：商机联系人"
+        ],
+        "summary": "从商机移除联系，不删除联系人",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "contactId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/records/opportunities/groups": {
       "get": {
         "tags": [
@@ -12500,12 +14222,126 @@
         }
       }
     },
+    "/v1/records/opportunities/{id}/company-change": {
+      "get": {
+        "tags": [
+          "记录：opportunities"
+        ],
+        "summary": "换所属公司前查看当前用户可见的原公司联系人名单",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "names": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "names",
+                    "truncated"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/records/opportunities/bulk": {
       "post": {
         "tags": [
           "记录：opportunities"
         ],
-        "summary": "批量修改或删除（一次最多 500 条，整批一个事务：任一条没权限或不合法则全部不改）",
+        "summary": "批量修改或删除（一次最多 500 条，整批一个事务、集合式查询：任一条没权限或不合法则全部不改；删除照各对象规则；自定义字段不能批量改）",
         "security": [
           {
             "session": []
@@ -13336,6 +15172,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -13943,7 +15782,7 @@
         "tags": [
           "记录：tasks"
         ],
-        "summary": "批量修改或删除（一次最多 500 条，整批一个事务：任一条没权限或不合法则全部不改）",
+        "summary": "批量修改或删除（一次最多 500 条，整批一个事务、集合式查询：任一条没权限或不合法则全部不改；删除照各对象规则；自定义字段不能批量改）",
         "security": [
           {
             "session": []
@@ -14774,6 +16613,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -15211,7 +17053,7 @@
         "tags": [
           "附件"
         ],
-        "summary": "上传附件（单个文件最大 20MB；公司 Logo 只收图片、最大 2MB）",
+        "summary": "上传附件（单个文件最大 20MB；公司 Logo 只收图片、最大 2MB）。表单字段 object、recordId 须排在 file 前面",
         "security": [
           {
             "session": []
@@ -15442,7 +17284,7 @@
         "tags": [
           "视图"
         ],
-        "summary": "某类记录的保存视图（公司全员的 + 我自己的），按排序",
+        "summary": "按页读取当前账号可见的保存视图",
         "security": [
           {
             "session": []
@@ -15466,6 +17308,28 @@
             "required": true,
             "name": "object",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "pageSize",
+            "in": "query"
           }
         ],
         "responses": {
@@ -15481,10 +17345,30 @@
                       "items": {
                         "$ref": "#/components/schemas/SavedView"
                       }
+                    },
+                    "meta": {
+                      "type": "object",
+                      "properties": {
+                        "page": {
+                          "type": "number"
+                        },
+                        "pageSize": {
+                          "type": "number"
+                        },
+                        "hasMore": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "page",
+                        "pageSize",
+                        "hasMore"
+                      ]
                     }
                   },
                   "required": [
-                    "data"
+                    "data",
+                    "meta"
                   ]
                 }
               }
@@ -15951,6 +17835,16 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "object": {
+                    "type": "string",
+                    "enum": [
+                      "leads",
+                      "companies",
+                      "contacts",
+                      "opportunities",
+                      "tasks"
+                    ]
+                  },
                   "ids": {
                     "type": "array",
                     "items": {
@@ -15962,6 +17856,7 @@
                   }
                 },
                 "required": [
+                  "object",
                   "ids"
                 ]
               }

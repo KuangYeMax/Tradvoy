@@ -1,4 +1,6 @@
-# 启用方法：复制到 .github/workflows/ci.yml（推送需要带 workflow 权限的令牌，开发 bot 的令牌没有，需况野操作）
+# 启用方法：复制到 .github/workflows/ci.yml（推送需要带 workflow 权限的令牌，开发 bot 的令牌没有，需况野操作）。
+# m1-shell 起与 .github/workflows/ci.yml 的差别：前端入口存在（web/index.html），前端构建无条件执行（类名检查在「单文件不超过 500 行」一步里）——
+# 现行工作流判断根目录 index.html，永远为假，前端构建和类名检查从没跑过。
 name: ci
 on:
   pull_request:
@@ -40,7 +42,7 @@ jobs:
       - name: 代码风格与类型
         run: pnpm lint && pnpm format:check && pnpm typecheck
       - name: 单文件不超过 500 行
-        run: pnpm check:lines
+        run: pnpm check:lines && pnpm check:classes
       - name: 接口契约没有漂移
         run: pnpm check:contract
       - name: 建库并迁移
@@ -52,7 +54,7 @@ jobs:
         run: pnpm check:rls
       - name: 测试
         run: pnpm test
-      - name: 前端构建（有入口时）
-        run: test ! -f index.html || pnpm build
+      - name: 前端构建
+        run: pnpm build
       - name: 依赖安全审计
         run: pnpm audit --prod --audit-level high

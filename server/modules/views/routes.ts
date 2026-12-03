@@ -6,8 +6,10 @@ import { requireTenant } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import { body, defineRoute, json, Ok, z } from "../../http/openapi.ts";
-import { inTenant } from "../../db/tx.ts";
+import { inTenant, type Trx } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
+import { lockOwnViews, reorderOwnViews } from "./order.ts";
+import { viewFilter } from "../records/scope.ts";
 
 const tags = ["视图"];
 const objects = ["leads", "companies", "contacts", "opportunities", "tasks"] as const;
@@ -67,15 +69,27 @@ const toApi = (r: Row, userId: string): z.infer<typeof SavedView> => ({
   mine: r.created_by === userId,
   createdAt: new Date(r.created_at).toISOString(),
 });
+async function ownedViewObject(trx: Trx, id: string, userId: string) {
+  const row = await trx.selectFrom("app.saved_views").select("object").where("id", "=", id).where("created_by", "=", userId).forUpdate().executeTakeFirst();
+  if (!row) throw new AppError("NOT_FOUND");
+  return z.enum(objects).parse(row.object);
+}
+
 const COLS = ["id", "object", "name", "icon", "visibility", "state", "sort", "created_by", "created_at"] as const;
 
 const list = defineRoute({
   method: "get",
   path: "/v1/views",
   tags,
-  summary: "某类记录的保存视图（公司全员的 + 我自己的），按排序",
-  request: { query: z.object({ object: z.enum(objects) }) },
-  responses: { 200: json(z.object({ data: z.array(SavedView) })) },
+  summary: "按页读取当前账号可见的保存视图",
+  request: {
+    query: z.object({
+      object: z.enum(objects),
+      page: z.coerce.number().int().min(1).max(10000).default(1),
+      pageSize: z.coerce.number().int().min(1).max(100).default(20),
+    }),
+  },
+  responses: { 200: json(z.object({ data: z.array(SavedView), meta: z.object({ page: z.number(), pageSize: z.number(), hasMore: z.boolean() }) })) },
 });
 const create = defineRoute({
   method: "post",
@@ -106,23 +120,35 @@ const reorder = defineRoute({
   path: "/v1/views/reorder",
   tags,
   summary: "拖动排序：按给定顺序重排我建的视图（别人的视图忽略）",
-  request: body(z.object({ ids: z.array(z.uuid()).min(1).max(100) })),
+  request: body(z.object({ object: z.enum(objects), ids: z.array(z.uuid()).min(1).max(100) })),
   responses: { 200: json(Ok) },
 });
 
 export function viewRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireTenant(c);
-    const { object } = c.req.valid("query");
-    const rows = await inTenant(db, auth, (trx) =>
-      trx.selectFrom("app.saved_views").select(COLS).where("object", "=", object).orderBy("sort").orderBy("created_at").execute(),
-    );
-    return c.json({ data: rows.map((r) => toApi(r as Row, auth.userId)) }, 200);
+    const { object, page, pageSize } = c.req.valid("query");
+    const rows = await inTenant(db, auth, (trx) => {
+      viewFilter(auth, object);
+      return trx
+        .selectFrom("app.saved_views")
+        .select(COLS)
+        .where("object", "=", object)
+        .orderBy("sort")
+        .orderBy("created_at")
+        .orderBy("id")
+        .limit(pageSize + 1)
+        .offset((page - 1) * pageSize)
+        .execute();
+    });
+    return c.json({ data: rows.slice(0, pageSize).map((r) => toApi(r as Row, auth.userId)), meta: { page, pageSize, hasMore: rows.length > pageSize } }, 200);
   });
   app.openapi(create, async (c) => {
     const auth = requireTenant(c);
     const v = c.req.valid("json");
     const row = await inTenant(db, auth, async (trx) => {
+      viewFilter(auth, v.object);
+      await lockOwnViews(trx, auth.tenantId, auth.userId, v.object);
       const next = await trx
         .selectFrom("app.saved_views")
         .select(sql<number>`coalesce(max(sort), 0) + 1`.as("n"))
@@ -149,8 +175,9 @@ export function viewRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const auth = requireTenant(c);
     const { id } = c.req.valid("param");
     const v = c.req.valid("json");
-    const row = await inTenant(db, auth, (trx) =>
-      trx
+    const row = await inTenant(db, auth, async (trx) => {
+      viewFilter(auth, await ownedViewObject(trx, id, auth.userId));
+      return trx
         .updateTable("app.saved_views")
         .set({
           ...(v.name !== undefined && { name: v.name }),
@@ -162,31 +189,28 @@ export function viewRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
         .where("id", "=", id)
         .where("created_by", "=", auth.userId)
         .returning(COLS)
-        .executeTakeFirst(),
-    );
+        .executeTakeFirst();
+    });
     if (!row) throw new AppError("NOT_FOUND");
     return c.json({ data: toApi(row as Row, auth.userId) }, 200);
   });
   app.openapi(remove, async (c) => {
     const auth = requireTenant(c);
     const { id } = c.req.valid("param");
-    const r = await inTenant(db, auth, (trx) =>
-      trx.deleteFrom("app.saved_views").where("id", "=", id).where("created_by", "=", auth.userId).executeTakeFirst(),
-    );
+    const r = await inTenant(db, auth, async (trx) => {
+      viewFilter(auth, await ownedViewObject(trx, id, auth.userId));
+      return trx.deleteFrom("app.saved_views").where("id", "=", id).where("created_by", "=", auth.userId).executeTakeFirst();
+    });
     if (!Number(r.numDeletedRows)) throw new AppError("NOT_FOUND");
     return c.json({ ok: true as const }, 200);
   });
   app.openapi(reorder, async (c) => {
     const auth = requireTenant(c);
-    const { ids } = c.req.valid("json");
+    const { object, ids } = c.req.valid("json");
     await inTenant(db, auth, async (trx) => {
-      for (const [i, id] of ids.entries())
-        await trx
-          .updateTable("app.saved_views")
-          .set({ sort: i + 1 })
-          .where("id", "=", id)
-          .where("created_by", "=", auth.userId)
-          .execute();
+      viewFilter(auth, object);
+      await lockOwnViews(trx, auth.tenantId, auth.userId, object);
+      await reorderOwnViews(trx, auth.tenantId, auth.userId, object, [...new Set(ids)]);
     });
     return c.json({ ok: true as const }, 200);
   });

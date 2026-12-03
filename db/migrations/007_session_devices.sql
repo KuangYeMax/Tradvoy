@@ -2,22 +2,34 @@
 -- sessions 表应用账号仍然完全不可见，全部经下面的定义者函数。
 ALTER TABLE app.sessions ADD COLUMN user_agent text CHECK (length(user_agent) <= 400), ADD COLUMN ip inet;
 
-DROP FUNCTION app.session_open(uuid, text, int);
+-- 复用主线会话创建逻辑，不在设备功能里复制或重定义登录策略。
 CREATE FUNCTION app.session_open(p_user uuid, p_token_hash text, p_ttl_seconds int, p_user_agent text, p_ip inet)
 RETURNS TABLE (tenant_id uuid) LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE t uuid;
 BEGIN
-  SELECT m.tenant_id INTO t FROM app.memberships m JOIN app.tenants x ON x.id = m.tenant_id
-  WHERE m.user_id = p_user AND m.status = 'active' AND x.status = 'active'
-  ORDER BY (SELECT max(s.last_seen_at) FROM app.sessions s WHERE s.user_id = p_user AND s.tenant_id = m.tenant_id) DESC NULLS LAST, m.created_at
-  LIMIT 1;
-  IF t IS NULL AND NOT (SELECT u.is_platform_admin FROM app.users u WHERE u.id = p_user) THEN
-    RAISE EXCEPTION 'AUTH_NO_ACTIVE_COMPANY' USING ERRCODE = 'P0001';
-  END IF;
-  INSERT INTO app.sessions (token_hash, user_id, tenant_id, expires_at, user_agent, ip)
-  VALUES (p_token_hash, p_user, t, now() + make_interval(secs => p_ttl_seconds), left(p_user_agent, 400), p_ip);
+  SELECT x.tenant_id INTO t FROM app.session_open(p_user, p_token_hash, p_ttl_seconds) x;
+  UPDATE app.sessions s SET user_agent = left(p_user_agent, 400), ip = p_ip WHERE s.token_hash = p_token_hash AND s.user_id = p_user;
   RETURN QUERY SELECT t;
 END $$;
+
+-- 仅给本次邀请新建的会话记设备；与接受、成员及会话写入一起提交。
+CREATE FUNCTION app.invitation_accept(
+  p_token_hash text, p_name text, p_hash text, p_verified_hash text, p_session_hash text, p_ttl_seconds int, p_user_agent text, p_ip inet
+) RETURNS TABLE (user_id uuid, tenant_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE joined_user uuid; joined_tenant uuid;
+BEGIN
+  SELECT x.user_id, x.tenant_id INTO joined_user, joined_tenant
+    FROM app.invitation_accept(p_token_hash, p_name, p_hash, p_verified_hash, p_session_hash, p_ttl_seconds) x;
+  IF p_session_hash IS NOT NULL THEN
+    UPDATE app.sessions s SET user_agent = left(p_user_agent, 400), ip = p_ip
+      WHERE s.token_hash = p_session_hash AND s.user_id = joined_user AND s.tenant_id = joined_tenant;
+  END IF;
+  RETURN QUERY SELECT joined_user, joined_tenant;
+END $$;
+ALTER FUNCTION app.invitation_accept(text, text, text, text, text, int, text, inet) OWNER TO tradvoy_auth;
+REVOKE ALL ON FUNCTION app.invitation_accept(text, text, text, text, text, int, text, inet) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.invitation_accept(text, text, text, text, text, int, text, inet) TO tradvoy_app;
 
 -- 本人（app.user_id()，事务里设的当前用户）的有效会话，按最近活跃倒序；current 标出发起请求的这一个。
 CREATE FUNCTION app.sessions_of_user(p_current_hash text)

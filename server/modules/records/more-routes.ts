@@ -9,15 +9,24 @@ import { inTenant } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
-import { getRecord, groupRecords } from "./repo.ts";
+import { objects } from "../../../shared/objects.ts";
+import { getRecord, groupRecords, visibleNames } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
-import { deleteRecord, updateRecord } from "./service.ts";
+import { bulkUpdate, deleteRecords } from "./bulk.ts";
+import { previewOpportunityCompanyChange } from "./company-relationships.ts";
 
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
 });
-const Group = z.object({ value: z.string().nullable(), count: z.number(), amount: z.string().optional() }).openapi("RecordGroup");
+const GroupAmount = z.object({ currency: z.string().nullable(), amount: z.string() }).openapi("RecordGroupAmount");
+const Group = z
+  .object({
+    value: z.string().nullable(),
+    count: z.number(),
+    amounts: z.array(GroupAmount).optional().describe("商机：按币种分别合计（不同币种不相加）"),
+  })
+  .openapi("RecordGroup");
 export const Comment = z
   .object({ id: z.string(), body: z.string(), createdBy: z.string(), authorName: z.string(), createdAt: z.string(), updatedAt: z.string() })
   .openapi("Comment");
@@ -37,25 +46,50 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
   app.openapi(groups, async (c) => {
     const auth = requireTenant(c);
     const { by, ...q } = c.req.valid("query");
-    const data = await inTenant(db, auth, async (trx) => {
-      const rows = await groupRecords(trx, object, viewFilter(auth, object) as never, auth.userId, by, { ...q, mine: q.scope === "mine" });
-      const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
-      const labels: Record<string, Record<string, string>> = { users: {}, options: {} };
-      if (ids.length) {
-        for (const r of await trx.selectFrom("app.options").select(["id", "label", "key"]).where("id", "in", ids).execute())
-          labels.options![r.id] = r.label || r.key;
-        for (const r of await trx.selectFrom("app.users").select(["id", "name"]).where("id", "in", ids).execute()) labels.users![r.id] = r.name;
-      }
-      return { data: rows, labels };
-    });
+    const data = await inTenant(
+      db,
+      auth,
+      async (trx) => {
+        const rows = await groupRecords(trx, auth, object, by, { ...q, mine: q.scope === "mine" });
+        const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
+        const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
+        const field = objects[object].fields.find((f) => f.key === by);
+        if (field?.relation) labels.records = await visibleNames(trx, auth, field.relation, ids);
+        if (ids.length && field?.type === "option") {
+          for (const r of await trx.selectFrom("app.options").select(["id", "label", "key"]).where("id", "in", ids).execute())
+            labels.options![r.id] = r.label || r.key;
+        }
+        if (ids.length && (field?.type === "user" || by === "ownerId")) {
+          for (const r of await trx.selectFrom("app.users").select(["id", "name"]).where("id", "in", ids).execute()) labels.users![r.id] = r.name;
+        }
+        return { data: rows, labels };
+      },
+      object === "opportunities",
+    );
     return c.json(data, 200);
   });
+
+  if (object === "opportunities") {
+    const companyChange = defineRoute({
+      method: "get",
+      path: `${base}/{id}/company-change`,
+      tags,
+      summary: "换所属公司前查看当前用户可见的原公司联系人名单",
+      request: { params: IdParam },
+      responses: { 200: json(z.object({ names: z.array(z.string()), truncated: z.boolean() })) },
+    });
+    app.openapi(companyChange, async (c) => {
+      const auth = requireTenant(c);
+      const { id } = c.req.valid("param");
+      return c.json(await inTenant(db, auth, (trx) => previewOpportunityCompanyChange(trx, auth, id), true), 200);
+    });
+  }
 
   const bulk = defineRoute({
     method: "post",
     path: `${base}/bulk`,
     tags,
-    summary: "批量修改或删除（一次最多 500 条，整批一个事务：任一条没权限或不合法则全部不改）",
+    summary: "批量修改或删除（一次最多 500 条，整批一个事务、集合式查询：任一条没权限或不合法则全部不改；删除照各对象规则；自定义字段不能批量改）",
     request: body(
       z
         .object({ ids: z.array(z.uuid()).min(1).max(500), action: z.enum(["update", "delete"]), patch: schemas[object].update.optional() })
@@ -69,12 +103,11 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     if (action === "update" && (!patch || !Object.keys(patch).length))
       throw new AppError("VALIDATION_FAILED", {}, [{ path: "patch", message: "批量修改要给出改什么" }]);
     const unique = [...new Set(ids)];
-    await inTenant(db, auth, async (trx) => {
-      for (const id of unique) {
-        if (action === "delete") await deleteRecord(trx, auth, object, id, c.var.requestId);
-        else await updateRecord(trx, auth, object, id, patch as Record<string, unknown>, c.var.requestId);
-      }
-    });
+    await inTenant(db, auth, (trx) =>
+      action === "delete"
+        ? deleteRecords(trx, auth, object, unique, c.var.requestId)
+        : bulkUpdate(trx, auth, object, unique, patch as Record<string, unknown>, c.var.requestId),
+    );
     return c.json({ ok: true as const, count: unique.length }, 200);
   });
 
@@ -160,6 +193,8 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     const auth = requireTenant(c);
     const { id, commentId } = c.req.valid("param");
     await inTenant(db, auth, async (trx) => {
+      // 和读取、新建评论同样先校验主记录；锁定到事务结束，避免期间换负责人或删除。
+      await getRecord(trx, object, id, viewFilter(auth, object) as never, true);
       const r = await trx
         .updateTable("app.comments")
         .set({ deleted_at: new Date() })

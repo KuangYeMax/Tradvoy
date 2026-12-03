@@ -1,15 +1,1 @@
-/* 原版编译样式里没有、Tradvoy 页面要用的少量工具类（scripts/design/missing_classes.py 查出来的补在这里）。 */
-.grid-cols-\[100px_1fr\] {
-  grid-template-columns: 100px 1fr;
-}
-.-mt-0\.5 {
-  margin-top: calc(var(--spacing) * -0.5);
-}
-.bottom-1\.5 {
-  bottom: calc(var(--spacing) * 1.5);
-}
-@container (width >= 48rem) {
-  .\@3xl\:flex-col {
-    flex-direction: column;
-  }
-}
+/* Tradvoy 自己补的少量样式（工具类由 Tailwind 按需生成，不用写在这里）。 */
