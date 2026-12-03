@@ -1,8 +1,13 @@
-// 选项字典读取（状态、阶段、原因、联系人角色、赢率）。增删改排序、合并、归档在 M1（S-12 起）。
+// 选项字典：读取及管理员改显示名（S-13、S-16、S-23）。排序、归档、合并和赢率另做。
+import type { Selectable } from "kysely";
+import { localeCodes } from "../../../shared/locales.ts";
+import type { DB } from "../../db/schema.ts";
+import { audit, diff } from "../audit/audit.ts";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { requireTenant } from "../../http/auth.ts";
+import { requireAdmin, requireTenant } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
-import { defineRoute, json, z } from "../../http/openapi.ts";
+import { AppError } from "../../http/errors.ts";
+import { body, defineRoute, json, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
 
@@ -23,6 +28,23 @@ export const Option = z
   })
   .openapi("Option");
 
+const COLS = ["id", "set_key", "key", "label", "labels", "color", "sort", "builtin", "kind", "probability", "archived_at"] as const;
+type OptionRow = Pick<Selectable<DB["app.options"]>, (typeof COLS)[number]>;
+
+const toOption = (r: OptionRow): z.infer<typeof Option> => ({
+  id: r.id,
+  set: r.set_key as (typeof sets)[number],
+  key: r.key,
+  label: r.label,
+  labels: r.labels,
+  color: r.color,
+  sort: r.sort,
+  builtin: r.builtin,
+  kind: r.kind,
+  probability: r.probability === null ? null : Number(r.probability),
+  archived: Boolean(r.archived_at),
+});
+
 const list = defineRoute({
   method: "get",
   path: "/v1/options",
@@ -32,34 +54,69 @@ const list = defineRoute({
   responses: { 200: json(z.object({ data: z.array(Option) })) },
 });
 
+const displayName = z.string().trim().min(1).max(80);
+const rename = defineRoute({
+  method: "patch",
+  path: "/v1/options/{id}/labels",
+  tags: ["业务配置"],
+  summary: "管理员修改字典选项的默认或指定语言显示名，不改选项含义",
+  request: {
+    params: z.object({ id: z.uuid() }),
+    ...body(
+      z
+        .strictObject({
+          label: displayName.nullable().optional().describe("null 恢复默认词条"),
+          labels: z.partialRecord(z.enum(localeCodes), displayName.nullable()).optional().describe("只更新指定语言，null 清除该语言覆盖"),
+        })
+        .refine((input) => input.label !== undefined || Boolean(Object.keys(input.labels ?? {}).length), "请至少修改一个显示名"),
+    ),
+  },
+  responses: { 200: json(z.object({ data: Option })) },
+});
+
 export function optionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireTenant(c);
     const { set } = c.req.valid("query");
     const rows = await inTenant(db, auth, (trx) => {
-      let q = trx
-        .selectFrom("app.options")
-        .select(["id", "set_key", "key", "label", "labels", "color", "sort", "builtin", "kind", "probability", "archived_at"]);
+      let q = trx.selectFrom("app.options").select(COLS);
       if (set) q = q.where("set_key", "=", set);
       return q.orderBy("set_key").orderBy("sort").execute();
     });
-    return c.json(
-      {
-        data: rows.map((r) => ({
-          id: r.id,
-          set: r.set_key as (typeof sets)[number],
-          key: r.key,
-          label: r.label,
-          labels: r.labels,
-          color: r.color,
-          sort: r.sort,
-          builtin: r.builtin,
-          kind: r.kind,
-          probability: r.probability === null ? null : Number(r.probability),
-          archived: Boolean(r.archived_at),
-        })),
-      },
-      200,
-    );
+    return c.json({ data: rows.map(toOption) }, 200);
+  });
+
+  app.openapi(rename, async (c) => {
+    const auth = requireAdmin(c);
+    const { id } = c.req.valid("param");
+    const input = c.req.valid("json");
+    const current = await inTenant(db, auth, async (trx) => {
+      const locked = await trx
+        .selectFrom("app.options")
+        .select(COLS)
+        .where("id", "=", id)
+        .where("tenant_id", "=", auth.tenantId)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!locked) throw new AppError("NOT_FOUND");
+      const label = input.label === undefined ? locked.label : (input.label ?? "");
+      const labels = { ...locked.labels };
+      for (const [locale, name] of Object.entries(input.labels ?? {})) {
+        if (name === null) delete labels[locale];
+        else labels[locale] = name;
+      }
+      const changes = diff({ label: locked.label, labels: locked.labels }, { label, labels });
+      if (!Object.keys(changes).length) return locked;
+      const updated = await trx
+        .updateTable("app.options")
+        .set({ label, labels: JSON.stringify(labels) })
+        .where("id", "=", id)
+        .where("tenant_id", "=", auth.tenantId)
+        .returning(COLS)
+        .executeTakeFirstOrThrow();
+      await audit(trx, auth, { action: "option.rename", object: "options", recordId: id, changes }, c.var.requestId);
+      return updated;
+    });
+    return c.json({ data: toOption(current) }, 200);
   });
 }

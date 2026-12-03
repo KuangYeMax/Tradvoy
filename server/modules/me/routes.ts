@@ -1,4 +1,5 @@
 // 个人资料、外观与语言（A-04/A-05/I18N-02）和个人 API 密钥（A-07：明文只在生成时显示一次）。
+import { localeCodes } from "../../../shared/locales.ts";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { sql } from "kysely";
 import { requireTenant } from "../../http/auth.ts";
@@ -24,7 +25,7 @@ const patchMe = defineRoute({
   request: body(
     z.object({
       name: z.string().trim().min(1).max(80).optional(),
-      locale: z.enum(["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU", "id-ID", "vi-VN"]).nullable().optional(),
+      locale: z.enum(localeCodes).nullable().optional(),
       appearance: z.object({ mode: z.enum(["light", "dark", "system"]).optional(), density: z.enum(["default", "compact"]).optional() }).optional(),
     }),
   ),

@@ -1,4 +1,5 @@
 // 公司信息与通用设置（MT-01、MT-09、AP-14、A-06）：名称、语言、时区、币种、地址、税号、Logo；启用审批开关（默认关）；密码规则。
+import { localeCodes } from "../../../shared/locales.ts";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { requireAdmin, requireTenant } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
@@ -25,7 +26,6 @@ export const Tenant = z
     passwordPolicy: z.object({ minLength: z.number(), requireLetterAndDigit: z.boolean() }),
   })
   .openapi("Tenant");
-const locales = ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "de-DE", "fr-FR", "es-ES", "pt-BR", "ru-RU", "id-ID", "vi-VN"] as const;
 
 const get = defineRoute({ method: "get", path: "/v1/tenant", tags, summary: "当前公司信息", responses: { 200: json(Tenant) } });
 const patch = defineRoute({
@@ -36,7 +36,7 @@ const patch = defineRoute({
   request: body(
     z.object({
       name: z.string().trim().min(1).max(120).optional(),
-      defaultLocale: z.enum(locales).optional(),
+      defaultLocale: z.enum(localeCodes).optional(),
       timeZone: z
         .string()
         .max(60)
