@@ -65,6 +65,21 @@
  },
  "records": {
   "savedViewManage": {
+   "changeIcon": "更换图标",
+   "changeIconNamed": "更换 {{name}} 的图标",
+   "chooseIcon": "请选择新图标",
+   "iconLabel": "视图图标",
+   "iconSaved": "图标已保存",
+   "icons": {
+    "bookmark": "书签",
+    "star": "星标",
+    "tag": "标签",
+    "calendar": "日历",
+    "users": "团队",
+    "funnel": "筛选",
+    "list": "列表",
+    "briefcase": "公文包"
+   },
    "rename": "改名",
    "remove": "删除",
    "renameNamed": "改名 {{name}}",

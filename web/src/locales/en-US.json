@@ -65,6 +65,21 @@
  },
  "records": {
   "savedViewManage": {
+   "changeIcon": "Change icon",
+   "changeIconNamed": "Change icon for {{name}}",
+   "chooseIcon": "Choose a new icon",
+   "iconLabel": "View icon",
+   "iconSaved": "Icon saved",
+   "icons": {
+    "bookmark": "Bookmark",
+    "star": "Star",
+    "tag": "Tag",
+    "calendar": "Calendar",
+    "users": "Team",
+    "funnel": "Filter",
+    "list": "List",
+    "briefcase": "Briefcase"
+   },
    "rename": "Rename",
    "remove": "Delete",
    "renameNamed": "Rename {{name}}",
