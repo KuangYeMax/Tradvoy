@@ -152,6 +152,7 @@ export function roleRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       const role = await trx.selectFrom("app.roles").select(["key", "permissions"]).where("id", "=", id).executeTakeFirst();
       if (!role) throw new AppError("NOT_FOUND");
       if (role.key === "admin" && v.permissions) throw new AppError("BUILTIN_PROTECTED");
+      if (Object.keys(v).length === 0) return;
       await trx
         .updateTable("app.roles")
         .set({

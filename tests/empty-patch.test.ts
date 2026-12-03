@@ -34,3 +34,19 @@ it("自定义字段空更新返回现值，不跳过权限或记录存在性", a
   expect(renamed.status).toBe(200);
   expect(await j(renamed)).toMatchObject({ data: { name: "字段已更新" } });
 });
+
+it("成员和角色空更新正常返回，仍查权限和记录是否存在", async () => {
+  const boss = await as("a", "admin");
+  const foreign = await as("b", "admin");
+  const seller = await as("a", "sales-representative");
+  const memberId = (await j<{ user: { id: string } }>(await seller.get("/v1/auth/me"))).user.id;
+  const roleId = (await j<{ data: { id: string }[] }>(await boss.get("/v1/roles"))).data[0].id;
+  for (const route of [`/v1/members/${memberId}`, `/v1/roles/${roleId}`]) {
+    for (const r of await emptyPatches(route, boss.cookie)) {
+      expect(r.status).toBe(200);
+      expect(await j(r)).toEqual({ ok: true });
+    }
+    expect((await foreign.patch(route, {})).status).toBe(404);
+    expect((await seller.patch(route, {})).status).toBe(403);
+  }
+});

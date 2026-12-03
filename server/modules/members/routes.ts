@@ -213,6 +213,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     await inTenant(db, auth, async (trx) => {
       const before = await trx.selectFrom("app.memberships").select(["role_id", "status"]).where("user_id", "=", userId).executeTakeFirst();
       if (!before) throw new AppError("NOT_FOUND");
+      if (Object.keys(v).length === 0) return;
       await trx
         .updateTable("app.memberships")
         .set({ ...(v.roleId ? { role_id: v.roleId } : {}), ...(v.status ? { status: v.status } : {}) })
