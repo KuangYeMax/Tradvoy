@@ -41,7 +41,7 @@ export function projectViewState(object: ViewObject, state: State, mine: boolean
     if (f.type === "boolean") return values.length > 0 && values.every((value) => value === "true" || value === "false");
     return false;
   });
-  return {
+  const projected = {
     mode: state.mode,
     scope: state.scope,
     ...(mine && state.q !== undefined && { q: state.q }),
@@ -50,4 +50,12 @@ export function projectViewState(object: ViewObject, state: State, mine: boolean
     ...(state.group && groupTypes.has(field(state.group)?.type ?? "") ? { group: state.group } : {}),
     ...(state.cols && { cols: state.cols.filter(column) }),
   };
+  // 只报告是否有裁剪，不提供受限字段名或旧条件。未来 UI 不能把裁剪后的筛选当成原样应用。
+  const configurationRestricted =
+    (Boolean(state.q) && projected.q === undefined) ||
+    Object.keys(state.filter ?? {}).length !== filters.length ||
+    (state.sort !== undefined && projected.sort === undefined) ||
+    (state.group !== undefined && projected.group === undefined) ||
+    (state.cols?.length ?? 0) !== (projected.cols?.length ?? 0);
+  return { state: projected, configurationRestricted };
 }

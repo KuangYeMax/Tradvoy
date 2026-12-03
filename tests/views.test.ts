@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { as, j } from "./helpers.ts";
 
-type View = { id: string; name: string; visibility: string; mine: boolean; sort: number; state: Record<string, unknown> };
+type View = { id: string; name: string; visibility: string; mine: boolean; configurationRestricted: boolean; sort: number; state: Record<string, unknown> };
 const state = { mode: "list", filter: { source: ["exhibition"] }, sort: "-updatedAt", cols: ["name", "statusId"] };
 
 describe("保存视图", () => {
@@ -18,7 +18,7 @@ describe("保存视图", () => {
     const ids = seen.data.map((v) => v.id);
     expect(ids).toContain(shared.data.id);
     expect(ids).not.toContain(mine.data.id);
-    expect(seen.data.find((v) => v.id === shared.data.id)?.mine).toBe(false);
+    expect(seen.data.find((v) => v.id === shared.data.id)).toMatchObject({ mine: false, configurationRestricted: false });
 
     expect((await mgr.patch(`/v1/views/${shared.data.id}`, { name: "改名" })).status).toBe(404);
     expect((await mgr.del(`/v1/views/${shared.data.id}`)).status).toBe(404);
@@ -95,6 +95,7 @@ describe("保存视图", () => {
     expect(created.state.q).toBe(input.q);
     const result = await j<{ data: View[] }>(await colleague.get("/v1/views?object=opportunities"));
     const seen = result.data.find((row) => row.id === created.id)!;
+    expect(seen.configurationRestricted).toBe(true);
     expect(seen.state).toEqual({ mode: "list", group: "stageId", cols: ["name"], filter: { source: ["website"] } });
     const again = await j<{ data: View[] }>(await owner.get("/v1/views?object=opportunities"));
     expect(again.data.find((row) => row.id === created.id)?.state.q).toBe(input.q);
