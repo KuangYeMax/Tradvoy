@@ -8,14 +8,25 @@ import { inTenant, type Trx } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { getRecord, getRecordForWrite } from "./repo.ts";
-import { relatedViewFilter, viewFilter } from "./scope.ts";
+import { opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
 
 const base = "/v1/records/opportunities/{id}/contacts";
 const tags = ["记录：商机联系人"];
 const idParams = z.object({ id: z.uuid() });
 const linkParams = idParams.extend({ contactId: z.uuid() });
 const role = z.object({ roleId: z.uuid() });
-const Person = z.object({ id: z.string(), name: z.string(), jobTitle: z.string().nullable(), roleId: z.string().nullable() }).openapi("OpportunityPerson");
+const Person = z
+  .object({
+    id: z.uuid(),
+    name: z.string(),
+    jobTitle: z.string().nullable(),
+    phone: z.string().nullable(),
+    email: z.string().nullable(),
+    primary: z.boolean(),
+    canEditContact: z.boolean(),
+    roleId: z.uuid().nullable(),
+  })
+  .openapi("OpportunityPerson");
 
 const list = defineRoute({
   method: "get",
@@ -70,7 +81,15 @@ async function contactsFor(trx: Trx, auth: Auth, id: string, mode: "assigned" | 
     .leftJoin("app.opportunity_contacts as link", (on) =>
       on.onRef("link.tenant_id", "=", "app.contacts.tenant_id").onRef("link.contact_id", "=", "app.contacts.id").on("link.opportunity_id", "=", id),
     )
-    .select(["app.contacts.id", "app.contacts.name", "app.contacts.job_title as jobTitle", "link.role_id as roleId"])
+    .select([
+      "app.contacts.id",
+      "app.contacts.name",
+      "app.contacts.job_title as jobTitle",
+      "app.contacts.phone",
+      "app.contacts.email",
+      "app.contacts.is_primary as primary",
+      "link.role_id as roleId",
+    ])
     .where("app.contacts.deleted_at", "is", null)
     .where("app.contacts.company_id", "=", String(opp.company_id))
     .where(relatedViewFilter(auth, "contacts") as never)
@@ -81,7 +100,22 @@ async function contactsFor(trx: Trx, auth: Auth, id: string, mode: "assigned" | 
       ? doList.where("link.contact_id", "is", null).where("app.contacts.employed", "=", true)
       : doList.where("link.contact_id", "is not", null);
   const rows = await (after ? scoped.where("app.contacts.id", ">", after) : scoped).execute();
-  return { data: rows.slice(0, 50), next: rows.length > 50 ? rows[49]!.id : null, canEdit };
+  const page = rows.slice(0, 50);
+  // 一次核对当前页的联系人编辑权限；编辑商机不等于可以设置公司的主要联系人。
+  const editable = page.length
+    ? await trx
+        .selectFrom("app.contacts")
+        .select("id")
+        .where(
+          "id",
+          "in",
+          page.map((person) => person.id),
+        )
+        .where(opFilter(auth, "contacts", "edit", "empty") as never)
+        .execute()
+    : [];
+  const editableIds = new Set(editable.map((person) => person.id));
+  return { data: page.map((person) => ({ ...person, canEditContact: editableIds.has(person.id) })), next: rows.length > 50 ? rows[49]!.id : null, canEdit };
 }
 
 async function eligibleContact(trx: Trx, auth: Auth, id: string, contactId: string, mustBeEmployed: boolean) {

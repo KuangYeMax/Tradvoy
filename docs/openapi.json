@@ -2197,6 +2197,15 @@
             "type": "object",
             "additionalProperties": {}
           },
+          "recordLabels": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
           "at": {
             "type": "string"
           }
@@ -2962,7 +2971,8 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "format": "uuid"
           },
           "name": {
             "type": "string"
@@ -2973,17 +2983,40 @@
               "null"
             ]
           },
-          "roleId": {
+          "phone": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "canEditContact": {
+            "type": "boolean"
+          },
+          "roleId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         },
         "required": [
           "id",
           "name",
           "jobTitle",
+          "phone",
+          "email",
+          "primary",
+          "canEditContact",
           "roleId"
         ]
       },
@@ -3049,11 +3082,12 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "minimum": 0
               },
               {
                 "type": "string",
-                "pattern": "^-?\\d+(\\.\\d+)?$"
+                "pattern": "^\\d+(\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -3226,11 +3260,12 @@
           "amount": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "number",
+                "minimum": 0
               },
               {
                 "type": "string",
-                "pattern": "^-?\\d+(\\.\\d+)?$"
+                "pattern": "^\\d+(\\.\\d+)?$"
               },
               {
                 "type": "null"
@@ -10093,6 +10128,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -11531,6 +11569,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -12969,6 +13010,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -15018,6 +15062,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [
@@ -16456,6 +16503,9 @@
                           "type": "string"
                         }
                       }
+                    },
+                    "relatedTaskCount": {
+                      "type": "number"
                     }
                   },
                   "required": [

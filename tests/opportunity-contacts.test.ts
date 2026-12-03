@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { admin, as, j, ownOnly, type Client } from "./helpers.ts";
 
 type Created = { data: { id: string } };
-type Listing = { data: { id: string; name: string; roleId: string | null }[]; next: string | null; canEdit: boolean };
+type Listing = {
+  data: { id: string; name: string; roleId: string | null; primary: boolean; canEditContact: boolean; email: string | null }[];
+  next: string | null;
+  canEdit: boolean;
+};
 
 async function record(who: Client, object: "companies" | "contacts" | "opportunities", fields: Record<string, unknown>) {
   const r = await who.post(`/v1/records/${object}`, { source: "website", ...(object === "contacts" ? { gender: "unknown" } : {}), ...fields });
@@ -47,6 +51,26 @@ describe("O-11 商机联系人及角色", () => {
     expect(next.data).toHaveLength(3);
     expect(next.next).toBeNull();
     expect(new Set([...first.data, ...next.data].map((x) => x.id)).size).toBe(53);
+  });
+
+  it("按联系人本身的权限返回星标操作能力；改星标仍复用公司唯一主要联系人的规则", async () => {
+    const boss = await as("a", "admin");
+    const { who, id } = await ownOnly(boss, { contacts: { view: "all", create: false, edit: "own", delete: "none" } });
+    const companyId = await record(boss, "companies", { name: "星标回归公司", ownerId: id });
+    const existing = await record(boss, "contacts", { name: "原主要联系人", companyId, primary: true, email: "first@example.test" });
+    const candidate = await record(boss, "contacts", { name: "可编辑联系人", companyId, ownerId: id, email: "second@example.test" });
+    const opportunity = await record(boss, "opportunities", { name: "星标商机", companyId, ownerId: id });
+    const path = `/v1/records/opportunities/${opportunity}/contacts?mode=available`;
+    const people = async () => Object.fromEntries((await j<Listing>(await who.get(path))).data.map((row) => [row.id, row]));
+    expect(await people()).toMatchObject({
+      [existing]: { primary: true, canEditContact: false, email: "first@example.test" },
+      [candidate]: { primary: false, canEditContact: true, email: "second@example.test" },
+    });
+    expect((await who.patch(`/v1/records/contacts/${candidate}`, { primary: true })).status).toBe(200);
+    expect(await people()).toMatchObject({
+      [existing]: { primary: false, canEditContact: false },
+      [candidate]: { primary: true, canEditContact: true },
+    });
   });
 
   it("另一公司、同租户但不可见的联系人与未获授编辑权限均按原权限规则拒绝或隐藏", async () => {

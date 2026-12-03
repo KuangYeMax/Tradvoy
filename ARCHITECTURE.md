@@ -90,7 +90,9 @@ web/src/
 4. 跨公司的少数操作（登录、会话解析、邀请、平台开通）走 `SECURITY DEFINER` 函数（属主 `tradvoy_auth`，`search_path` 固定），见 `db/migrations/005`、`006`。
 5. `pnpm check:rls` 是门禁：每张表必须有 RLS + FORCE + 策略 + tenant_id 索引，应用角色不得 BYPASSRLS、读不到口令哈希、不能硬删软删除表、每个外键都有索引，并以应用角色实测「不带公司读 0 行」。
 
-记录关联事务：`records/project.ts` 负责关联可见性与父节点锁；`records/company-relationships.ts` 实施 C-10、K-04 和 O-12，副作用在数据库集合处理并留审计。商机阶段金额聚合只复用同一数据库快照、公司、成员和 SQL 条件，币种不混加。 商机联系人 O-11 在 `records/opportunity-contacts.ts`，读按有效权限分两组游标分页，写只针对一条现有关系并留审计。
+记录关联事务：`records/project.ts` 负责关联可见性与父节点锁；`records/company-relationships.ts` 实施 C-10、K-04 和 O-12，副作用在数据库集合处理并留审计。商机阶段金额按公司、阶段、币种、来源在原写事务内增量汇总。全量可见且不筛选或仅筛来源时读取汇总；其余按原权限条件精确聚合。名称三字符索引只缩小少量候选，回表仍校验原模糊匹配和权限；短词或宽匹配保留原查询。无其他筛选的阶段搜索，只对同一数据库快照、同公司且各自拥有全部查看权限的账号复用精确金额和计数；不共享权限、明细或关联名称。
+
+商机联系人 O-11 由 `records/opportunity-contacts.ts` 实现：两组均用游标分页；角色写入只修改一条关系并留审计。每页批量核对联系人编辑范围，主要联系人星标仍走联系人原有的 C-10 写入规则。隔离演示库可用 `TV_CHROME=/path/to/chromium npx tsx scripts/e2e-opportunity-contacts.ts` 回归。
 
 ## 鉴权
 

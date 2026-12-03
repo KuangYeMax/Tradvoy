@@ -4,6 +4,7 @@ import type { z } from "./openapi.ts";
 export function validationMessage(issue: z.ZodIssue, locale: string): string {
   if (!locale.toLowerCase().startsWith("zh")) return issue.message;
   const field = issue.path.at(-1);
+  if (field === "amount" && issue.code === "invalid_union") return "金额必须是大于或等于 0 的数字。";
   switch (issue.code) {
     case "invalid_type":
       return "请填写此字段，并检查数据类型是否正确。";

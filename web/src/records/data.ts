@@ -1,6 +1,6 @@
 // 记录页面的数据读写（TanStack Query）。列表参数和地址栏一一对应，刷新、分享链接都能还原。
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "../lib/api";
+import { api, ApiError } from "../lib/api";
 import type { Comment } from "../lib/types";
 import type { RecordObject } from "./config";
 
@@ -8,7 +8,15 @@ export type Row = Record<string, unknown> & { id: string; ownerId: string; updat
 export type Labels = { users: Record<string, string>; options: Record<string, string>; records: Record<string, string> };
 export type ListParams = { page?: number; pageSize?: number; sort?: string; q?: string; scope?: "team" | "mine"; filter?: Record<string, unknown> };
 export type Group = { value: string | null; count: number; amounts?: { currency: string | null; amount: string }[] };
-export type TimelineEntry = { id: number; action: string; actorId: string | null; actorName: string | null; changes: Record<string, unknown>; at: string };
+export type TimelineEntry = {
+  id: number;
+  action: string;
+  actorId: string | null;
+  actorName: string | null;
+  changes: Record<string, unknown>;
+  recordLabels?: Record<string, Record<string, string>>;
+  at: string;
+};
 
 export function qs(p: ListParams & { by?: string }): string {
   const s = new URLSearchParams();
@@ -46,7 +54,8 @@ export function useGroups(object: RecordObject, by: string | undefined, p: ListP
 export function useRecord(object: RecordObject, id: string | undefined) {
   return useQuery({
     queryKey: [...recordsKey(object), "one", id],
-    queryFn: () => api.get<{ data: Row; labels: Labels }>(`/v1/records/${object}/${id}`),
+    queryFn: () => api.get<{ data: Row; labels: Labels; relatedTaskCount?: number }>(`/v1/records/${object}/${id}`),
+    retry: (n, error) => !(error instanceof ApiError && [400, 403, 404].includes(error.status)) && n < 2,
     enabled: Boolean(id),
   });
 }

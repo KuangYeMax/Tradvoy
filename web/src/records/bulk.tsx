@@ -64,6 +64,19 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
       toast(e instanceof Error ? e.message : String(e), "error");
     }
   };
+  const changeStatus = async (to: string) => {
+    const body = await status.request(to);
+    if (!body) return;
+    if (
+      object === "opportunities" &&
+      !(await confirm({
+        title: t("records.bulkBar.confirmStageTitle"),
+        body: t("records.bulkBar.confirmStage", { n: ids.length, stage: d.optionLabel(d.option(to)) }),
+      }))
+    )
+      return;
+    await run("update", body);
+  };
   const del = async () => {
     const ok = await confirm({
       title: t("records.bulkBar.delete"),
@@ -84,7 +97,7 @@ export function BulkBar({ object, ids, onDone, onExit }: { object: RecordObject;
           fieldKey={statusKey}
           icon="circle-dot"
           label={t("records.bulkBar.setStatus", { field: d.field(statusKey) })}
-          onPick={(v) => void status.request(v).then((body) => body && run("update", body))}
+          onPick={(v) => void changeStatus(v)}
         />
       )}
       <button type="button" onClick={del}>

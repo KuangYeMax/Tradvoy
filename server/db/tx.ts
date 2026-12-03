@@ -21,7 +21,7 @@ async function run<T>(db: Kysely<DB>, tenantId: string | null, userId: string | 
           SELECT set_config('app.tenant_id', ${tenantId ?? ""}, true),
                  set_config('app.user_id', ${userId ?? ""}, true),
                  CASE WHEN NOT pg_is_in_recovery() THEN pg_current_snapshot()::text END AS snapshot,
-                 pg_postmaster_start_time()::text AS instance
+                 pg_postmaster_start_time()::text || ':' || current_database() AS instance
         `.execute(trx)
         ).rows[0];
         if (observation?.snapshot) readSnapshots.set(trx, observation);

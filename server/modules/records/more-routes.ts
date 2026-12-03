@@ -10,12 +10,11 @@ import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
 import { objects } from "../../../shared/objects.ts";
-import { getRecord, groupRecords, visibleNames, type GroupRow } from "./repo.ts";
+import { getRecord, groupRecords, visibleNames } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { bulkUpdate, deleteRecords } from "./bulk.ts";
 import { previewOpportunityCompanyChange } from "./company-relationships.ts";
-import { SnapshotAggregate } from "./snapshot-count.ts";
 
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
@@ -44,16 +43,14 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     request: { query: GroupQuery },
     responses: { 200: json(z.object({ data: z.array(Group), labels: Labels })) },
   });
-  const stageSnapshot = object === "opportunities" ? new SnapshotAggregate<GroupRow[]>() : undefined;
   app.openapi(groups, async (c) => {
     const auth = requireTenant(c);
     const { by, ...q } = c.req.valid("query");
-    const snapshot = by === "stageId" ? stageSnapshot : undefined;
     const data = await inTenant(
       db,
       auth,
       async (trx) => {
-        const rows = await groupRecords(trx, auth, object, by, { ...q, mine: q.scope === "mine" }, snapshot);
+        const rows = await groupRecords(trx, auth, object, by, { ...q, mine: q.scope === "mine" });
         const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
         const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
         const field = objects[object].fields.find((f) => f.key === by);
@@ -67,7 +64,7 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
         }
         return { data: rows, labels };
       },
-      Boolean(snapshot),
+      object === "opportunities",
     );
     return c.json(data, 200);
   });

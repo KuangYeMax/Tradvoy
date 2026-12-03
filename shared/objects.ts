@@ -9,6 +9,7 @@ export type FieldDef = {
   column: string;
   type: FieldType;
   required?: boolean;
+  nonnegative?: boolean;
   /** select：固定取值；option：每家公司可配置的选项集（options.set_key） */
   values?: readonly string[];
   optionSet?: string;
@@ -132,7 +133,7 @@ export const objects: Record<ObjectKey, ObjectDef> = {
       f("companyId", "relation", { required: true, relation: "companies" }),
       owner,
       f("stageId", "option", { required: true, optionSet: "stage" }),
-      f("amount", "number"),
+      f("amount", "number", { nonnegative: true }),
       f("currency", "select", { required: true, values: currencies }),
       f("expectedCloseAt", "date"),
       source,

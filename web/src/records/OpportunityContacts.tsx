@@ -1,5 +1,6 @@
 // 商机「联系人」页签：已参与与同公司的其它在职联系人各自分页，加入前明确选择角色。
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Star } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -12,7 +13,16 @@ import { Select } from "../ui/select";
 import { LoadMore } from "./activity";
 import { recordsKey } from "./data";
 
-type Person = { id: string; name: string; jobTitle: string | null; roleId: string | null };
+type Person = {
+  id: string;
+  name: string;
+  jobTitle: string | null;
+  phone: string | null;
+  email: string | null;
+  primary: boolean;
+  canEditContact: boolean;
+  roleId: string | null;
+};
 type Page = { data: Person[]; next: string | null; canEdit: boolean };
 type Mode = "assigned" | "available";
 type Change = { kind: "add" | "update"; contactId: string; roleId: string } | { kind: "remove"; contactId: string };
@@ -55,6 +65,27 @@ export function OpportunityContacts({ id }: { id: string }) {
     onError: (e) => toast((e instanceof ApiError ? e.details[0]?.message : undefined) ?? e.message, "error"),
   });
 
+  const primary = useMutation({
+    mutationFn: (person: Person) => api.patch(`/v1/records/contacts/${person.id}`, { primary: !person.primary }),
+    onSettled: async () => {
+      await Promise.all([
+        q.invalidateQueries({ queryKey: recordsKey("contacts") }),
+        q.invalidateQueries({ queryKey: [...recordsKey("opportunities"), id, "contacts"] }),
+      ]);
+    },
+    onError: (e) => toast((e instanceof ApiError ? e.details[0]?.message : undefined) ?? e.message, "error"),
+  });
+  const setPrimary = async (person: Person) => {
+    const action = person.primary ? "unsetPrimary" : "setPrimary";
+    if (
+      await confirm({
+        title: t(`records.dealContacts.${action}`, { name: person.name }),
+        body: t(`records.dealContacts.${action}Hint`),
+      })
+    )
+      primary.mutate(person);
+  };
+
   const remove = async (person: Person) => {
     if (await confirm({ title: t("records.dealContacts.remove"), body: t("records.dealContacts.removeHint", { name: person.name }) }))
       change.mutate({ kind: "remove", contactId: person.id });
@@ -77,12 +108,31 @@ export function OpportunityContacts({ id }: { id: string }) {
             .flatMap((p) => p.data)
             .map((person) => (
               <li key={person.id} className="flex flex-wrap items-center gap-3 px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <Link to={`/contacts/${person.id}`} className="font-medium hover:underline">
+                {person.canEditContact ? (
+                  <button
+                    type="button"
+                    className="rounded-sm p-1 text-muted-foreground hover:text-primary"
+                    aria-pressed={person.primary}
+                    aria-label={t(`records.dealContacts.${person.primary ? "unsetPrimary" : "setPrimary"}`, { name: person.name })}
+                    disabled={primary.isPending}
+                    onClick={() => void setPrimary(person)}
+                  >
+                    <Star aria-hidden="true" className={person.primary ? "size-4 fill-primary text-primary" : "size-4"} />
+                  </button>
+                ) : person.primary ? (
+                  <Star role="img" aria-label={t("fields.primary")} className="size-4 fill-primary text-primary" />
+                ) : null}
+                <Link to={`/contacts/${person.id}`} className="flex min-w-0 flex-1 items-baseline gap-3 py-1 hover:underline">
+                  <span className="max-w-[60%] shrink-0 truncate text-sm font-medium" title={person.name}>
                     {person.name}
-                  </Link>
-                  {person.jobTitle && <div className="text-xs text-muted-foreground">{person.jobTitle}</div>}
-                </div>
+                  </span>
+                  <span
+                    className="min-w-0 truncate text-xs text-muted-foreground tabular-nums"
+                    title={[person.jobTitle, person.phone, person.email].filter(Boolean).join(" · ")}
+                  >
+                    {[person.jobTitle, person.phone, person.email].filter(Boolean).join(" · ")}
+                  </span>
+                </Link>
                 {mode === "assigned" ? (
                   canEdit ? (
                     <>
