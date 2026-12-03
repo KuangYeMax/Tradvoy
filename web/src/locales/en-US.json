@@ -1,5 +1,11 @@
 {
  "optionConfig": {
+  "order": "Order",
+  "moveUp": "Move {{name}} up",
+  "moveDown": "Move {{name}} down",
+  "orderHelp": "Drag the handle or use the arrow buttons to reorder.",
+  "orderSaved": "Option order saved",
+  "orderFailed": "Could not save option order",
   "settings": "Settings",
   "title": "Option settings",
   "desc": "Manage statuses, stages, reasons and roles.",

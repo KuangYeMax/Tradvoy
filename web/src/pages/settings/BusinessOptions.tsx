@@ -1,3 +1,4 @@
+import { GripVertical } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import { Page } from "../../ui/page";
 import { Badge, Button, Card, Dialog, Field, IconButton, Input } from "../../ui/primitives";
 import { Select } from "../../ui/select";
 import { DataTable, type Column } from "../../ui/table";
+import { useOptionOrder } from "./option-order";
 import { localeOptions } from "./options";
 
 const optionSets = ["leadStatus", "companyStatus", "stage", "invalidReason", "churnReason", "lostReason", "pauseReason", "contactRole"] as const;
@@ -116,7 +118,31 @@ export function BusinessOptions() {
     queryFn: () => api.get<ManagedOptions>("/v1/options/manage?" + new URLSearchParams({ set: group, page: String(page) })),
   });
   const nameOf = (o: OptionItem) => optionDisplayName(o, i18n.language, t);
+  const order = useOptionOrder(group, rows.data?.data ?? [], rows.data?.meta ?? { page, pageSize: 20, hasMore: false });
   const columns: Column<OptionItem>[] = [
+    {
+      key: "order",
+      title: <span className="sr-only">{msg("order")}</span>,
+      render: (o) => (
+        <div className="flex items-center">
+          <span aria-hidden="true" data-option-grip className="cursor-grab p-2" {...order.handle(o)}>
+            <GripVertical size={16} />
+          </span>
+          <IconButton
+            icon="arrow-up"
+            label={t("optionConfig.moveUp", { name: nameOf(o) })}
+            disabled={order.pending || !order.canMove(o.id, -1)}
+            onClick={() => void order.move(o, -1)}
+          />
+          <IconButton
+            icon="arrow-down"
+            label={t("optionConfig.moveDown", { name: nameOf(o) })}
+            disabled={order.pending || !order.canMove(o.id, 1)}
+            onClick={() => void order.move(o, 1)}
+          />
+        </div>
+      ),
+    },
     {
       key: "name",
       title: msg("displayName"),
@@ -159,6 +185,7 @@ export function BusinessOptions() {
                 small
                 aria-pressed={set === group}
                 onClick={() => {
+                  order.endDrag();
                   setGroup(set);
                   setPage(1);
                 }}
@@ -175,13 +202,30 @@ export function BusinessOptions() {
             <p role="alert">{rows.error instanceof ApiError ? rows.error.message : msg("failed")}</p>
           ) : (
             <>
-              <DataTable columns={columns} rows={rows.data.data} rowKey={(row) => row.id} footer={false} empty={msg("empty")} />
+              <DataTable columns={columns} rows={rows.data.data} rowKey={(row) => row.id} rowProps={order.rowProps} footer={false} empty={msg("empty")} />
+              <p className="mt-2 text-sm text-muted-foreground">{msg("orderHelp")}</p>
               {page > 1 || rows.data.meta.hasMore ? (
                 <div className="mt-3 flex gap-2">
-                  <Button variant="outline" small disabled={page <= 1} onClick={() => setPage(page - 1)}>
+                  <Button
+                    variant="outline"
+                    small
+                    disabled={page <= 1}
+                    onClick={() => {
+                      order.endDrag();
+                      setPage(page - 1);
+                    }}
+                  >
                     {msg("previous")}
                   </Button>
-                  <Button variant="outline" small disabled={!rows.data.meta.hasMore} onClick={() => setPage(page + 1)}>
+                  <Button
+                    variant="outline"
+                    small
+                    disabled={!rows.data.meta.hasMore}
+                    onClick={() => {
+                      order.endDrag();
+                      setPage(page + 1);
+                    }}
+                  >
                     {msg("next")}
                   </Button>
                 </div>

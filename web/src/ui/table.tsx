@@ -1,6 +1,6 @@
 // 数据表（原版 data-table 结构）：表头（可排序列）、行、底部「每页行数 + 翻页」条。
 // 默认在前端分页排序（只适合确定很小的表）；传 server 时翻页、每页行数、排序都交给服务端查询，总数用服务端的 meta.total。
-import { useState, type ReactNode } from "react";
+import { useState, type HTMLAttributes, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { N } from "./noco.gen";
 import { Select } from "./select";
@@ -21,6 +21,7 @@ export function DataTable<T>({
   columns,
   rows,
   rowKey,
+  rowProps,
   empty = "暂无数据",
   footer = true,
   server,
@@ -28,6 +29,7 @@ export function DataTable<T>({
   columns: Column<T>[];
   rows: T[];
   rowKey: (r: T) => string;
+  rowProps?: (row: T) => HTMLAttributes<HTMLTableRowElement>;
   empty?: string;
   footer?: boolean;
   server?: ServerPaging;
@@ -84,15 +86,18 @@ export function DataTable<T>({
                   </td>
                 </tr>
               ) : (
-                shown.map((r) => (
-                  <tr key={rowKey(r)} data-slot="table-row" className={N.c_table_row}>
-                    {columns.map((c) => (
-                      <td key={c.key} data-slot="table-cell" className={N.c_table_cell} style={c.align ? { textAlign: c.align } : undefined}>
-                        {c.render(r)}
-                      </td>
-                    ))}
-                  </tr>
-                ))
+                shown.map((r) => {
+                  const { className, ...props } = rowProps?.(r) ?? {};
+                  return (
+                    <tr key={rowKey(r)} data-slot="table-row" className={className ? `${N.c_table_row} ${className}` : N.c_table_row} {...props}>
+                      {columns.map((c) => (
+                        <td key={c.key} data-slot="table-cell" className={N.c_table_cell} style={c.align ? { textAlign: c.align } : undefined}>
+                          {c.render(r)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
