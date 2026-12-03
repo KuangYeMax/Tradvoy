@@ -150,6 +150,7 @@
   },
   "detail": {
    "editAddress": "编辑地址",
+   "subdivisionsUnavailable": "省州数据暂时无法加载，可以稍后再选。",
    "addressSaveFailed": "地址保存失败，请重试",
    "notAvailable": "记录不存在或无权查看",
    "loading": "正在加载记录…",

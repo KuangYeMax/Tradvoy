@@ -1,4 +1,4 @@
-// 地址编辑按 NocoCRM 的一组草稿提交；分区数据源单独接入，不猜地理选项。
+// 地址编辑按 NocoCRM 的一组草稿提交；省州随国家选择。
 import { Popover } from "@base-ui/react/popover";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,6 +12,7 @@ import { fieldOf } from "./config";
 import { useRecordMutations, type Row } from "./data";
 import { FieldInput, fromApi } from "./editors";
 import { useLocked } from "./status";
+import { SubdivisionChoice, subdivisionName, useSubdivisions } from "./subdivision";
 
 type AddressObject = "leads" | "companies";
 const names = ["country", "state", "city", "address"] as const;
@@ -37,7 +38,9 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
   const label = d.field("address");
   const lang = i18n.language.startsWith("zh");
   const country = row.country ? d.value(fieldOf(object, "country"), row.country) : "";
-  const parts = lang ? [country, country ? row.state : null, row.city] : [row.city, country ? row.state : null, country];
+  const sub = useSubdivisions(fromApi(row.country));
+  const state = country ? subdivisionName(sub.data?.data ?? [], fromApi(row.state), lang) : "";
+  const parts = lang ? [country, state, row.city] : [row.city, state, country];
   const region = parts.filter(Boolean).join(lang ? " " : ", ");
   const display = <span className="whitespace-pre-wrap break-words">{[region, row.address].filter(Boolean).join("\n") || "—"}</span>;
 
@@ -112,12 +115,11 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
                             />
                           </Field>
                           <Field label={d.field("state", object)}>
-                            <Input
-                              aria-label={d.field("state", object)}
-                              disabled={!draft.country}
+                            <SubdivisionChoice
+                              label={d.field("state", object)}
+                              country={draft.country}
                               value={draft.state}
-                              maxLength={10}
-                              onChange={(e) => edit("state", e.target.value)}
+                              onChange={(value) => edit("state", value)}
                             />
                           </Field>
                           <Field label={d.field("city", object)}>

@@ -150,6 +150,7 @@
   },
   "detail": {
    "editAddress": "Edit address",
+   "subdivisionsUnavailable": "Regions could not be loaded. Try again later.",
    "addressSaveFailed": "Could not save the address. Try again.",
    "notAvailable": "Record not found or access denied",
    "loading": "Loading record…",
