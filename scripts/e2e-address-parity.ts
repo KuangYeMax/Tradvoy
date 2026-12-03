@@ -53,9 +53,18 @@ try {
         assert.equal(writes, 0);
 
         await trigger.click();
-        await selectUSA();
-        await province.click();
-        await page.getByRole("option", { name: "California", exact: true }).click();
+        const search = editor.getByRole("textbox", { name: "搜索国家或省州", exact: true });
+        await search.fill("浙江");
+        const zhejiang = editor.getByRole("button", { name: /浙江省/ });
+        await zhejiang.waitFor();
+        await search.fill("California");
+        await zhejiang.waitFor({ state: "hidden" });
+        const california = editor.getByRole("button", { name: "美国 California", exact: true });
+        await california.click();
+        assert.equal(await search.inputValue(), "");
+        assert.equal((await editor.getByRole("combobox", { name: "国家 / 地区", exact: true }).innerText()).trim(), "美国");
+        assert.equal(await editor.getByRole("textbox", { name: "城市", exact: true }).inputValue(), "杭州");
+        assert.equal(writes, 0);
         assert.equal((await province.innerText()).trim(), "California");
         await editor.getByRole("textbox", { name: "城市", exact: true }).fill("San Francisco");
         await editor.getByRole("textbox", { name: "地址", exact: true }).fill("测试门牌 2 号");
@@ -88,7 +97,7 @@ try {
         await page.reload();
         await trigger.getByText(/California/).waitFor();
         page.off("request", count);
-        console.log(`✓ ${object} ${width}px：换国家清空旧省州而保留其它草稿，Esc 不写，确认后一次请求保存`);
+        console.log(`✓ ${object} ${width}px：切国家及搜索省州，结果不会串到旧关键词，取消不写，确认后一次保存`);
       }
     } finally {
       await page.close();

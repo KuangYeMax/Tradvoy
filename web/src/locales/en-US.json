@@ -150,6 +150,8 @@
   },
   "detail": {
    "editAddress": "Edit address",
+   "searchPlaces": "Search countries or regions",
+   "placeResults": "Place results",
    "subdivisionsUnavailable": "Regions could not be loaded. Try again later.",
    "addressSaveFailed": "Could not save the address. Try again.",
    "notAvailable": "Record not found or access denied",

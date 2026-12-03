@@ -150,6 +150,8 @@
   },
   "detail": {
    "editAddress": "编辑地址",
+   "searchPlaces": "搜索国家或省州",
+   "placeResults": "地区搜索结果",
    "subdivisionsUnavailable": "省州数据暂时无法加载，可以稍后再选。",
    "addressSaveFailed": "地址保存失败，请重试",
    "notAvailable": "记录不存在或无权查看",
