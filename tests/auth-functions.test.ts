@@ -104,3 +104,26 @@ describe("管理员撤会话只限本公司", () => {
     expect(await live(u)).toEqual([]);
   });
 });
+
+it("平台账号即使属于本公司，也只有本人能修改自己的密码摘要", async () => {
+  const {
+    tenants: { a },
+  } = await fixtures();
+  const platform = await admin(async (c) => {
+    const result = await c.query<{ id: string }>(
+      "INSERT INTO app.users (email, name, password_hash, is_platform_admin) VALUES ($1, '平台权限夹具', 'original', true) RETURNING id",
+      [`platform-check-${randomUUID()}@example.test`],
+    );
+    const id = result.rows[0]!.id;
+    await c.query(
+      "INSERT INTO app.memberships (tenant_id, user_id, role_id) SELECT $1, $2, id FROM app.roles WHERE tenant_id = $1 AND key = 'sales-representative'",
+      [a.id, id],
+    );
+    return id;
+  });
+  const statement = "SELECT app.auth_set_password($1, $2)";
+  await expect(asApp(a.id, a.users.admin.id, (q) => q(statement, [platform, "other"]))).rejects.toThrow(/FORBIDDEN/);
+  expect(await hashOf(platform)).toBe("original");
+  await asApp(a.id, platform, (q) => q(statement, [platform, "self"]));
+  expect(await hashOf(platform)).toBe("self");
+});
