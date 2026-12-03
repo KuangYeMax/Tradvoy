@@ -7,8 +7,9 @@ import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { audit, diff } from "../audit/audit.ts";
 import { mergeCustom, type FieldDefRow } from "../custom-fields/values.ts";
-import { assertCanCreate, assertCanDelete, assertCanEdit, viewFilter } from "./scope.ts";
-import { getRecord, loose, toApi, type RawRow } from "./repo.ts";
+import { assertCanCreate } from "./scope.ts";
+import { getRecordForWrite, loose, toApi, type RawRow } from "./repo.ts";
+import { assertVisibleRefs } from "./project.ts";
 
 type TenantAuth = Auth & { tenantId: string };
 type Input = Record<string, unknown> & { custom?: Record<string, unknown> };
@@ -92,6 +93,7 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
     values.currency = (await trx.selectFrom("app.tenants").select("currency").executeTakeFirstOrThrow()).currency; // S-01 默认币种
   }
   await resolveOptions(trx, object, values, null);
+  await assertVisibleRefs(trx, auth, object, values);
   const defs = await fieldDefs(trx, object);
   const custom = mergeCustom(defs, {}, input.custom, true);
   await assertUnique(trx, auth, object, defs, custom, null);
@@ -105,13 +107,13 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
 }
 
 export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, id: string, input: Input, requestId: string) {
-  const before = await getRecord(trx, object, id, viewFilter(auth, object) as never, true);
-  assertCanEdit(auth, object, before);
+  const before = await getRecordForWrite(trx, auth, object, id, "edit");
   const values = toColumns(object, input);
   if (values.owner_id !== undefined && values.owner_id !== before.owner_id && !hasCapability(auth.permissions, "assign")) throw new AppError("FORBIDDEN");
   for (const f of objects[object].fields)
     if (f.required && values[f.column] === null) throw new AppError("VALIDATION_FAILED", {}, [{ path: f.key, message: "必填" }]);
   await resolveOptions(trx, object, values, before);
+  await assertVisibleRefs(trx, auth, object, values, before);
   if (input.custom) {
     const defs = await fieldDefs(trx, object);
     const custom = mergeCustom(defs, before.custom, input.custom, false);
@@ -129,8 +131,7 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
 
 /** 删除 = 放进回收站（软删除，DQ-01 底层）。连带规则（R-13）随各对象在 M1 补齐。 */
 export async function deleteRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, id: string, requestId: string): Promise<void> {
-  const row = await getRecord(trx, object, id, viewFilter(auth, object) as never, true);
-  assertCanDelete(auth, object, row);
+  await getRecordForWrite(trx, auth, object, id, "delete");
   await loose(trx)
     .updateTable(objects[object].table)
     .set({ deleted_at: sql`now()`, deleted_by: auth.userId })

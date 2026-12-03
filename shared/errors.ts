@@ -82,6 +82,12 @@ export const errorCatalog = {
     en: "This person also belongs to another company; ask them to reset it themselves",
     when: "管理员重置的成员同时属于别家公司",
   },
+  RULE_VERSION_CONFLICT: {
+    status: 409,
+    zh: "这条规则已被别人修改，请重新加载后再核对",
+    en: "This rule was changed by someone else; reload and review it",
+    when: "保存数据规则时版本号不是最新（P-10）",
+  },
   BUILTIN_PROTECTED: { status: 409, zh: "内置项不能删除，只能改名或调整", en: "Built-in items can't be deleted", when: "删除内置角色 / 选项 / 字段" },
   FIELD_LIMIT_REACHED: {
     status: 409,
