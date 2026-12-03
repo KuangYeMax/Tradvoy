@@ -6,7 +6,9 @@ import { z } from "../../http/openapi.ts";
 function fieldSchema(f: FieldDef): z.ZodTypeAny {
   switch (f.type) {
     case "number":
-      return z.union([z.number(), z.string().regex(/^-?\d+(\.\d+)?$/)]).transform(String);
+      return z
+        .union([f.nonnegative ? z.number().nonnegative() : z.number(), z.string().regex(f.nonnegative ? /^\d+(\.\d+)?$/ : /^-?\d+(\.\d+)?$/)])
+        .transform(String);
     case "boolean":
       return z.boolean();
     case "date":
@@ -16,7 +18,7 @@ function fieldSchema(f: FieldDef): z.ZodTypeAny {
     case "email":
       return z.email().max(200);
     case "url":
-      return z.string().trim().max(500);
+      return z.url({ protocol: /^https?$/ }).max(500);
     case "select":
       return z.enum(f.values as [string, ...string[]]);
     case "option":

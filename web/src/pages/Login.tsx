@@ -1,8 +1,10 @@
 // 登录（原版登录页 1:1）：用户名或邮箱 + 密码。
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate, useSearchParams } from "react-router";
-import { api, ApiError } from "../lib/api";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router";
+import { api } from "../lib/api";
+import { authFeedback } from "../lib/auth-feedback";
+import { afterLogin } from "../lib/auth-navigation";
 import { useMe } from "../lib/session";
 import { N } from "../ui/noco.gen";
 import { AuthField, AuthInput, PasswordInput, SubmitButton } from "./AuthFields";
@@ -11,11 +13,12 @@ import { AuthLayout } from "./AuthLayout";
 export function Login() {
   const { data: me } = useMe();
   const [params] = useSearchParams();
+  const { hash } = useLocation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const next = params.get("next")?.startsWith("/") ? params.get("next")! : "/";
+  const next = afterLogin(params.get("next"), hash);
   if (me) return <Navigate to={next} replace />;
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -28,7 +31,7 @@ export function Login() {
       await qc.resetQueries();
       navigate(next, { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "登录失败，请稍后再试");
+      setError(authFeedback(err, "登录失败，请稍后再试"));
     } finally {
       setBusy(false);
     }

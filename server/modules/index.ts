@@ -5,9 +5,11 @@ import type { Deps } from "./deps.ts";
 import { attachmentRoutes } from "./attachments/routes.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { customFieldRoutes } from "./custom-fields/routes.ts";
+import { dataRuleRoutes } from "./data-rules/routes.ts";
 import { healthRoutes } from "./health/routes.ts";
 import { invitationRoutes } from "./invitations/routes.ts";
 import { meRoutes } from "./me/routes.ts";
+import { sessionRoutes } from "./me/sessions.ts";
 import { memberRoutes } from "./members/routes.ts";
 import { optionRoutes } from "./options/routes.ts";
 import { platformRoutes } from "./platform/routes.ts";
@@ -19,10 +21,12 @@ export const routeModules: ((app: OpenAPIHono<AppEnv>, deps: Deps) => void)[] = 
   healthRoutes,
   authRoutes,
   meRoutes,
+  sessionRoutes,
   tenantRoutes,
   memberRoutes,
   invitationRoutes,
   roleRoutes,
+  dataRuleRoutes,
   platformRoutes,
   optionRoutes,
   customFieldRoutes,

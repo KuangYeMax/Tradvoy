@@ -1,14 +1,25 @@
 // pnpm perf:seed：建 tradvoy_perf 压测库。公司 A：3 千公司、1 万线索、2 万商机、20 个线索自定义字段；
 // 公司 B 同样规模（让按公司隔离的过滤真正起作用，而不是一家公司独占整张表）。全部用 SQL 批量生成，几秒完成。
-import { execFileSync } from "node:child_process";
 import { config } from "../server/config.ts";
 import { adminClient } from "../server/db/pool.ts";
 import { ensureFixtures } from "../scripts/fixtures.ts";
+import { migrate } from "../scripts/migrate.ts";
 
 export const PERF_DB = "tradvoy_perf";
 const SCALE = { companies: 3000, leads: 10000, opportunities: 20000, customFields: 20 };
 
-execFileSync("bash", ["scripts/reset-db.sh", PERF_DB], { cwd: config.root, stdio: "inherit" });
+if (process.env.TV_PERF_RESET !== "1" || !(config.pg.host.startsWith("/") || ["127.0.0.1", "::1", "localhost"].includes(config.pg.host))) {
+  throw new Error("只允许在独立本机 PostgreSQL 造合成数据；确认后设置 TV_PERF_RESET=1");
+}
+const maintenance = adminClient("postgres");
+await maintenance.connect();
+try {
+  await maintenance.query("DROP DATABASE IF EXISTS tradvoy_perf WITH (FORCE)");
+  await maintenance.query("CREATE DATABASE tradvoy_perf");
+} finally {
+  await maintenance.end();
+}
+await migrate(PERF_DB, true);
 const c = adminClient(PERF_DB);
 await c.connect();
 const f = await ensureFixtures(c);
@@ -54,6 +65,19 @@ for (const key of ["a", "b"] as const) {
      JOIN st ON st.n = 1 + i % 6`,
     p,
   );
+  // 联系人：每家公司 2 个；评论：每条线索 1 条
+  await c.query(
+    `INSERT INTO app.contacts (tenant_id, name, company_id, email, owner_id, created_by, gender, updated_at)
+     SELECT $1, '压测联系人 ' || co.n || '-' || g, co.id, 'c' || co.n || '-' || g || '@perf.example', ($2::uuid[])[1 + (co.n % 3)::int], ($2::uuid[])[1],
+       (ARRAY['male','female','unknown'])[1 + g], now() - (co.n || ' minutes')::interval
+     FROM (SELECT id, row_number() OVER () AS n FROM app.companies WHERE tenant_id = $1) co, generate_series(1, 2) g`,
+    p,
+  );
+  await c.query(
+    `INSERT INTO app.comments (tenant_id, object, record_id, body, created_by, created_at)
+     SELECT $1, 'leads', id, '压测评论：客户说下周回复', owner_id, updated_at FROM app.leads WHERE tenant_id = $1`,
+    [t.id],
+  );
   // 动态时间线：每条线索 / 商机一条「创建」，每条线索再两条字段变更（共约 5 万条 / 公司）
   await c.query(
     `INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, at)
@@ -70,7 +94,7 @@ for (const key of ["a", "b"] as const) {
 await c.query("VACUUM ANALYZE");
 const counts = (
   await c.query(
-    "SELECT (SELECT count(*) FROM app.leads) l, (SELECT count(*) FROM app.companies) c, (SELECT count(*) FROM app.opportunities) o, (SELECT count(*) FROM app.audit_log) a",
+    "SELECT (SELECT count(*) FROM app.leads) l, (SELECT count(*) FROM app.companies) c, (SELECT count(*) FROM app.opportunities) o, (SELECT count(*) FROM app.contacts) k, (SELECT count(*) FROM app.comments) m, (SELECT count(*) FROM app.audit_log) a",
   )
 ).rows[0];
 await c.end();

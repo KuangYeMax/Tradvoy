@@ -1,11 +1,12 @@
 // 用户管理的弹窗：邀请成员、新建用户、改角色、重置密码。
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { roleLabel } from "../../lib/roles";
 import { api, ApiError } from "../../lib/api";
-import type { Member, Role } from "../../lib/types";
+import type { Member } from "../../lib/types";
 import { useToast } from "../../ui/feedback";
-import { Alert, Button, Dialog, Field, Input, Select, Textarea } from "../../ui/primitives";
+import { Alert, Button, Dialog, Field, Input, Textarea } from "../../ui/primitives";
+
+import { RoleSelect } from "./RoleSelect";
 
 const roleHint = "管理员：配置一切、看一切 · 销售经理：看改全部销售记录、指派、导出 · 销售人员：看团队记录、改自己的";
 
@@ -52,70 +53,125 @@ function FormDialog(props: {
   );
 }
 
-function RoleSelect({ roles, value, name = "roleId" }: { roles: Role[]; value?: string; name?: string }) {
-  const fallback = roles.find((r) => r.key === "sales-representative")?.id;
+type InviteLink = { email: string; link: string };
+type InviteFailure = { email: string; message: string };
+
+function InviteLinks({ links }: { links: InviteLink[] }) {
+  const toast = useToast();
+  if (!links.length) return null;
   return (
-    <Select name={name} defaultValue={value ?? fallback} aria-label="角色">
-      {roles.map((r) => (
-        <option key={r.id} value={r.id}>
-          {roleLabel(r)}
-        </option>
+    <div className="grid gap-3">
+      <Alert tone="muted">邮件发送在接入邮箱（M3）后启用。现在请复制链接，自己发给对方。链接一次有效，7 天过期。</Alert>
+      {links.map(({ email, link }) => (
+        <div key={email} className="flex items-center gap-2">
+          <span className="w-48 truncate text-sm font-medium">{email}</span>
+          <Input readOnly value={link} aria-label={`${email} 的邀请链接`} className="flex-1 font-mono text-xs" />
+          <Button variant="outline" small icon="copy" onClick={() => navigator.clipboard?.writeText(link).then(() => toast("已复制链接"))}>
+            复制
+          </Button>
+        </div>
       ))}
-    </Select>
+    </div>
   );
 }
 
-export function InviteDialog({ roles, tenantName, onClose }: { roles: Role[]; tenantName: string; onClose: () => void }) {
+export function InviteDialog({ tenantName, onClose }: { tenantName: string; onClose: () => void }) {
   const qc = useQueryClient();
-  const toast = useToast();
   const [emails, setEmails] = useState("");
-  const [links, setLinks] = useState<{ email: string; link: string }[]>();
-  const list = emails.split(/[\s,，;；]+/).filter(Boolean);
-  if (links)
+  const [links, setLinks] = useState<InviteLink[]>([]);
+  const [failures, setFailures] = useState<InviteFailure[]>([]);
+  // 成功或结果未确认的地址不在重试框中，避免重复生成链接。
+  const [processed, setProcessed] = useState<string[]>([]);
+  const list = [
+    ...new Set(
+      emails
+        .toLowerCase()
+        .split(/[\s,，;；]+/)
+        .filter(Boolean),
+    ),
+  ].filter((email) => !processed.includes(email));
+  if (links.length && !failures.length)
     return (
       <Dialog title="邀请已创建" onClose={onClose} width={560}>
-        <div className="grid gap-3">
-          <Alert tone="muted">邮件发送在接入邮箱（M3）后启用。现在请复制链接，自己发给对方。链接一次有效，7 天过期。</Alert>
-          {links.map((l) => (
-            <div key={l.email} className="flex items-center gap-2">
-              <span className="w-48 truncate text-sm font-medium">{l.email}</span>
-              <Input readOnly value={l.link} className="flex-1 font-mono text-xs" />
-              <Button variant="outline" small icon="copy" onClick={() => navigator.clipboard?.writeText(l.link).then(() => toast("已复制链接"))}>
-                复制
-              </Button>
-            </div>
-          ))}
-        </div>
+        <InviteLinks links={links} />
       </Dialog>
     );
   return (
     <FormDialog
-      title={`邀请成员加入「${tenantName}」`}
-      submit={list.length > 1 ? `创建 ${list.length} 份邀请` : "创建邀请"}
+      title={links.length ? "部分邀请已创建" : `邀请成员加入「${tenantName}」`}
+      submit={failures.length ? "重试未完成邀请" : list.length > 1 ? `创建 ${list.length} 份邀请` : "创建邀请"}
       width={560}
       onClose={onClose}
       onSubmit={async (f) => {
-        const out: { email: string; link: string }[] = [];
-        for (const email of list) {
-          const r = await api.post<{ link: string }>("/v1/invitations", { email, roleId: f.get("roleId") });
-          out.push({ email, link: r.link });
+        if (!list.length) {
+          setFailures([{ email: "", message: "请输入至少一个尚未处理的邮箱" }]);
+          return;
         }
-        await qc.invalidateQueries({ queryKey: ["invitations"] });
-        setLinks(out);
+        const roleId = f.get("roleId");
+        if (!roleId) {
+          setFailures([{ email: "", message: "请先选择邀请角色" }]);
+          return;
+        }
+        const out: InviteLink[] = [];
+        const errors: InviteFailure[] = [];
+        const retries: string[] = [];
+        const attempted: string[] = [];
+        for (const [index, email] of list.entries()) {
+          try {
+            const result = await api.post<{ link: string }>("/v1/invitations", { email, roleId });
+            out.push({ email, link: result.link });
+            attempted.push(email);
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 400) {
+              errors.push({ email, message: [e.message, ...e.details.map((d) => d.message)].join("；") });
+              retries.push(email);
+              continue;
+            }
+            // 掉线或服务错误不代表未落库；先停这一批，不能默默重发这一个地址。
+            if (!(e instanceof ApiError) || e.status >= 500) {
+              errors.push({ email, message: "创建结果未确认，请先在待接受邀请中核对" });
+              attempted.push(email);
+            } else {
+              errors.push({ email, message: e.message });
+              retries.push(email);
+            }
+            const unsent = list.slice(index + 1);
+            errors.push(...unsent.map((address) => ({ email: address, message: "未提交" })));
+            retries.push(...unsent);
+            break;
+          }
+        }
+        setLinks((current) => [...current, ...out]);
+        setFailures(errors);
+        setProcessed((current) => [...current, ...attempted]);
+        setEmails(retries.join("\n"));
+        if (attempted.length) await qc.invalidateQueries({ queryKey: ["invitations"] });
       }}
     >
+      <InviteLinks links={links} />
+      {failures.length > 0 && (
+        <div role="alert">
+          <Alert tone="warning">
+            <ul>
+              {failures.map(({ email, message }) => (
+                <li key={email}>{email ? `${email}：${message}` : message}</li>
+              ))}
+            </ul>
+          </Alert>
+        </div>
+      )}
       <Field label="邮箱" hint="已经是其他公司成员的人也可以邀请，他会在顶栏多出一个可切换的公司。">
         <Textarea className="min-h-20" placeholder="一行一个，或用逗号分隔" value={emails} onChange={(e) => setEmails(e.target.value)} />
       </Field>
       <Field label="角色" hint={roleHint}>
-        <RoleSelect roles={roles} />
+        <RoleSelect />
       </Field>
       <Alert tone="muted">邀请链接一次有效，7 天过期。可以重发、撤销，也可以复制链接自己转发。</Alert>
     </FormDialog>
   );
 }
 
-export function CreateUserDialog({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
+export function CreateUserDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   return (
@@ -152,13 +208,13 @@ export function CreateUserDialog({ roles, onClose }: { roles: Role[]; onClose: (
         </Field>
       </div>
       <Field label="角色" hint={roleHint}>
-        <RoleSelect roles={roles} />
+        <RoleSelect />
       </Field>
     </FormDialog>
   );
 }
 
-export function RoleDialog({ roles, member, onClose }: { roles: Role[]; member: Member; onClose: () => void }) {
+export function RoleDialog({ member, onClose }: { member: Member; onClose: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   return (
@@ -175,7 +231,7 @@ export function RoleDialog({ roles, member, onClose }: { roles: Role[]; member: 
       }}
     >
       <Field label="角色" hint={roleHint}>
-        <RoleSelect roles={roles} value={member.roleId} />
+        <RoleSelect initial={{ id: member.roleId, key: member.roleKey, name: member.roleName }} />
       </Field>
     </FormDialog>
   );

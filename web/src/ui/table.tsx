@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Icon } from "./icons";
 import { N } from "./noco.gen";
+import { Select } from "./select";
 
 export type Column<T> = { key: string; title: ReactNode; render: (row: T) => ReactNode; align?: "right"; sort?: (row: T) => string };
 const pageSizes = [10, 20, 50, 100];
@@ -104,23 +105,14 @@ export function DataTable<T>({
             <div className={N.footerSizes}>
               <div className={N.footerSizeGroup}>
                 <p className="text-sm font-medium whitespace-nowrap">每页行数</p>
-                <span className="relative">
-                  <select
-                    data-slot="select-trigger"
-                    data-size="sm"
-                    aria-label="每页行数"
-                    className={`${N.pageSizeTrigger} w-[70px]`}
-                    value={pageSize}
-                    onChange={(e) => setPageSize(Number(e.target.value))}
-                  >
-                    {pageSizes.map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                  <Icon name="chevron-down" className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground" />
-                </span>
+                <Select
+                  aria-label="每页行数"
+                  size="sm"
+                  className="w-[70px]"
+                  value={String(pageSize)}
+                  options={pageSizes.map(String)}
+                  onValueChange={(v) => setPageSize(Number(v))}
+                />
               </div>
               <p className="text-sm font-medium whitespace-nowrap">
                 第 {current + 1} 页，共 {pages} 页

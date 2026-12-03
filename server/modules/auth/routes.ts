@@ -64,9 +64,12 @@ export function authRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     if (!found || !ok) throw new AppError("AUTH_INVALID_CREDENTIALS");
     await releaseLogin(db, keys);
     const { token, hash } = newToken();
-    await sql`SELECT * FROM app.session_open(${found.user_id}, ${hash}, ${config.session.ttlSeconds})`.execute(db).catch((e: unknown) => {
-      throw fromDatabase(e);
-    });
+    const meta = clientMeta(c);
+    await sql`SELECT * FROM app.session_open(${found.user_id}, ${hash}, ${config.session.ttlSeconds}, ${meta.userAgent}, ${meta.ip}::inet)`
+      .execute(db)
+      .catch((e: unknown) => {
+        throw fromDatabase(e);
+      });
     setCookie(c, config.session.cookie, token, {
       httpOnly: true,
       sameSite: "Lax",

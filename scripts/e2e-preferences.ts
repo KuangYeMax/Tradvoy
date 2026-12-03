@@ -6,7 +6,7 @@ const base = new URL(process.env.TV_BASE ?? "http://127.0.0.1:5817");
 if (!["127.0.0.1", "localhost"].includes(base.hostname)) throw new Error("只允许本地测试服务");
 const browser = await chromium.launch({ executablePath: process.env.TV_CHROMIUM });
 try {
-  const page = await browser.newPage({ locale: "zh-CN" });
+  const page = await browser.newPage({ locale: "zh-CN", viewport: process.env.TV_MOBILE ? { width: 390, height: 844 } : undefined });
   page.setDefaultTimeout(5_000);
   const appearance = { mode: "light", density: "compact" };
   const tenant = { id: "a", name: "测试公司", defaultLocale: "zh-CN" };
@@ -43,24 +43,24 @@ try {
     }
   });
   await page.goto(new URL("/profile/preferences", base).href);
-  const field = (label: string) => page.getByText(label, { exact: true }).locator("..").locator("select");
+  const field = (name: string) => page.getByRole("combobox", { name, exact: true });
   const mode = field("外观");
   const density = field("密度");
-  await mode.selectOption("dark");
+  await mode.click();
+  await page.getByRole("option", { name: "深色", exact: true }).click();
   assert.equal(await mode.isDisabled(), true);
   assert.equal(await density.isEnabled(), true);
   const firstResponse = page.waitForResponse((r) => r.url().endsWith("/v1/me"));
-  await density.selectOption("default");
+  await density.click();
+  await page.getByRole("option", { name: "宽松", exact: true }).click();
   assert.equal((await firstResponse).status(), 200);
   await page.getByText("已保存", { exact: true }).waitFor();
   assert.equal(reads, 1);
   const refresh = page.waitForResponse((r) => r.url().endsWith("/v1/auth/me"));
   releaseMode();
   assert.equal((await refresh).status(), 200);
-  await page.waitForFunction(() => {
-    const values = [...document.querySelectorAll("select")].map((select) => select.value);
-    return values.includes("dark") && values.includes("default");
-  });
+  await mode.getByText("深色", { exact: true }).waitFor();
+  await density.getByText("宽松", { exact: true }).waitFor();
   assert.equal(await mode.isEnabled(), true);
   assert.equal(await density.isEnabled(), true);
   assert.equal(reads, 2);
