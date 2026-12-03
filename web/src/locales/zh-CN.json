@@ -64,6 +64,17 @@
   }
  },
  "records": {
+  "savedViews": {
+   "label": "已保存视图",
+   "loading": "正在读取视图",
+   "error": "未能读取视图",
+   "empty": "还没有保存视图",
+   "restrictedTag": "受限",
+   "restricted": "此视图包含你无权使用的配置，已保留当前筛选。",
+   "changed": "视图已变更或不可用，已保留当前筛选。",
+   "previous": "上一页",
+   "next": "下一页"
+  },
   "team": "团队",
   "mine": "我负责的",
   "whose": "谁的记录",

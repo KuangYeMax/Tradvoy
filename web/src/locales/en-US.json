@@ -64,6 +64,17 @@
   }
  },
  "records": {
+  "savedViews": {
+   "label": "Saved views",
+   "loading": "Loading views",
+   "error": "Could not load views",
+   "empty": "No saved views",
+   "restrictedTag": "Restricted",
+   "restricted": "This view contains unavailable settings. Your current filters were kept.",
+   "changed": "The view changed or is unavailable. Your current filters were kept.",
+   "previous": "Previous",
+   "next": "Next"
+  },
   "team": "Team",
   "mine": "Mine",
   "whose": "Whose records",
