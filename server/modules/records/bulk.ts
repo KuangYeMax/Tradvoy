@@ -7,6 +7,7 @@ import { objects } from "../../../shared/objects.ts";
 import { hasCapability, type ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
+import { addressUpdate } from "./address.ts";
 import type { Trx } from "../../db/tx.ts";
 import { auditMany, diff, type AuditEntry } from "../audit/audit.ts";
 import { opFilter, viewFilter } from "./scope.ts";
@@ -161,7 +162,7 @@ export async function bulkUpdate(trx: Trx, auth: TenantAuth, object: ObjectKey, 
   await applyCompanyRelationships(trx, auth, object, values, rows, requestId);
   await applyStatusRules(trx, auth, object, values, rows, requestId);
   if (!Object.keys(values).length) return ids.length;
-  const after = (await loose(trx).updateTable(objects[object].table).set(values).where("id", "in", ids).returningAll().execute()) as RawRow[];
+  const after = (await loose(trx).updateTable(objects[object].table).set(addressUpdate(values)).where("id", "in", ids).returningAll().execute()) as RawRow[];
   const before = new Map(rows.map((r) => [r.id, r]));
   const entries: AuditEntry[] = [];
   for (const a of after) {
