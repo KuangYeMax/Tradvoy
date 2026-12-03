@@ -31,7 +31,7 @@ try {
         const { id } = (await res.json()).data as { id: string };
         await page.goto(new URL(`/${object}${object === "opportunities" ? "?view=list" : ""}`, base).href);
         await page.getByRole("button", { name: "筛选", exact: true }).click();
-        const search = page.getByPlaceholder(object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索商机名或公司名", { exact: true });
+        const search = page.getByPlaceholder(object === "contacts" ? "在联系人中筛选…" : "搜索商机名或公司名", { exact: true });
         await search.fill(name);
         const row = page.locator(`a[href="/${object}/${id}"]`);
         await page.waitForURL((url) => url.searchParams.get("q") === name);

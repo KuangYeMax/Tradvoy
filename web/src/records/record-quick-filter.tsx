@@ -11,7 +11,16 @@ import { fieldOf } from "./config";
 import type { ListKeyword } from "./list-keyword";
 import type { ListState } from "./state";
 
-type DimensionKey = "statusId" | "ownerId" | "source";
+const dimensions = {
+  companies: ["statusId", "ownerId", "source"],
+  contacts: ["ownerId", "employed", "source"],
+} as const;
+type QuickObject = keyof typeof dimensions;
+type DimensionKey = (typeof dimensions)[QuickObject][number];
+const promptKey: Record<QuickObject, string> = {
+  companies: "records.filterPanel.companyKeywordPh",
+  contacts: "records.filterPanel.contactQuickKeywordPh",
+};
 type Choice = readonly [value: string, label: string];
 type DimensionProps = { label: string; value: string; choices: readonly Choice[]; choose: (value: string) => void };
 const itemClass = "tv-menu-item w-full justify-between text-left data-[highlighted]:bg-hover";
@@ -81,7 +90,7 @@ function Owners({ label, value, choose }: Omit<DimensionProps, "choices">) {
   }, [draft, open, composing]);
   const tenant = boundTenantId();
   const owners = useQuery({
-    queryKey: ["company-quick-filter-owners", tenant, term, value],
+    queryKey: ["record-quick-filter-owners", tenant, term, value],
     enabled: open && Boolean(tenant),
     queryFn: async () => {
       const query = new URLSearchParams({ status: "active", limit: "30" });
@@ -137,13 +146,17 @@ function Owners({ label, value, choose }: Omit<DimensionProps, "choices">) {
   );
 }
 
-export function CompanyQuickFilter({
+export const hasRecordQuickFilter = (object: string): object is QuickObject => Object.hasOwn(dimensions, object);
+
+export function RecordQuickFilter({
+  object,
   state,
   keyword,
   open,
   onOpenChange,
   set,
 }: {
+  object: QuickObject;
   state: ListState;
   keyword: ListKeyword;
   open: boolean;
@@ -152,15 +165,19 @@ export function CompanyQuickFilter({
 }) {
   const { t } = useTranslation();
   const dict = useDict();
-  const status = fieldOf("companies", "statusId");
-  const source = fieldOf("companies", "source");
   // 命中一个维度只替换这一项，不丢掉高级筛选已选的其他字段。
   const props = (key: DimensionKey) => ({
     label: dict.field(key),
     value: state.filter[key]?.length === 1 ? state.filter[key][0]! : "",
     choose: (id: string) => set({ filter: { ...state.filter, [key]: [id] } }),
   });
-  const prompt = t("records.filterPanel.companyKeywordPh");
+  const optionsFor = (key: Exclude<DimensionKey, "ownerId">): Choice[] => {
+    const field = fieldOf(object, key);
+    if (field.type === "option") return dict.optionsOf(field.optionSet!).map((option) => [option.id, dict.optionLabel(option)]);
+    const values = field.type === "boolean" ? ["true", "false"] : (field.values ?? []);
+    return values.map((id) => [id, dict.value(field, id)]);
+  };
+  const prompt = t(promptKey[object]);
   return (
     <Menu.Root
       open={open}
@@ -196,9 +213,9 @@ export function CompanyQuickFilter({
                 }}
               />
             </div>
-            <Dimension {...props("statusId")} choices={dict.optionsOf(status.optionSet!).map((option) => [option.id, dict.optionLabel(option)])} />
-            <Owners {...props("ownerId")} />
-            <Dimension {...props("source")} choices={(source.values ?? []).map((id) => [id, dict.value(source, id)])} />
+            {dimensions[object].map((key) =>
+              key === "ownerId" ? <Owners key={key} {...props(key)} /> : <Dimension key={key} {...props(key)} choices={optionsFor(key)} />,
+            )}
             {state.q || Object.keys(state.filter).length ? (
               <>
                 <div className="tv-menu-sep" role="separator" />

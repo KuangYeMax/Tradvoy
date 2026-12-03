@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { as, j, ownOnly, type Client } from "./helpers.ts";
+import { admin, as, fixtures, j, ownOnly, type Client } from "./helpers.ts";
 
 it("公司列表跨名称、网站与 LinkedIn 逐词搜索，分页与统计只包含有权可见的公司", async () => {
   const owner = await as("a", "admin");
@@ -24,7 +24,16 @@ it("公司列表跨名称、网站与 LinkedIn 逐词搜索，分页与统计只
   const filter = "峡桐，NORTH-TOOL boreworks";
   expect((await results(who, filter)).data.map((r) => r.id)).toEqual([a]);
   expect((await results(external, filter)).data.map((r) => r.id)).toEqual([c]);
-  expect((await results(owner, filter, 1, 1)).meta.total).toBe(2);
+  const manager = await as("a", "sales-manager");
+  const sameTerm = await Promise.all([
+    results(owner, filter, 1, 1),
+    results(manager, filter, 1, 1),
+    results(who, filter, 1, 1),
+    results(external, filter, 1, 1),
+  ]);
+  expect(sameTerm.map((x) => x.meta.total)).toEqual([2, 2, 1, 1]);
+  expect(sameTerm[2]?.data.map((r) => r.id)).toEqual([a]);
+  expect(sameTerm[3]?.data.map((r) => r.id)).toEqual([c]);
   expect((await results(owner, "boreworks 峡桐 NORTH-TOOL", 2, 1)).data.map((r) => r.id)).toEqual([b]);
   expect((await results(who, "桐 no-match")).meta.total).toBe(0);
   expect((await results(who, "桐")).meta.total).toBe(1);
@@ -43,7 +52,33 @@ it("公司列表跨名称、网站与 LinkedIn 逐词搜索，分页与统计只
 
   expect((await owner.patch("/v1/records/companies/" + a, { linkedin: "https://linkedin.example/newrig" })).status).toBe(200);
   expect((await results(who, filter)).meta.total).toBe(0);
+  expect((await results(manager, filter)).data.map((r) => r.id)).toEqual([b]);
   expect((await results(who, "桐 newrig")).meta.total).toBe(1);
   expect((await owner.del("/v1/records/companies/" + b)).status).toBe(200);
   expect((await results(owner, filter)).meta.total).toBe(0);
+});
+
+it("公司热词超过候选探针时不截断，组合词仍按同一视图返回精确末页", async () => {
+  const owner = await as("a", "admin");
+  const f = await fixtures();
+  await admin(async (db) => {
+    await db.query(
+      `INSERT INTO app.companies(tenant_id,name,website,owner_id,created_by,source,status_id)
+       SELECT $1,'霞谷试样 '||n,'https://sample-'||n||'.example',$2,$2,'website',
+         (SELECT id FROM app.options WHERE tenant_id=$1 AND set_key='companyStatus' AND key='prospect')
+       FROM generate_series(1,270) n`,
+      [f.tenants.a.id, f.tenants.a.users.admin.id],
+    );
+  });
+  const search = async (q: string, page = 1) => {
+    const r = await owner.get("/v1/records/companies?" + new URLSearchParams({ q, page: String(page), pageSize: "20" }));
+    expect(r.status, await r.clone().text()).toBe(200);
+    return j<{ data: { name: string }[]; meta: { total: number } }>(r);
+  };
+  expect((await search("霞谷", 14)).data).toHaveLength(10);
+  expect((await search("霞谷试样", 14)).meta.total).toBe(270);
+  const result = await search("霞谷 98");
+  expect(result.meta.total).toBe(2);
+  expect(result.data.map((r) => r.name).sort()).toEqual(["霞谷试样 198", "霞谷试样 98"]);
+  expect(await search("98 霞谷")).toEqual(result);
 });
