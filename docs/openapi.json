@@ -9291,6 +9291,174 @@
         }
       }
     },
+    "/v1/records/companies/export": {
+      "get": {
+        "tags": [
+          "记录：companies"
+        ],
+        "summary": "按筛选和权限导出公司标准业务字段（CSV，最多 32 MiB）",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "按名称模糊搜"
+            },
+            "required": false,
+            "description": "按名称模糊搜",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "team",
+                "mine"
+              ],
+              "default": "team",
+              "description": "团队 / 我负责的（R-01）"
+            },
+            "required": false,
+            "description": "团队 / 我负责的（R-01）",
+            "name": "scope",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 4000,
+              "description": "内置字段条件，JSON：{\"statusId\":\"…\",\"source\":[\"website\",\"ai\"]}"
+            },
+            "required": false,
+            "description": "内置字段条件，JSON：{\"statusId\":\"…\",\"source\":[\"website\",\"ai\"]}",
+            "name": "filter",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 4000,
+              "description": "自定义字段等值条件，JSON：{\"cf_xxx\":\"值\"}"
+            },
+            "required": false,
+            "description": "自定义字段等值条件，JSON：{\"cf_xxx\":\"值\"}",
+            "name": "custom",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "UTF-8 CSV",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "导出超时，可缩小筛选范围后重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "导出结果超过大小限制，可缩小筛选范围后重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "导出服务正忙，可稍后重试",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/records/leads/groups": {
       "get": {
         "tags": [

@@ -2,6 +2,7 @@ import type { SnapshotCount } from "./snapshot-count.ts";
 // 通用记录读写：表名和列名都来自字段登记表（不拼接用户输入）；列表服务端分页、走索引；关联名一次取回（不做 N+1）。
 import { sql, type Kysely } from "kysely";
 import { objects, type FieldDef } from "../../../shared/objects.ts";
+import type { CsvObject } from "../../../shared/csv-export.ts";
 import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
@@ -97,8 +98,8 @@ function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
 }
 
 /** 导出严格使用列表相同范围；只选登记列，直接用 (tenant_id,id) 游标，不重复 COUNT / OFFSET。 */
-export async function exportLeadBatch(trx: Trx, auth: Auth & { tenantId: string }, filters: Filters, columns: string[], after?: string) {
-  const { base } = filtered(trx, auth, "leads", filters);
+export async function exportRecordBatch(trx: Trx, auth: Auth & { tenantId: string }, object: CsvObject, filters: Filters, columns: string[], after?: string) {
+  const { base } = filtered(trx, auth, object, filters);
   let page = base.where("tenant_id", "=", auth.tenantId);
   if (after) page = page.where("id", ">", after);
   return (await page

@@ -3,6 +3,7 @@ import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { csvMaxBytes, type CsvObject } from "../../../shared/csv-export.ts";
 import { AppError } from "../../http/errors.ts";
 
 export function csvCell(value: unknown): string {
@@ -14,7 +15,6 @@ export function csvCell(value: unknown): string {
 
 export const csvLine = (values: unknown[]) => values.map(csvCell).join(",") + "\r\n";
 
-const MAX_BYTES = 32 * 1024 * 1024; // 技术上限：下载前完整生成，限制临时空间。
 const EXPORT_MS = 45_000;
 
 const MAX_ACTIVE = 4;
@@ -36,7 +36,11 @@ async function tempHandle() {
   }
 }
 
-export async function csvDownload(signal: AbortSignal, write: (append: (text: string) => Promise<void>) => Promise<void>): Promise<Response> {
+export async function csvDownload(
+  signal: AbortSignal,
+  write: (append: (text: string) => Promise<void>) => Promise<void>,
+  filename: `${CsvObject}.csv` = "leads.csv",
+): Promise<Response> {
   if (active >= MAX_ACTIVE) throw new AppError("RATE_LIMITED");
   active++;
   let transferred = false;
@@ -53,7 +57,7 @@ export async function csvDownload(signal: AbortSignal, write: (append: (text: st
         signal.throwIfAborted();
         if (Date.now() > deadline) throw new AppError("EXPORT_TIMEOUT");
         size += Buffer.byteLength(text);
-        if (size > MAX_BYTES) throw new AppError("FILE_TOO_LARGE", { max: "32 MiB" });
+        if (size > csvMaxBytes) throw new AppError("FILE_TOO_LARGE", { max: "32 MiB" });
         await file.writeFile(text, "utf8");
       });
       signal.throwIfAborted();
@@ -62,7 +66,7 @@ export async function csvDownload(signal: AbortSignal, write: (append: (text: st
       const response = new Response(Readable.toWeb(body) as ReadableStream, {
         headers: {
           "cache-control": "private, no-store",
-          "content-disposition": 'attachment; filename="leads.csv"',
+          "content-disposition": `attachment; filename="${filename}"`,
           "content-length": String(size),
           "content-type": "text/csv; charset=utf-8",
           "x-content-type-options": "nosniff",
