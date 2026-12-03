@@ -9,7 +9,9 @@ import { audit, diff } from "../audit/audit.ts";
 import { mergeCustom, type FieldDefRow } from "../custom-fields/values.ts";
 import { assertCanCreate } from "./scope.ts";
 import { getRecordForWrite, loose, toApi, type RawRow } from "./repo.ts";
-import { assertVisibleRefs } from "./project.ts";
+import { assertVisibleRefs, holdTaskParents } from "./project.ts";
+import { applyCompanyRelationships, lockContactChanges } from "./company-relationships.ts";
+import { applyCreateDefaults, applyStatusRules } from "./rules.ts";
 
 type TenantAuth = Auth & { tenantId: string };
 type Input = Record<string, unknown> & { custom?: Record<string, unknown> };
@@ -24,7 +26,7 @@ export async function fieldDefs(trx: Trx, object: ObjectKey): Promise<FieldDefRo
 }
 
 /** 选项字段：必须属于对应选项集；新值不能选已归档的选项；没填时用该集排第一的选项。 */
-async function resolveOptions(trx: Trx, object: ObjectKey, values: Record<string, unknown>, before: RawRow | null): Promise<void> {
+export async function resolveOptions(trx: Trx, object: ObjectKey, values: Record<string, unknown>, before: RawRow | null): Promise<void> {
   const optionFields = objects[object].fields.filter((f) => f.type === "option");
   const ids = optionFields.map((f) => values[f.column]).filter((v): v is string => typeof v === "string");
   const found = ids.length ? await trx.selectFrom("app.options").select(["id", "set_key", "archived_at"]).where("id", "in", ids).execute() : [];
@@ -48,7 +50,7 @@ async function resolveOptions(trx: Trx, object: ObjectKey, values: Record<string
   }
 }
 
-function toColumns(object: ObjectKey, input: Input): Record<string, unknown> {
+export function toColumns(object: ObjectKey, input: Input): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const f of objects[object].fields) if (input[f.key] !== undefined) out[f.column] = input[f.key];
   return out;
@@ -87,13 +89,17 @@ async function assertUnique(
 export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, input: Input, requestId: string) {
   assertCanCreate(auth, object);
   const values = toColumns(object, input);
+  await lockContactChanges(trx, auth, object, values, true);
   values.owner_id ??= auth.userId;
   if (values.owner_id !== auth.userId && !hasCapability(auth.permissions, "assign")) throw new AppError("FORBIDDEN");
   if (object === "opportunities" && !values.currency) {
     values.currency = (await trx.selectFrom("app.tenants").select("currency").executeTakeFirstOrThrow()).currency; // S-01 默认币种
   }
+  await applyCreateDefaults(trx, object, values);
   await resolveOptions(trx, object, values, null);
   await assertVisibleRefs(trx, auth, object, values);
+  await applyCompanyRelationships(trx, auth, object, values, [], requestId);
+  await applyStatusRules(trx, auth, object, values, null, requestId);
   const defs = await fieldDefs(trx, object);
   const custom = mergeCustom(defs, {}, input.custom, true);
   await assertUnique(trx, auth, object, defs, custom, null);
@@ -107,13 +113,17 @@ export async function createRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
 }
 
 export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, id: string, input: Input, requestId: string) {
-  const before = await getRecordForWrite(trx, auth, object, id, "edit");
   const values = toColumns(object, input);
+  if (object === "tasks") await holdTaskParents(trx, auth, values);
+  await lockContactChanges(trx, auth, object, values);
+  const before = await getRecordForWrite(trx, auth, object, id, "edit");
   if (values.owner_id !== undefined && values.owner_id !== before.owner_id && !hasCapability(auth.permissions, "assign")) throw new AppError("FORBIDDEN");
   for (const f of objects[object].fields)
     if (f.required && values[f.column] === null) throw new AppError("VALIDATION_FAILED", {}, [{ path: f.key, message: "必填" }]);
   await resolveOptions(trx, object, values, before);
   await assertVisibleRefs(trx, auth, object, values, before);
+  await applyCompanyRelationships(trx, auth, object, values, [before], requestId);
+  await applyStatusRules(trx, auth, object, values, [before], requestId);
   if (input.custom) {
     const defs = await fieldDefs(trx, object);
     const custom = mergeCustom(defs, before.custom, input.custom, false);
@@ -127,15 +137,4 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   delete changes.updatedAt;
   if (Object.keys(changes).length) await audit(trx, auth, { action: "record.update", object, recordId: id, changes }, requestId);
   return toApi(object, after);
-}
-
-/** 删除 = 放进回收站（软删除，DQ-01 底层）。连带规则（R-13）随各对象在 M1 补齐。 */
-export async function deleteRecord(trx: Trx, auth: TenantAuth, object: ObjectKey, id: string, requestId: string): Promise<void> {
-  await getRecordForWrite(trx, auth, object, id, "delete");
-  await loose(trx)
-    .updateTable(objects[object].table)
-    .set({ deleted_at: sql`now()`, deleted_by: auth.userId })
-    .where("id", "=", id)
-    .execute();
-  await audit(trx, auth, { action: "record.delete", object, recordId: id }, requestId);
 }

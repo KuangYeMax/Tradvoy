@@ -2,6 +2,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
+import { setLocale } from "../i18n";
 import { TENANT_MISMATCH_EVENT } from "../lib/api";
 import { retireQueryClient, tenantQueryClient } from "../lib/query";
 import { onSessionChangedElsewhere, useMe } from "../lib/session";
@@ -39,7 +40,9 @@ export function AppShell({ mode }: { mode: "app" | "settings" | "profile" }) {
     const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     document.documentElement.classList.toggle("dark", dark);
     document.documentElement.dataset.theme = density; // 原版默认紧凑
-    document.documentElement.lang = me?.user.locale ?? me?.tenant?.defaultLocale ?? "zh-CN";
+    const lng = me?.user.locale ?? me?.tenant?.defaultLocale ?? "zh-CN";
+    document.documentElement.lang = lng;
+    void setLocale(lng);
   }, [theme, density, me?.user.locale, me?.tenant?.defaultLocale]);
   // 别的标签页切了公司 / 退出，或服务端回 TENANT_MISMATCH：整页回首页，丢掉旧公司的界面、缓存和没提交的表单。
   useEffect(() => {

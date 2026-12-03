@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 // 测试工具：用真实数据库（tradvoy_test）和真实应用（app.request，不走网络）。
 import type pg from "pg";
 import { buildApp } from "../server/app.ts";
@@ -69,3 +70,19 @@ export async function as(tenant: "a" | "b", role: "admin" | "sales-manager" | "s
 }
 
 export const j = async <T = Record<string, unknown>>(res: Response): Promise<T> => (await res.json()) as T;
+
+/** 只看自己负责记录的成员（自定义角色，不动共享夹具）。 */
+export async function ownOnly(boss: Client, extra: Record<string, unknown> = {}): Promise<{ who: Client; id: string }> {
+  const own = { view: "own", create: true, edit: "own", delete: "none" };
+  const tag = randomUUID().slice(0, 6);
+  const role = await j<{ id: string }>(
+    await boss.post("/v1/roles", {
+      key: `own-${tag}`,
+      name: `只看自己 ${tag}`,
+      permissions: { pages: ["*"], objects: { leads: own, companies: own, opportunities: own, ...extra }, capabilities: [] },
+    }),
+  );
+  const email = `own.${tag}@example.com`;
+  const m = await j<{ userId: string }>(await boss.post("/v1/members", { name: "只看自己", email, password: "Own#20260", roleId: role.id }));
+  return { who: await login(email, "Own#20260"), id: m.userId };
+}

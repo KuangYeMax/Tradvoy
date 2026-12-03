@@ -11,6 +11,7 @@ import { authMiddleware } from "./http/auth.ts";
 import type { AppEnv } from "./http/env.ts";
 import { AppError, errorBody, fromDatabase } from "./http/errors.ts";
 import { logger as defaultLogger, type Logger } from "./http/logger.ts";
+import { validationMessage } from "./http/validation.ts";
 import { routeModules } from "./modules/index.ts";
 
 export function pickLocale(header: string | undefined): string {
@@ -21,9 +22,9 @@ export function pickLocale(header: string | undefined): string {
 export function buildApp(db: Kysely<DB>, opts: { logger?: Logger } = {}): OpenAPIHono<AppEnv> {
   const logger = opts.logger ?? defaultLogger;
   const app = new OpenAPIHono<AppEnv>({
-    defaultHook: (result) => {
+    defaultHook: (result, c) => {
       if (!result.success) {
-        const details = result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message }));
+        const details = result.error.issues.map((i) => ({ path: i.path.join("."), message: validationMessage(i, c.var.locale ?? "zh-CN") }));
         throw new AppError("VALIDATION_FAILED", {}, details);
       }
     },

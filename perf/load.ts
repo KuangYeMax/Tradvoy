@@ -85,6 +85,8 @@ try {
     ["线索按来源筛选 + 按名称排序", [`/v1/records/leads?filter=${enc(JSON.stringify({ source: ["website", "ai"] }))}&sort=name`]],
     ["商机按阶段筛选", [`/v1/records/opportunities?filter=${enc(JSON.stringify({ stageId: opp.data[0].stageId }))}`]],
     ["公司列表", ["/v1/records/companies"]],
+    ["看板列头：线索按状态分组计数", ["/v1/records/leads/groups?by=statusId"]],
+    ["商机按阶段分组 + 金额合计", ["/v1/records/opportunities/groups?by=stageId"]],
     ["线索详情", leads.data.map((l) => `/v1/records/leads/${l.id}`)],
   ];
   let peak = idle;

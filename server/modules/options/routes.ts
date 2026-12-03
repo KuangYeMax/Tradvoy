@@ -7,7 +7,7 @@ import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
 
 const sets = ["leadStatus", "companyStatus", "stage", "invalidReason", "churnReason", "lostReason", "pauseReason", "contactRole"] as const;
-const Option = z
+export const Option = z
   .object({
     id: z.string(),
     set: z.enum(sets),

@@ -7,7 +7,8 @@ import type { Tenant } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
 import { Page } from "../../ui/page";
-import { Button, Card, Dialog, Field, Select, Switch } from "../../ui/primitives";
+import { Button, Card, Dialog, Field, Switch } from "../../ui/primitives";
+import { Select } from "../../ui/select";
 import { currencyOptions, localeOptions, timeZoneOptions } from "./options";
 
 export function useTenant() {
@@ -32,27 +33,13 @@ function BusinessCard({ tenant }: { tenant: Tenant }) {
     <Card title="业务配置">
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="币种">
-          <Select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
-            {currencyOptions.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </Select>
+          <Select value={form.currency} onValueChange={(v) => setForm({ ...form, currency: v })} options={currencyOptions} />
         </Field>
         <Field label="业务时区">
-          <Select value={form.timeZone} onChange={(e) => setForm({ ...form, timeZone: e.target.value })}>
-            {timeZoneOptions.map((z) => (
-              <option key={z}>{z}</option>
-            ))}
-          </Select>
+          <Select value={form.timeZone} onValueChange={(v) => setForm({ ...form, timeZone: v })} options={timeZoneOptions} />
         </Field>
         <Field label="AI 工作语言" hint="AI 整理线索、写邮件草稿默认用这个语言；也是新成员的默认界面语言">
-          <Select value={form.defaultLocale} onChange={(e) => setForm({ ...form, defaultLocale: e.target.value })}>
-            {localeOptions.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </Select>
+          <Select value={form.defaultLocale} onValueChange={(v) => setForm({ ...form, defaultLocale: v })} options={localeOptions} />
         </Field>
       </div>
       <div className="flex items-center justify-end gap-3">

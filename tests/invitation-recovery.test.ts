@@ -41,16 +41,19 @@ it("无活跃公司的原账号凭原密码加入受邀公司，保留用户身�
   expect(wrong.headers.get("set-cookie")).toBeNull();
   expect((await client().post(peekPath, { token })).status).toBe(200);
 
-  const response = await client().post(acceptPath, { token, password });
+  const response = await client("", { "user-agent": "Tradvoy Invitation Fixture" }).post(acceptPath, { token, password });
   expect(response.status).toBe(200);
   const tenantId = (await fixtures()).tenants.a.id;
   expect(await j(response)).toEqual({ tenantId });
-  const me = await client(response.headers.get("set-cookie")!.split(";")[0]).get("/v1/auth/me");
+  const recovered = await bound(response.headers.get("set-cookie")!.split(";")[0]!);
+  const me = await recovered.get("/v1/auth/me");
   expect(await j(me)).toMatchObject({
     tenant: { id: tenantId },
     tenants: [{ id: tenantId }],
     user: { id: userId, name: "原有账号" },
   });
+  const devices = await j<{ data: { current: boolean; userAgent: string | null }[] }>(await recovered.get("/v1/me/sessions"));
+  expect(devices.data.find((device) => device.current)?.userAgent).toBe("Tradvoy Invitation Fixture");
   expect((await (await login(email, password)).get("/v1/auth/me")).status).toBe(200);
   expect((await client().post(peekPath, { token })).status).toBe(410);
 });

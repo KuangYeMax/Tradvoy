@@ -59,15 +59,28 @@ docs/                生成的契约（openapi.json、error-codes.md）、压测
 ```
 web/src/
   main.tsx  router.tsx      入口和路由表（地址去掉原版的 /crm 前缀）
-  lib/                      api.ts（请求 + ApiError）、session.ts（当前用户）、types.ts（从后端 zod schema 推出的类型，只做 type import）
-  ui/                       primitives（按钮、输入、下拉、开关、弹窗…）、table（原版 data-table）、icons（lucide 白名单）、noco.gen.ts
+  i18n.ts  locales/         多语言：i18next；zh-CN、en-US 随包，其余语言文件按需加载，缺键回落 en-US → zh-CN
+  lib/                      api.ts（请求 + ApiError）、session.ts（当前用户）、types.ts（从后端 zod schema 推出的类型，只做 type import）、
+                            dict.ts（字段名 / 选项名 / 国家名翻译）、badge.ts（选项 → 徽标颜色，内置状态照原版）、agent.ts（UA → 「Chrome · Linux」）
+  ui/                       primitives（按钮、输入、勾选框、开关、弹窗…）、select（原版样式下拉框，取代原生 <select>）、
+                            popover（弹层定位）、confirm（useConfirm()，取代 confirm()）、table（原版 data-table）、icons（lucide 白名单）、noco.gen.ts
+  records/                  线索 / 公司 / 联系人 / 商机共用的页面：config.ts（每类对象的列、看板字段、详情卡片、表单、页签）、
+                            ListPage（页头 + 视图栏 + 表格 / 看板）、toolbar（筛选、分组、列、批量）、Kanban、DetailPage（标题、卡片就地编辑、页签）、
+                            activity（评论 + 时间线）、form（新建弹窗）、editors（按字段类型的输入控件）、state.ts（界面状态都在地址栏）
   shell/                    外壳：Sidebar、Header（切换公司、账户菜单、面包屑）、nav.ts（三套侧栏：应用 / 系统设置 / 个人设置）
   pages/                    Login、Invite、settings/*、platform/*、profile/*、Placeholder（未交付的页面写明在哪个里程碑）
 ```
 
 用户管理的角色选择、成员与待接受邀请，以及个人 API 密钥，使用服务端分页。角色下拉翻页时保留当前选择；邀请角色显示由当前公司内同一条查询返回，不逐条查角色。平台公司按名称使用服务端查询与分页。已有账户登录后接受邀请时，令牌只随两个页面的 URL 片段传递，不进入 HTTP 请求网址或本地存储。
 
-截图：`pnpm screenshots`（服务先跑在 8817），并排对照图：`python3 scripts/design/side_by_side.py <设计目录>`。
+截图：`pnpm screenshots`、`pnpm screenshots:records`（服务先跑在 8817；记录页先 `pnpm seed:demo` 灌演示数据），并排对照图：`python3 scripts/design/side_by_side.py <设计目录>`。
+记录页冒烟（真浏览器走新建、改状态、评论、批量、看板拖动、删除）：`npx tsx scripts/smoke-records.ts`。
+
+记录页约定：
+
+- 列表的筛选、分组、排序、列、页码、批量都写进地址栏（`?f=…&group=…&sort=…&cols=…&bulk=1`），刷新和分享链接都能还原；列的选择另存本机。
+- 看板每列单独查（每列 50 条，按更新时间倒序），列头条数 / 金额来自 `/groups`；拖到别的列就是改状态 / 阶段的 PATCH。
+- 一律不用浏览器原生 `<select>` / `confirm()`：下拉用 `ui/select.tsx`，确认用 `useConfirm()`。
 
 ## 公司隔离（多租户）
 
@@ -76,6 +89,8 @@ web/src/
 3. 外键都是复合键 `(tenant_id, x_id) → parent(tenant_id, id)`，一条记录不可能指向别家公司的数据。
 4. 跨公司的少数操作（登录、会话解析、邀请、平台开通）走 `SECURITY DEFINER` 函数（属主 `tradvoy_auth`，`search_path` 固定），见 `db/migrations/005`、`006`。
 5. `pnpm check:rls` 是门禁：每张表必须有 RLS + FORCE + 策略 + tenant_id 索引，应用角色不得 BYPASSRLS、读不到口令哈希、不能硬删软删除表、每个外键都有索引，并以应用角色实测「不带公司读 0 行」。
+
+记录关联事务：`records/project.ts` 负责关联可见性与父节点锁；`records/company-relationships.ts` 实施 C-10、K-04 和 O-12，副作用在数据库集合处理并留审计。商机阶段金额按公司、阶段、币种、来源在原写事务内增量汇总。全量可见且不筛选或仅筛来源时读取汇总；其余按原权限条件精确聚合。名称三字符索引只缩小少量候选，回表仍校验原模糊匹配和权限；短词或宽匹配保留原查询。无其他筛选的阶段搜索，只对同一数据库快照、同公司且各自拥有全部查看权限的账号复用精确金额和计数；不共享权限、明细或关联名称。
 
 ## 鉴权
 

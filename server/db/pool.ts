@@ -6,6 +6,7 @@ import type { DB } from "./schema.ts";
 
 pg.types.setTypeParser(1700, (v) => v); // numeric 保持字符串，避免金额精度丢失
 pg.types.setTypeParser(20, (v) => Number(v)); // bigint 计数转数字
+pg.types.setTypeParser(1082, (v) => v); // date 保持 YYYY-MM-DD，不按服务器时区折算（否则东八区会差一天）
 
 pg.types.setTypeParser(1082, (v) => v); // date 保留日历日期，不转为本地零点的时间戳
 

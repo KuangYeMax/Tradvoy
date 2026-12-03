@@ -3,7 +3,8 @@ import { useState } from "react";
 import { api } from "../../lib/api";
 import { roleLabel } from "../../lib/roles";
 import type { Page, Role } from "../../lib/types";
-import { Button, Select } from "../../ui/primitives";
+import { Button } from "../../ui/primitives";
+import { Select } from "../../ui/select";
 
 const pageSize = 20;
 type RoleChoice = Pick<Role, "id" | "key" | "name">;
@@ -41,15 +42,10 @@ export function RoleSelect({ initial }: { initial?: RoleChoice }) {
         aria-label="角色"
         disabled={!selected && (!roles.length || Boolean(status))}
         value={selected?.id ?? ""}
-        onChange={(e) => setChoice(options.find((r) => r.id === e.target.value))}
-      >
-        {!selected && <option value="">{status ?? "请选择角色"}</option>}
-        {options.map((r) => (
-          <option key={r.id} value={r.id}>
-            {roleLabel(r)}
-          </option>
-        ))}
-      </Select>
+        onValueChange={(id) => setChoice(options.find((r) => r.id === id))}
+        placeholder={status ?? "请选择角色"}
+        options={options.map((r) => ({ value: r.id, label: roleLabel(r) }))}
+      />
       {(hasPrevious || hasNext) && (
         <div className="flex items-center gap-2">
           <Button type="button" variant="outline" small disabled={!hasPrevious} onClick={previous}>

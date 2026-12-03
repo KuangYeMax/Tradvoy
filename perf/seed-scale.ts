@@ -65,6 +65,19 @@ for (const key of ["a", "b"] as const) {
      JOIN st ON st.n = 1 + i % 6`,
     p,
   );
+  // 联系人：每家公司 2 个；评论：每条线索 1 条
+  await c.query(
+    `INSERT INTO app.contacts (tenant_id, name, company_id, email, owner_id, created_by, gender, updated_at)
+     SELECT $1, '压测联系人 ' || co.n || '-' || g, co.id, 'c' || co.n || '-' || g || '@perf.example', ($2::uuid[])[1 + (co.n % 3)::int], ($2::uuid[])[1],
+       (ARRAY['male','female','unknown'])[1 + g], now() - (co.n || ' minutes')::interval
+     FROM (SELECT id, row_number() OVER () AS n FROM app.companies WHERE tenant_id = $1) co, generate_series(1, 2) g`,
+    p,
+  );
+  await c.query(
+    `INSERT INTO app.comments (tenant_id, object, record_id, body, created_by, created_at)
+     SELECT $1, 'leads', id, '压测评论：客户说下周回复', owner_id, updated_at FROM app.leads WHERE tenant_id = $1`,
+    [t.id],
+  );
   // 动态时间线：每条线索 / 商机一条「创建」，每条线索再两条字段变更（共约 5 万条 / 公司）
   await c.query(
     `INSERT INTO app.audit_log (tenant_id, actor_id, action, object, record_id, changes, at)
@@ -81,7 +94,7 @@ for (const key of ["a", "b"] as const) {
 await c.query("VACUUM ANALYZE");
 const counts = (
   await c.query(
-    "SELECT (SELECT count(*) FROM app.leads) l, (SELECT count(*) FROM app.companies) c, (SELECT count(*) FROM app.opportunities) o, (SELECT count(*) FROM app.audit_log) a",
+    "SELECT (SELECT count(*) FROM app.leads) l, (SELECT count(*) FROM app.companies) c, (SELECT count(*) FROM app.opportunities) o, (SELECT count(*) FROM app.contacts) k, (SELECT count(*) FROM app.comments) m, (SELECT count(*) FROM app.audit_log) a",
   )
 ).rows[0];
 await c.end();

@@ -8,7 +8,10 @@ it("商机只含日期的字段可从读取结果原样写回，时间戳仍用 
   const companyId = (await j<{ data: { id: string } }>(company)).data.id;
   const base = "/v1/records/opportunities";
   const dates = { expectedCloseAt: "2028-02-29", resumeAt: "2028-03-01" };
-  const create = await boss.post(base, { name: "日期回归商机", companyId, source: "ai", ...dates });
+  const options = async (set: string) => (await j<{ data: { id: string; key: string }[] }>(await boss.get(`/v1/options?set=${set}`))).data;
+  const stageId = (await options("stage")).find((o) => o.key === "paused")!.id;
+  const pauseReasonId = (await options("pauseReason"))[0]!.id;
+  const create = await boss.post(base, { name: "日期回归商机", companyId, source: "ai", stageId, pauseReasonId, ...dates });
   expect(create.status).toBe(201);
   const { data: original } = await j<{ data: { id: string } }>(create);
   expect(original).toMatchObject(dates);

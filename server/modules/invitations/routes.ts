@@ -222,7 +222,8 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       !userId && password
         ? (await sql<{ email: string; password_hash: string | null }>`SELECT * FROM app.invitation_recovery_lookup(${digest})`.execute(db)).rows[0]
         : undefined;
-    const keys = recovery ? await reserveLogin(db, clientMeta(c).ip ?? "unknown", recovery.email) : null;
+    const meta = clientMeta(c);
+    const keys = recovery ? await reserveLogin(db, meta.ip ?? "unknown", recovery.email) : null;
     if (recovery && !(await verifyPassword(password!, recovery.password_hash))) throw new AppError("AUTH_WRONG_PASSWORD");
 
     const r = await asUser(db, userId, async (trx) => {
@@ -238,7 +239,7 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
       }
       const accepted = (
         await sql<{ user_id: string; tenant_id: string }>`SELECT * FROM app.invitation_accept(
-          ${digest}, ${name ?? null}, ${hash}, ${recovery?.password_hash ?? null}, ${session?.hash ?? null}, ${config.session.ttlSeconds}
+          ${digest}, ${name ?? null}, ${hash}, ${recovery?.password_hash ?? null}, ${session?.hash ?? null}, ${config.session.ttlSeconds}, ${meta.userAgent}, ${meta.ip}::inet
         )`.execute(trx)
       ).rows[0];
       if (auth?.sessionHash) {

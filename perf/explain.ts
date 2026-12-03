@@ -35,7 +35,7 @@ const call = async (name: string, path: string, headers: Record<string, string> 
   label = name;
   const res = await app.request(path, { headers });
   if (res.status !== 200) throw new Error(`${name} ${res.status} ${await res.text()}`);
-  return (await res.json()) as { data: { id: string; stageId?: string }[] };
+  return (await res.json()) as { data: { id: string; stageId?: string; statusId?: string }[] };
 };
 const enc = encodeURIComponent;
 const first = await call("线索列表第 1 页", "/v1/records/leads");
@@ -46,11 +46,24 @@ await call("线索名称搜索", "/v1/records/leads?q=Lead%20777");
 await call("线索按自定义字段筛选", `/v1/records/leads?custom=${enc(JSON.stringify({ cf_perf0001: "v7" }))}`);
 await call("线索按来源筛选 + 名称排序", `/v1/records/leads?filter=${enc(JSON.stringify({ source: ["website", "ai"] }))}&sort=name`);
 await call("我负责的线索", "/v1/records/leads?scope=mine");
+await call("线索列表按状态分组（按状态排序，每页 50）", "/v1/records/leads?sort=statusId&pageSize=50");
+await call(
+  "看板一列：某状态的线索（每列 50）",
+  `/v1/records/leads?filter=${enc(JSON.stringify({ statusId: first.data[0].statusId }))}&sort=-updatedAt&pageSize=50`,
+);
+await call("关联候选：公司按名称前 200", "/v1/records/companies?pageSize=200&sort=name");
 const opp = await call("商机列表", "/v1/records/opportunities?pageSize=1");
 await call("商机按阶段筛选", `/v1/records/opportunities?filter=${enc(JSON.stringify({ stageId: opp.data[0].stageId }))}`);
 await call("公司列表", "/v1/records/companies");
 await call("线索详情", `/v1/records/leads/${first.data[0].id}`);
 await call("线索动态", `/v1/records/leads/${first.data[0].id}/timeline`);
+await call("线索评论", `/v1/records/leads/${first.data[0].id}/comments`);
+await call("线索按状态分组计数（看板列头）", "/v1/records/leads/groups?by=statusId");
+await call("线索按负责人分组计数", "/v1/records/leads/groups?by=ownerId");
+await call("商机按阶段分组 + 金额合计", "/v1/records/opportunities/groups?by=stageId");
+const co = await call("公司按名称排序", "/v1/records/companies?sort=name&pageSize=1");
+await call("公司下的联系人", `/v1/records/contacts?filter=${enc(JSON.stringify({ companyId: co.data[0].id }))}`);
+await call("公司下的商机", `/v1/records/opportunities?filter=${enc(JSON.stringify({ companyId: co.data[0].id }))}`);
 
 // 成员列表（系统设置 → 用户管理，管理员才能看）：公司里补到 300 个成员（§2.3 的在线规模），看常用筛选、排序和末页
 {
