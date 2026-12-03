@@ -6,6 +6,7 @@ import { attachmentRoutes } from "./attachments/routes.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { customFieldRoutes } from "./custom-fields/routes.ts";
 import { dataRuleRoutes } from "./data-rules/routes.ts";
+import { geographyRoutes } from "./geography/routes.ts";
 import { healthRoutes } from "./health/routes.ts";
 import { invitationRoutes } from "./invitations/routes.ts";
 import { meRoutes } from "./me/routes.ts";
@@ -31,5 +32,6 @@ export const routeModules: ((app: OpenAPIHono<AppEnv>, deps: Deps) => void)[] = 
   optionRoutes,
   customFieldRoutes,
   recordRoutes,
+  geographyRoutes,
   attachmentRoutes,
 ];

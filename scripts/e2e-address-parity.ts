@@ -33,18 +33,20 @@ try {
         await page.goto(new URL(`/${object}/${id}`, base).href);
         const trigger = page.getByRole("button", { name: "地址", exact: true });
         const editor = page.getByRole("dialog", { name: "编辑地址", exact: true });
+        const province = editor.getByRole("combobox", { name: "省 / 州", exact: true });
         const selectUSA = async () => {
           await editor.getByRole("combobox", { name: "国家 / 地区", exact: true }).click();
           await page.getByRole("option", { name: "美国", exact: true }).click();
-          assert.equal(await editor.getByRole("textbox", { name: "省 / 州", exact: true }).inputValue(), "");
+          assert.equal((await province.innerText()).trim(), "—");
           assert.equal(await editor.getByRole("textbox", { name: "城市", exact: true }).inputValue(), "杭州");
           assert.equal(await editor.getByRole("textbox", { name: "地址", exact: true }).inputValue(), "测试路 1 号");
           assert.equal(writes, 0);
         };
 
+        await trigger.getByText(/浙江省/).waitFor();
         await trigger.click();
         await selectUSA();
-        await editor.getByRole("textbox", { name: "省 / 州", exact: true }).press("Escape");
+        await editor.getByRole("textbox", { name: "城市", exact: true }).press("Escape");
         await editor.waitFor({ state: "hidden" });
         const before = await page.request.get(new URL(apiPath, base).href, { headers });
         assert.equal((await before.json()).data.state, "CN-33");
@@ -52,6 +54,9 @@ try {
 
         await trigger.click();
         await selectUSA();
+        await province.click();
+        await page.getByRole("option", { name: "California", exact: true }).click();
+        assert.equal((await province.innerText()).trim(), "California");
         await editor.getByRole("textbox", { name: "城市", exact: true }).fill("San Francisco");
         await editor.getByRole("textbox", { name: "地址", exact: true }).fill("测试门牌 2 号");
         const ready = page.waitForResponse((r) => r.request().method() === "PATCH" && new URL(r.url()).pathname === apiPath);
@@ -69,17 +74,19 @@ try {
         }
         const saved = await ready;
         assert.equal(saved.status(), 200, await saved.text());
-        assert.deepEqual(saved.request().postDataJSON(), { country: "US", state: null, city: "San Francisco", address: "测试门牌 2 号" });
+        assert.deepEqual(saved.request().postDataJSON(), { country: "US", state: "US-CA", city: "San Francisco", address: "测试门牌 2 号" });
         await editor.waitFor({ state: "hidden" });
         assert.equal(writes, 1);
 
         const after = await page.request.get(new URL(apiPath, base).href, { headers });
         assert.deepEqual((({ country, state, city, address }) => ({ country, state, city, address }))((await after.json()).data), {
           country: "US",
-          state: null,
+          state: "US-CA",
           city: "San Francisco",
           address: "测试门牌 2 号",
         });
+        await page.reload();
+        await trigger.getByText(/California/).waitFor();
         page.off("request", count);
         console.log(`✓ ${object} ${width}px：换国家清空旧省州而保留其它草稿，Esc 不写，确认后一次请求保存`);
       }
