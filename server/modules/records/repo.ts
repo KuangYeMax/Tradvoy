@@ -7,9 +7,10 @@ import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
+import { relatedCompanySearch } from "./related-company-search.ts";
 import { contactSearch } from "./contact-search.ts";
 import { indexableName, MAX_LATERAL_OPPORTUNITY_MATCHES, nameGram, namePattern } from "./name-search.ts";
-import { opportunitySourceCount, searchedStageTotals, stageRead, stageTotals } from "./opportunity-read.ts";
+import { opportunitySourceCount, searchedStageTotals, shareRelatedStageTotals, stageRead, stageTotals, type RelatedStageRow } from "./opportunity-read.ts";
 
 // 动态表名只能在这里用；外面拿到的都是登记表里的对象。
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -61,12 +62,14 @@ type Filters = Pick<ListQuery, "q" | "mine" | "filter" | "custom">;
 function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
   const def = objects[object];
   const fields = fieldsOf(object);
+  const telephone = q.q ? contactSearch(object, q.q) : undefined;
+  const linked = q.q && !telephone ? relatedCompanySearch(trx, auth, object, q.q) : undefined;
   let base = loose(trx)
     .selectFrom(def.table)
     .where("deleted_at", "is", null)
-    .where(listViewFilter(auth, object) as never);
+    .where(linked && object === "opportunities" && canReadAll(auth, object) ? sql<boolean>`true` : (listViewFilter(auth, object) as never));
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
-  const contact = q.q ? contactSearch(object, q.q) : undefined;
+  const contact = telephone ?? linked;
   if (contact) base = base.where(contact.exact);
   else if (q.q) {
     if (object === "leads" && indexableName(q.q)) {
@@ -174,7 +177,7 @@ export async function listRecords(trx: Trx, auth: Auth, object: ObjectKey, q: Li
       base = base.where("id", "in", seeds);
     }
   }
-  if (object === "opportunities" && !sortField?.relation) {
+  if (object === "opportunities" && !lookup && !sortField?.relation) {
     const search = await smallOpportunitySearch(trx, auth, q.q, base);
     if (search) {
       base = search;
@@ -219,7 +222,9 @@ export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: 
   if (!f || !GROUPABLE.has(f.type)) throw new AppError("VALIDATION_FAILED", {}, [{ path: "by", message: "不能按这个字段分组" }]);
   const stageView = object === "opportunities" && by === "stageId" ? stageRead(auth, q) : undefined;
   if (stageView) return collectGroups(await stageTotals(trx, stageView), true);
+  const { base, lookup } = filtered(trx, auth, object, q);
   if (
+    !lookup &&
     object === "opportunities" &&
     by === "stageId" &&
     auth.tenantId &&
@@ -234,14 +239,15 @@ export async function groupRecords(trx: Trx, auth: Auth, object: ObjectKey, by: 
   }
   const hasAmount = fieldsOf(object).has("amount");
   // 隐藏的关联在数据库里就并入空组，不把原始标识符传出。
-  const { base, lookup } = filtered(trx, auth, object, q);
   const value = f.relation ? visibleRef(trx, auth, objects[object], f, lookup ? "lookup_record" : undefined) : sql.ref(f.column);
-  const search = object === "opportunities" && !f.relation ? await smallOpportunitySearch(trx, auth, q.q, base) : undefined;
+  const search = !lookup && object === "opportunities" && !f.relation ? await smallOpportunitySearch(trx, auth, q.q, base) : undefined;
   const aggregate = (search ?? base)
     .select([sql<string | null>`(${value})::text`.as("value"), sql<string>`count(*)`.as("count")])
     .$if(hasAmount, (qb) => qb.select([sql<string | null>`currency`.as("currency"), sql<string | null>`sum(amount)`.as("amount")]).groupBy("currency"))
     .groupBy(sql`1`);
-  const rows = (await aggregate.execute()) as { value: string | null; count: string | number; currency?: string | null; amount?: string | null }[];
+  const read = async () => (await aggregate.execute()) as RelatedStageRow[];
+  const rows =
+    lookup && object === "opportunities" && by === "stageId" && !q.mine ? await shareRelatedStageTotals(trx, auth, aggregate.compile(), read) : await read();
   return collectGroups(rows, hasAmount);
 }
 

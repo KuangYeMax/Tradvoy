@@ -37,7 +37,7 @@ try {
         await row.waitFor();
         const search = async (q: string) => {
           await page.getByRole("button", { name: "筛选", exact: true }).click();
-          const input = page.getByPlaceholder("搜索名称、邮箱或电话", { exact: true });
+          const input = page.getByPlaceholder(object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索名称、邮箱或电话", { exact: true });
           await input.fill(q);
           const request = page.waitForResponse((res) => {
             const url = new URL(res.url());

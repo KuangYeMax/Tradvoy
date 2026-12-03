@@ -20,7 +20,7 @@ const jsonParam = (what: string) =>
 
 export const ListQuery = Paging.extend({
   sort: z.string().max(40).optional().describe("字段名，降序前加 -；默认 -updatedAt"),
-  q: z.string().trim().max(100).optional().describe("按名称模糊搜；线索和联系人也可用邮箱或电话号码"),
+  q: z.string().trim().max(100).optional().describe("按名称模糊搜；线索和联系人可用邮箱或电话；联系人和商机可用可见公司名（三字及以上）"),
   scope: z.enum(["team", "mine"]).default("team").describe("团队 / 我负责的（R-01）"),
   filter: jsonParam("filter").describe('内置字段条件，JSON：{"statusId":"…","source":["website","ai"]}'),
   custom: jsonParam("custom").describe('自定义字段等值条件，JSON：{"cf_xxx":"值"}'),

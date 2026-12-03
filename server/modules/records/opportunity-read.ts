@@ -1,4 +1,4 @@
-import { sql } from "kysely";
+import { sql, type CompiledQuery } from "kysely";
 import type { Trx } from "../../db/tx.ts";
 import type { Auth } from "../../http/env.ts";
 import { SnapshotAggregate } from "./snapshot-count.ts";
@@ -80,4 +80,18 @@ export async function searchedStageTotals(trx: Trx, auth: Auth, term: string, pa
       FROM matches GROUP BY stage_id, currency
     `,
   );
+}
+
+export type RelatedStageRow = { value: string | null; count: string | number; currency?: string | null; amount?: string | null };
+class RelatedTeamStageTotals extends SnapshotAggregate<RelatedStageRow[]> {
+  share(trx: Trx, tenant: string, compiled: CompiledQuery, run: () => Promise<RelatedStageRow[]>) {
+    return this.readInScope(trx, tenant, ["all-opportunity-stage-search-with-company"], compiled, run);
+  }
+}
+const relatedTeamStageTotals = new RelatedTeamStageTotals();
+
+export function shareRelatedStageTotals(trx: Trx, auth: Auth, compiled: CompiledQuery, run: () => Promise<RelatedStageRow[]>) {
+  // 同租户和数据库快照也不够：商机与被搜索的公司两者都必须完全可见。
+  if (!auth.tenantId || !canReadAll(auth, "opportunities") || !canReadAll(auth, "companies")) return run();
+  return relatedTeamStageTotals.share(trx, auth.tenantId, compiled, run);
 }

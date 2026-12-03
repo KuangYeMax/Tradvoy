@@ -41,9 +41,12 @@ try {
         await page.goto(new URL(`/${object}?scope=team&page=2`, base).href);
         await page.getByRole("button", { name: "筛选", exact: true }).waitFor();
         await page.keyboard.press("/");
-        const input = page.getByPlaceholder("搜索名称、邮箱或电话", { exact: true });
+        const input = page.getByPlaceholder(object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索名称、邮箱或电话", { exact: true });
         await input.waitFor();
-        await page.waitForFunction(() => document.activeElement?.getAttribute("placeholder") === "搜索名称、邮箱或电话");
+        await page.waitForFunction(
+          (label) => document.activeElement?.getAttribute("placeholder") === label,
+          object === "contacts" ? "搜索姓名、公司名、邮箱或电话" : "搜索名称、邮箱或电话",
+        );
         const first = searchUrl(`TEST-${width}@PARITY.EXAMPLE`);
         await input.fill(`TEST-${width}@PARITY.EXAMPLE`);
         assert.equal((await first).status(), 200);
