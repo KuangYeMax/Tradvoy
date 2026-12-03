@@ -89,7 +89,7 @@ function PendingInvitations({ tenantName }: { tenantName: string }) {
   });
   const rows = data?.data ?? [];
   if (!rows.length && !isError && !isPending && page === 1) return null;
-  const fmt = (s: string) => new Date(s).toLocaleString("zh-CN", { hour12: false }).slice(0, 16);
+  const fmt = (s: string) => new Date(s).toLocaleString("zh-CN", { hour12: false });
   return (
     <Card title="待接受的邀请" desc={`邀请只对「${tenantName}」有效。`} className="max-w-none">
       <DataTable
@@ -101,12 +101,26 @@ function PendingInvitations({ tenantName }: { tenantName: string }) {
         columns={[
           { key: "email", title: "邮箱", render: (r) => r.email },
           { key: "role", title: "角色", render: (r) => roleLabel({ key: r.roleKey, name: r.roleName }) },
-          { key: "at", title: "发出时间", render: (r) => <span className="tabular-nums">{fmt(r.createdAt)}</span> },
+          {
+            key: "at",
+            title: "发出时间",
+            render: (r) => (
+              <time dateTime={r.createdAt} className="whitespace-nowrap tabular-nums">
+                {fmt(r.createdAt)}
+              </time>
+            ),
+          },
           {
             key: "exp",
             title: "过期时间",
             render: (r) =>
-              new Date(r.expiresAt) < new Date() ? <span className="text-destructive">已过期</span> : <span className="tabular-nums">{fmt(r.expiresAt)}</span>,
+              new Date(r.expiresAt) < new Date() ? (
+                <span className="text-destructive">已过期</span>
+              ) : (
+                <time dateTime={r.expiresAt} className="whitespace-nowrap tabular-nums">
+                  {fmt(r.expiresAt)}
+                </time>
+              ),
           },
           {
             key: "ops",
@@ -181,6 +195,7 @@ export function Users() {
                       const q = String(new FormData(e.currentTarget).get("q") ?? "").trim() || undefined;
                       setQuery((current) => ({ ...current, q, page: 1 }));
                       filter.setOpen(false);
+                      filter.ref.current?.querySelector("button")?.focus();
                     }}
                   >
                     <Input name="q" type="search" maxLength={100} aria-label="姓名、用户名或邮箱" placeholder="姓名、用户名或邮箱" defaultValue={query.q} />
@@ -249,6 +264,7 @@ export function Users() {
         empty={members.isLoading ? "加载中…" : "暂无用户"}
         columns={[
           { key: "name", title: "姓名", render: (r) => r.name, sort: (r) => r.name },
+          { key: "username", title: "用户名", render: (r) => r.username ?? "—" },
           { key: "email", title: "邮箱", render: (r) => r.email },
           { key: "status", title: "状态", render: (r) => (r.status === "active" ? <Badge variant="success">启用</Badge> : <Badge>停用</Badge>) },
           { key: "role", title: "已分配角色", render: (r) => roleLabel({ key: r.roleKey, name: r.roleName }) },

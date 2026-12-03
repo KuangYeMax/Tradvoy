@@ -2,21 +2,19 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { api, ApiError } from "../lib/api";
+import { api } from "../lib/api";
+import { authFeedback } from "../lib/auth-feedback";
+import { inviteFragment } from "../lib/auth-navigation";
 import { useMe } from "../lib/session";
 import type { InvitationPeek } from "../lib/types";
 import { N } from "../ui/noco.gen";
 import { AuthField, AuthInput, PasswordInput, SubmitButton } from "./AuthFields";
 import { AuthLayout } from "./AuthLayout";
 
-// 令牌在链接的 # 片段里（浏览器不发给服务器，访问日志里没有）；去登录再回来时暂存在本标签页的 sessionStorage，不放进网址。
-const KEY = "tv_invite_token";
-
 export function Invite() {
   const { hash } = useLocation();
-  const fromHash = decodeURIComponent(hash.replace(/^#/, ""));
-  if (fromHash) sessionStorage.setItem(KEY, fromHash);
-  const token = fromHash || sessionStorage.getItem(KEY) || "";
+  const fragment = inviteFragment(hash);
+  const token = fragment.slice(1);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { data: me } = useMe();
@@ -32,7 +30,7 @@ export function Invite() {
   if (peek.isLoading) return null;
   if (!token || peek.error || !peek.data)
     return (
-      <AuthLayout title="邀请链接不可用" sub={peek.error instanceof ApiError ? peek.error.message : "链接已失效"}>
+      <AuthLayout title="邀请链接不可用" sub={authFeedback(peek.error, "链接已失效")}>
         <Link className={N.loginSubmit} data-slot="button" to="/login">
           去登录
         </Link>
@@ -47,11 +45,10 @@ export function Invite() {
     setError(undefined);
     try {
       await api.post("/v1/public/invitations/accept", f ? { token, ...(recover ? {} : { name: f.get("name") }), password: f.get("password") } : { token });
-      sessionStorage.removeItem(KEY);
       await qc.resetQueries();
       navigate("/", { replace: true });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "接受邀请失败，请稍后再试");
+      setError(authFeedback(err, "接受邀请失败，请稍后再试"));
     } finally {
       setBusy(false);
     }
@@ -60,7 +57,7 @@ export function Invite() {
   if (p.hasAccount && !me && !recover)
     return (
       <AuthLayout title={title} sub={`${p.email} 已有 Tradvoy 账号，请先登录，再回到这个链接接受邀请。`}>
-        <Link className={N.loginSubmit} data-slot="button" to={`/login?next=${encodeURIComponent("/invite")}`}>
+        <Link className={N.loginSubmit} data-slot="button" to={{ pathname: "/login", search: "?next=%2Finvite", hash: fragment }}>
           登录后接受邀请
         </Link>
       </AuthLayout>
