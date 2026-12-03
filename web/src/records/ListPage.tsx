@@ -10,6 +10,7 @@ import { BulkBar } from "./bulk";
 import { isRecordObject, ui, type RecordObject } from "./config";
 import { useGroups, useList } from "./data";
 import { NewRecordDialog } from "./form";
+import { CompanyQuickFilter } from "./company-quick-filter";
 import { RecordHeader } from "./header";
 import { Kanban } from "./Kanban";
 import { apiFilter, useListState } from "./state";
@@ -80,14 +81,26 @@ function ListPage({ object }: { object: RecordObject }) {
 
   return (
     <main className={state.mode === "kanban" ? N.k_mainFull : N.r_main}>
-      <RecordHeader object={object} total={total} state={state} set={set} onNew={() => setCreating(true)} onFilter={() => setFilterOpen(!filterOpen)} />
+      <RecordHeader
+        object={object}
+        total={total}
+        state={state}
+        set={set}
+        onNew={() => setCreating(true)}
+        onFilter={() => setFilterOpen(!filterOpen)}
+        quickFilter={
+          object === "companies" ? <CompanyQuickFilter state={state} keyword={keyword} open={filterOpen} onOpenChange={setFilterOpen} set={set} /> : undefined
+        }
+      />
       <div className="relative space-y-3" ref={filterAnchor}>
         <ViewBar object={object} state={state} set={set} dirty={dirty} keyword={keyword} />
         <FilterChips object={object} state={state} set={set} dirty={dirty} />
       </div>
-      <Popover anchor={filterAnchor} open={filterOpen} onClose={() => setFilterOpen(false)} align="end" className="tv-pop">
-        <FilterPanel object={object} state={state} set={set} dirty={dirty} keyword={keyword} onClose={() => setFilterOpen(false)} />
-      </Popover>
+      {object !== "companies" && (
+        <Popover anchor={filterAnchor} open={filterOpen} onClose={() => setFilterOpen(false)} align="end" className="tv-pop">
+          <FilterPanel object={object} state={state} set={set} dirty={dirty} keyword={keyword} onClose={() => setFilterOpen(false)} />
+        </Popover>
+      )}
       {state.mode === "kanban" ? (
         <Kanban object={object} params={params} groups={groups.data?.data} />
       ) : (
