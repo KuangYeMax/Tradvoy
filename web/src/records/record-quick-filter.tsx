@@ -12,12 +12,14 @@ import type { ListKeyword } from "./list-keyword";
 import type { ListState } from "./state";
 
 const dimensions = {
+  leads: ["statusId", "ownerId", "source"],
   companies: ["statusId", "ownerId", "source"],
   contacts: ["ownerId", "employed", "source"],
 } as const;
 type QuickObject = keyof typeof dimensions;
 type DimensionKey = (typeof dimensions)[QuickObject][number];
 const promptKey: Record<QuickObject, string> = {
+  leads: "records.filterPanel.leadQuickKeywordPh",
   companies: "records.filterPanel.companyKeywordPh",
   contacts: "records.filterPanel.contactQuickKeywordPh",
 };
