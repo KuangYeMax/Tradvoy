@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ApiError } from "../web/src/lib/api";
-import { authFeedback } from "../web/src/lib/auth-feedback";
-import { afterLogin, inviteFragment } from "../web/src/lib/auth-navigation";
+import { ApiError } from "../web/src/lib/api.ts";
+import { authFeedback } from "../web/src/lib/auth-feedback.ts";
+import { afterLogin, inviteFragment } from "../web/src/lib/auth-navigation.ts";
 
 describe("邀请和登录页面的交接", () => {
   const fragment = `#${"a".repeat(43)}`;
