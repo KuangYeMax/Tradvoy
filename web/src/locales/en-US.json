@@ -104,6 +104,8 @@
    "failed": "Could not save view"
   },
   "savedViews": {
+   "saveOriginal": "Save to original view",
+   "originalSaved": "Saved to original view",
    "discard": "Discard changes",
    "restoreUnavailable": "This saved view is no longer available or permitted. Its filters were not loaded.",
    "backToList": "Return to record list",
