@@ -196,6 +196,11 @@ export function customFieldRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void 
     const { id } = c.req.valid("param");
     const v = c.req.valid("json");
     const row = await inTenant(db, auth, async (trx) => {
+      if (Object.keys(v).length === 0) {
+        const existing = await trx.selectFrom("app.custom_field_defs").select(cols).where("id", "=", id).executeTakeFirst();
+        if (!existing) throw new AppError("NOT_FOUND");
+        return existing;
+      }
       let defaultValue: unknown;
       if (v.config !== undefined || v.defaultValue !== undefined) {
         const current = await trx

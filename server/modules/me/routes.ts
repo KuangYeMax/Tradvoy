@@ -61,6 +61,7 @@ export function meRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(patchMe, async (c) => {
     const auth = requireTenant(c);
     const v = c.req.valid("json");
+    if (Object.keys(v).length === 0) return c.json({ ok: true as const }, 200);
     await inTenant(db, auth, async (trx) => {
       const cur = await trx.selectFrom("app.users").select("appearance").where("id", "=", auth.userId).executeTakeFirstOrThrow();
       await trx
