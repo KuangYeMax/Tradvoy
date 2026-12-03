@@ -14,7 +14,8 @@ export function useDict() {
   const { t, i18n } = useTranslation();
   const options = useOptions().data?.data ?? [];
   const byId = new Map(options.map((o) => [o.id, o]));
-  const optionLabel = (o: OptionItem | undefined) => (o ? o.labels[i18n.language] || o.label || t(`options.${o.set}.${o.key}`, { defaultValue: o.key }) : "");
+  const optionLabel = (o: Pick<OptionItem, "set" | "key" | "label" | "labels"> | undefined) =>
+    o ? o.labels[i18n.language] || o.label || t(`options.${o.set}.${o.key}`, { defaultValue: o.key }) : "";
   /** 字段名；线索、联系人的 name 叫「姓名」，其余叫「名称」（原版用词）。 */
   const field = (key: string, object?: string) =>
     key === "name" && (object === "leads" || object === "contacts")

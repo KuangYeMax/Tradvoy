@@ -9,6 +9,7 @@ import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
 import { getRecord, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
+import { OptionHistoryLabels } from "./option-history.ts";
 import { projectRecord, projectTimeline } from "./project.ts";
 import { schemas } from "./schemas.ts";
 import { registerOpportunityContacts } from "./opportunity-contacts.ts";
@@ -27,6 +28,7 @@ const TimelineEntry = z
     actorName: z.string().nullable(),
     changes: z.record(z.string(), z.unknown()),
     recordLabels: Labels.optional(),
+    optionLabels: OptionHistoryLabels.optional(),
     at: z.string(),
   })
   .openapi("TimelineEntry");
@@ -166,6 +168,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
           actorName: r.name,
           changes: r.changes,
           recordLabels: r.recordLabels,
+          ...(r.optionLabels ? { optionLabels: r.optionLabels } : {}),
           at: new Date(r.at).toISOString(),
         })),
         meta: { page, pageSize },

@@ -3,6 +3,7 @@
 import type { ObjectKey } from "../../../shared/permissions.ts";
 import type { Auth } from "../../http/env.ts";
 import type { Trx } from "../../db/tx.ts";
+import { optionHistoryKey, visibleOptionHistory, type OptionHistoryCaptions } from "./option-history.ts";
 import { refColumns, visibleNames } from "./repo.ts";
 import { AppError } from "../../http/errors.ts";
 import { objects } from "../../../shared/objects.ts";
@@ -79,7 +80,7 @@ export async function projectTimeline<T extends Entry>(
   auth: Auth,
   object: ObjectKey,
   rows: T[],
-): Promise<(T & { changes: Record<string, unknown>; recordLabels: RecordLabels })[]> {
+): Promise<(T & { changes: Record<string, unknown>; recordLabels: RecordLabels; optionLabels?: OptionHistoryCaptions })[]> {
   const refByKey = new Map(refColumns(object).map((r) => [r.key, r.target]));
   const fieldKeys = new Set([...objects[object].fields.map((f) => f.key), ...refByKey.keys(), "custom"]);
   const ids: Ids = new Map();
@@ -138,6 +139,8 @@ export async function projectTimeline<T extends Entry>(
         ch[key] = Array.isArray(value) ? value.map(project) : project(value);
       }
     }
-    return { ...r, changes: ch, recordLabels };
+    const labels =
+      r.action === "record.update" ? visibleOptionHistory(object, ch, (r.changes as Record<string, unknown> | null)?.[optionHistoryKey]) : undefined;
+    return { ...r, changes: ch, recordLabels, ...(labels ? { optionLabels: labels } : {}) };
   });
 }

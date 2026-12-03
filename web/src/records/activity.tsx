@@ -80,6 +80,7 @@ function AuditLine({ object, e }: { object: RecordObject; e: TimelineEntry }) {
     const f = fieldOf(object, k);
     if (f.type === "user") return members.get(String(v)) ?? "…";
     if (f.type === "relation") return e.recordLabels?.[k]?.[String(v)] ?? t("common.none");
+    if (f.type === "option" && e.optionLabels && Object.hasOwn(e.optionLabels, String(v))) return d.optionLabel(e.optionLabels[String(v)]);
     return d.value(f, v) || String(v);
   };
   if (e.action === "record.update") {

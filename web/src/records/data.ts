@@ -1,7 +1,7 @@
 // 记录页面的数据读写（TanStack Query）。列表参数和地址栏一一对应，刷新、分享链接都能还原。
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
-import type { Comment } from "../lib/types";
+import type { Comment, OptionItem } from "../lib/types";
 import type { RecordObject } from "./config";
 
 export type Row = Record<string, unknown> & { id: string; ownerId: string; updatedAt: string; createdAt: string; name: string };
@@ -15,6 +15,7 @@ export type TimelineEntry = {
   actorName: string | null;
   changes: Record<string, unknown>;
   recordLabels?: Record<string, Record<string, string>>;
+  optionLabels?: Record<string, Pick<OptionItem, "set" | "key" | "label" | "labels">>;
   at: string;
 };
 

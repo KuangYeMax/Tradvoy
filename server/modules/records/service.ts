@@ -7,6 +7,7 @@ import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { audit, diff } from "../audit/audit.ts";
 import { mergeCustom, type FieldDefRow } from "../custom-fields/values.ts";
+import { captureOptionHistory, optionHistoryKey } from "./option-history.ts";
 import { assertCanCreate } from "./scope.ts";
 import { getRecordForWrite, loose, toApi, type RawRow } from "./repo.ts";
 import { assertVisibleRefs, holdTaskParents } from "./project.ts";
@@ -135,6 +136,14 @@ export async function updateRecord(trx: Trx, auth: TenantAuth, object: ObjectKey
   const after = (await loose(trx).updateTable(objects[object].table).set(values).where("id", "=", id).returningAll().executeTakeFirstOrThrow()) as RawRow;
   const changes = diff(toApi(object, before), toApi(object, after));
   delete changes.updatedAt;
-  if (Object.keys(changes).length) await audit(trx, auth, { action: "record.update", object, recordId: id, changes }, requestId);
+  if (Object.keys(changes).length) {
+    const captions = await captureOptionHistory(trx, object, changes);
+    await audit(
+      trx,
+      auth,
+      { action: "record.update", object, recordId: id, changes: { ...changes, ...(captions && { [optionHistoryKey]: captions }) } },
+      requestId,
+    );
+  }
   return toApi(object, after);
 }
