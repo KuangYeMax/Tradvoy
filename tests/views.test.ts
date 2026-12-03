@@ -82,6 +82,54 @@ describe("保存视图", () => {
     expect((await owner.del(`/v1/views/${id}`)).status).toBe(200);
     expect((await owner.get(url)).status).toBe(404);
   });
+  it("覆盖原视图只写配置；同一旧版本并发保存时只有一个成功", async () => {
+    const owner = await as("a", "admin");
+    const colleague = await as("a", "sales-manager");
+    const outside = await as("b", "admin");
+    const made = await owner.post("/v1/views", { object: "leads", name: "只改配置", visibility: "company", icon: "star", state });
+    expect(made.status).toBe(201);
+    const initial = (await j<{ data: View }>(made)).data;
+    const detail = `/v1/views/${initial.id}?object=leads`;
+    const write = `/v1/views/${initial.id}/state?object=leads`;
+    const version = (await j<{ stateVersion: string }>(await owner.get(detail))).stateVersion;
+    expect(version).toMatch(/^[a-f0-9]{64}$/);
+    expect(await j(await colleague.get(detail))).not.toHaveProperty("stateVersion");
+    expect((await owner.patch(`/v1/views/${initial.id}`, { name: "同一视图新名称", visibility: "private" })).status).toBe(200);
+    expect((await j<{ stateVersion: string }>(await owner.get(detail))).stateVersion).toBe(version);
+    const proposal = { expectedStateVersion: version, state: { mode: "list", q: "新配置甲" } };
+    expect((await colleague.put(write, proposal)).status).toBe(404);
+    expect((await outside.put(write, proposal)).status).toBe(404);
+    expect((await owner.put(write, { ...proposal, name: "不接受元数据" })).status).toBe(400);
+    expect((await owner.put(write, { ...proposal, state: { mode: "list", filter: { cf_unknown: ["旧字段"] } } })).status).toBe(400);
+    const [a, b] = await Promise.all([owner.put(write, proposal), owner.put(write, { ...proposal, state: { mode: "list", q: "新配置乙" } })]);
+    expect([a.status, b.status].sort()).toEqual([200, 409]);
+    const saved = await j<{ data: View; stateVersion: string }>(a.status === 200 ? a : b);
+    expect(saved.stateVersion).not.toBe(version);
+    expect(saved.data).toMatchObject({
+      id: initial.id,
+      name: "同一视图新名称",
+      visibility: "private",
+      icon: "star",
+      sort: initial.sort,
+      state: { mode: "list", q: a.status === 200 ? "新配置甲" : "新配置乙" },
+    });
+    expect(await j(a.status === 409 ? a : b)).toMatchObject({ error: { code: "SAVED_VIEW_STATE_CONFLICT" } });
+    expect(await j(await owner.get(detail))).toEqual(saved);
+    expect((await owner.del(`/v1/views/${initial.id}`)).status).toBe(200);
+  });
+
+  it("旧视图被裁剪时不发保存版本，也不允许覆盖原配置", async () => {
+    const owner = await as("a", "admin");
+    const raw = { mode: "list", filter: { cf_old: ["旧配置"] } };
+    const made = await j<{ data: View }>(await owner.post("/v1/views", { object: "leads", name: "旧条件", visibility: "private", state: raw }));
+    const path = `/v1/views/${made.data.id}`;
+    const detail = await j(await owner.get(path + "?object=leads"));
+    expect(detail).toMatchObject({ data: { configurationRestricted: true } });
+    expect(detail).not.toHaveProperty("stateVersion");
+    expect((await owner.put(path + "/state?object=leads", { expectedStateVersion: "0".repeat(64), state: { mode: "list" } })).status).toBe(403);
+    expect(await j(await owner.get(path + "?object=leads"))).toEqual(detail);
+    await owner.del(path);
+  });
   it("分页有上限；同一人并发新建有序，重排只移动本对象选中的本人视图", async () => {
     const a = await as("a", "admin");
     const manager = await as("a", "sales-manager");
