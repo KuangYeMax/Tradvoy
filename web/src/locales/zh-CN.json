@@ -129,6 +129,17 @@
    "create": "创建",
    "created": "已创建"
   },
+  "dealContacts": {
+   "assigned": "参与此商机的人",
+   "available": "公司的其他在职联系人",
+   "loading": "正在加载联系人…",
+   "empty": "暂无联系人",
+   "add": "加入商机",
+   "remove": "移除",
+   "removeHint": "将「{{name}}」从商机中移除？联系人资料不会被删除。",
+   "chooseRole": "为「{{name}}」选择角色",
+   "roleFor": "{{name}} 的商机角色"
+  },
   "detail": {
    "moveCompany": "更换所属公司",
    "moveCompanyHint": "更换公司会从商机中移除原公司的联系人。",
@@ -152,6 +163,8 @@
    "deleted": "删除了",
    "commented": "评论",
    "commentDeleted": "删除了评论",
+   "contactAdded": "添加了一位商机联系人",
+   "contactRoleChanged": "修改了商机联系人角色",
    "contactRemoved": "移除了一位商机联系人",
    "attachmentUploaded": "上传了附件",
    "cascadeDeleted": "随关联记录一起删除",

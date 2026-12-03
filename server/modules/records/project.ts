@@ -93,6 +93,8 @@ export async function projectTimeline<T extends Entry>(
       }
       case "record.delete":
         return typeof ch.batchSize === "number" ? { batchSize: ch.batchSize } : {};
+      case "opportunity.contactAdded":
+      case "opportunity.contactRoleChanged":
       case "opportunity.contactRemoved":
         want(ids, "contacts", ch.contactId);
         return { contactId: ch.contactId ?? null, roleId: ch.roleId ?? null };
@@ -108,7 +110,8 @@ export async function projectTimeline<T extends Entry>(
   const picked = rows.map((r) => ({ r, ch: pick(r) }));
   const seen = await resolve(trx, auth, ids);
   return picked.map(({ r, ch }) => {
-    if (r.action === "opportunity.contactRemoved") ch.contactId = keep(seen, "contacts", ch.contactId);
+    if (["opportunity.contactAdded", "opportunity.contactRoleChanged", "opportunity.contactRemoved"].includes(r.action))
+      ch.contactId = keep(seen, "contacts", ch.contactId);
     else
       for (const [key, value] of Object.entries(ch)) {
         const target = refByKey.get(key);

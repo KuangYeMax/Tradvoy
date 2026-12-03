@@ -129,6 +129,17 @@
    "create": "Create",
    "created": "Created"
   },
+  "dealContacts": {
+   "assigned": "On this opportunity",
+   "available": "Other active company contacts",
+   "loading": "Loading contacts…",
+   "empty": "No contacts",
+   "add": "Add to opportunity",
+   "remove": "Remove",
+   "removeHint": "Remove {{name}} from this opportunity? Their contact record will be kept.",
+   "chooseRole": "Choose a role for {{name}}",
+   "roleFor": "Opportunity role for {{name}}"
+  },
   "detail": {
    "moveCompany": "Change company",
    "moveCompanyHint": "Changing the company removes the previous company’s contacts from this opportunity.",
@@ -152,6 +163,8 @@
    "deleted": "deleted",
    "commented": "commented",
    "commentDeleted": "deleted a comment",
+   "contactAdded": "added an opportunity contact",
+   "contactRoleChanged": "changed an opportunity contact’s role",
    "contactRemoved": "removed an opportunity contact",
    "attachmentUploaded": "uploaded an attachment",
    "cascadeDeleted": "deleted along with its linked record",

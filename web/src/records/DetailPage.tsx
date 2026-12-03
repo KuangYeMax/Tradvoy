@@ -13,6 +13,7 @@ import { Activity, LoadMore } from "./activity";
 import { AddressRow, FieldRow, InfoCard } from "./aside";
 import { fieldOf, isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
 import { useInfiniteList, useList, useRecord, useRecordMutations, type Labels, type Row } from "./data";
+import { OpportunityContacts } from "./OpportunityContacts";
 import { RecordTable } from "./table";
 
 const TAB_ICON: Record<string, string> = {
@@ -157,7 +158,7 @@ function Related({ object, row, tab }: { object: RecordObject; row: Row; tab: "c
 function useTabCounts(object: RecordObject, row?: Row): Record<string, number | undefined> {
   const companyId = object === "companies" ? row?.id : (row?.companyId as string | undefined);
   const filter = companyId ? { companyId } : {};
-  const contacts = useList("contacts", { filter, pageSize: 1 }, !!companyId && ui[object].tabs.includes("contacts"));
+  const contacts = useList("contacts", { filter, pageSize: 1 }, !!companyId && object !== "opportunities" && ui[object].tabs.includes("contacts"));
   const opportunities = useList("opportunities", { filter, pageSize: 1 }, !!companyId && ui[object].tabs.includes("opportunities"));
   return { tasks: 0, mail: 0, attachments: 0, contacts: contacts.data?.meta.total, opportunities: opportunities.data?.meta.total };
 }
@@ -294,6 +295,8 @@ function DetailPage({ object, id }: { object: RecordObject; id: string }) {
                 <div className={N.d_feed}>
                   {tab === "activity" ? (
                     <Activity object={object} id={row.id} />
+                  ) : tab === "contacts" && object === "opportunities" ? (
+                    <OpportunityContacts id={row.id} />
                   ) : tab === "contacts" || tab === "opportunities" ? (
                     <Related object={object} row={row} tab={tab} />
                   ) : (
