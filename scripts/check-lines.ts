@@ -5,7 +5,7 @@ import { config } from "../server/config.ts";
 
 const LIMIT = 500;
 const ROOTS = ["server", "shared", "web/src", "scripts", "perf", "tests", "db/migrations"];
-const SKIP = [/\/locales\//, /\.gen\./, /^web\/src\/assets\//];
+const SKIP = [/\/locales\//, /\.gen\./, /^web\/src\/assets\//, /^web\/src\/styles\/extra\.css$/]; // extra.css：设计稿原型的补充样式，随设计稿原样引入
 const EXT = /\.(ts|tsx|sql|css)$/;
 
 function* walk(dir: string): Generator<string> {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { as, client, fixtures, j, login, type Client } from "./helpers.ts";
+import { as, bound, client, fixtures, j, login, type Client } from "./helpers.ts";
 
 const password = "RecoveryTest#2026";
 const tokenOf = (link: string) => link.split("/invite#")[1];
@@ -89,7 +89,7 @@ it("公司暂停时不接受原账号邀请；恢复后原邀请仍有效", asyn
   const { id, link } = await j<{ id: string; link: string }>(opened);
   const first = await client().post(acceptPath, { token: tokenOf(link), name: "新公司管理员", password });
   expect(first.status).toBe(200);
-  const a = client(first.headers.get("set-cookie")!.split(";")[0]);
+  const a = await bound(first.headers.get("set-cookie")!.split(";")[0]);
   const token = await invite(a, email);
   const change = (status: "disabled" | "active") => platform.post(`/v1/platform/tenants/${id}/status`, { status });
   expect((await change("disabled")).status).toBe(200);

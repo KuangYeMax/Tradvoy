@@ -66,6 +66,8 @@
                   "BUILTIN_PROTECTED",
                   "FIELD_LIMIT_REACHED",
                   "FIELD_NOT_DISABLED",
+                  "TENANT_UNBOUND",
+                  "TENANT_MISMATCH",
                   "FILE_TOO_LARGE",
                   "UPLOAD_TIMEOUT",
                   "PAYLOAD_TOO_LARGE",
@@ -582,6 +584,9 @@
           "roleKey": {
             "type": "string"
           },
+          "roleName": {
+            "type": "string"
+          },
           "createdAt": {
             "type": "string"
           },
@@ -594,6 +599,7 @@
           "email",
           "roleId",
           "roleKey",
+          "roleName",
           "createdAt",
           "expiresAt"
         ]
@@ -4783,6 +4789,23 @@
             },
             "required": false,
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name",
+                "joinedAt",
+                "-joinedAt"
+              ],
+              "default": "joinedAt",
+              "description": "排序：姓名 / 加入时间，前缀 - 为倒序"
+            },
+            "required": false,
+            "description": "排序：姓名 / 加入时间，前缀 - 为倒序",
+            "name": "sort",
             "in": "query"
           }
         ],

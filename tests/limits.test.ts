@@ -117,7 +117,7 @@ describe("请求体上限", () => {
     expect((await j<{ error: { code: string } }>(r1)).error.code).toBe("PAYLOAD_TOO_LARGE");
     const r2 = await app.request("/v1/attachments", {
       method: "POST",
-      headers: { cookie: boss.cookie, "content-type": "multipart/form-data; boundary=x", "content-length": String(21 * 1024 * 1024) },
+      headers: { ...boss.auth, "content-type": "multipart/form-data; boundary=x", "content-length": String(21 * 1024 * 1024) },
       body: "--x--",
     });
     expect(r2.status).toBe(413);

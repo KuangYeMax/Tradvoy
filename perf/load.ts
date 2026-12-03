@@ -63,8 +63,9 @@ try {
   });
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   if (!login.ok || !cookie) throw new Error(`合成账号登录失败：HTTP ${login.status}`);
+  const auth = { cookie, "x-tenant-id": ((await login.json()) as { tenant: { id: string } }).tenant.id };
   const get = async <T>(path: string) => {
-    const res = await fetch(BASE + path, { headers: { cookie }, redirect: "error", signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(BASE + path, { headers: auth, redirect: "error", signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`压测数据预检失败：HTTP ${res.status}`);
     return (await res.json()) as T;
   };
@@ -108,7 +109,7 @@ try {
           const res = await fetch(BASE + path, {
             method,
             body,
-            headers: { cookie, ...(method ? { "content-type": "application/json", origin: BASE } : {}) },
+            headers: { ...auth, ...(method ? { "content-type": "application/json", origin: BASE } : {}) },
             redirect: "error",
             signal: AbortSignal.timeout(10_000),
           });
@@ -167,7 +168,7 @@ try {
         url: BASE,
         connections: CONNECTIONS,
         duration: DURATION,
-        headers: { cookie },
+        headers: auth,
         requests: paths.map((path) => ({ method: "GET", path })),
       });
       const p95 = (r.latency as unknown as Record<string, number>).p95 ?? r.latency.p97_5;

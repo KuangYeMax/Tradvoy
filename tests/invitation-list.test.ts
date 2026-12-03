@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { admin, as, fixtures, j } from "./helpers.ts";
 
-type Page = { data: { id: string; email: string; expiresAt: string }[]; meta: { page: number; pageSize: number; total: number } };
+type Page = { data: { id: string; email: string; expiresAt: string; roleName: string }[]; meta: { page: number; pageSize: number; total: number } };
 
 describe("邀请列表", () => {
   it("分页不重不漏，不把其他公司的邀请计入总数；仍显示过期未撤销的邀请", async () => {
@@ -39,5 +39,17 @@ describe("邀请列表", () => {
     expect(results.map((r) => r.id)).not.toContain(revoked);
     expect((await a.get("/v1/invitations?pageSize=201")).status).toBe(400);
     expect((await (await as("a", "sales-representative")).get("/v1/invitations")).status).toBe(403);
+  });
+  it("待接受邀请返回本公司自定义角色的显示名，不依赖角色列表的页", async () => {
+    const boss = await as("a", "admin");
+    const role = await boss.post("/v1/roles", { key: "invite-name-regression", name: "邀请显示名", permissions: {} });
+    expect(role.status).toBe(201);
+    const { id: roleId } = await j<{ id: string }>(role);
+    const issued = await boss.post("/v1/invitations", { email: "role-name@invites.example", roleId });
+    expect(issued.status).toBe(201);
+    const { invitation } = await j<{ invitation: { id: string; roleName: string } }>(issued);
+    expect(invitation.roleName).toBe("邀请显示名");
+    const { data } = await j<Page>(await boss.get("/v1/invitations?pageSize=20"));
+    expect(data.find((row) => row.id === invitation.id)?.roleName).toBe("邀请显示名");
   });
 });

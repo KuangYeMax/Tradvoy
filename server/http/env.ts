@@ -12,6 +12,8 @@ export type Auth = {
   isPlatformAdmin: boolean;
   via: "session" | "apiKey";
   sessionHash?: string;
+  /** 网页请求头 X-Tenant-Id：页面所示的公司（已核对等于会话当前公司） */
+  boundTenant?: string;
   /** 适用于本人的启用中的数据规则（P-10）；inTenant 开头加载，管理员不加载 */
   rules?: DataRule[];
 };

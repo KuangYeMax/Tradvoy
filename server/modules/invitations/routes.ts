@@ -18,12 +18,13 @@ import type { Deps } from "../deps.ts";
 import { lockInvitationLifecycle } from "./lifecycle.ts";
 
 const tags = ["用户与角色"];
-const Invitation = z
+export const Invitation = z
   .object({
     id: z.string(),
     email: z.string(),
     roleId: z.string(),
     roleKey: z.string(),
+    roleName: z.string(),
     createdAt: z.string(),
     expiresAt: z.string(),
   })
@@ -67,6 +68,9 @@ const revoke = defineRoute({
   request: { params: IdParam },
   responses: { 200: json(Ok) },
 });
+export const InvitationPeek = z
+  .object({ tenantName: z.string(), email: z.string(), roleKey: z.string(), hasAccount: z.boolean(), requiresExistingPassword: z.boolean() })
+  .openapi("InvitationPeek");
 const peek = defineRoute({
   method: "post",
   path: "/v1/public/invitations/peek",
@@ -74,13 +78,7 @@ const peek = defineRoute({
   public: true,
   summary: "凭链接查看邀请",
   request: body(z.object({ token: Token })),
-  responses: {
-    200: json(
-      z
-        .object({ tenantName: z.string(), email: z.string(), roleKey: z.string(), hasAccount: z.boolean(), requiresExistingPassword: z.boolean() })
-        .openapi("InvitationPeek"),
-    ),
-  },
+  responses: { 200: json(InvitationPeek) },
 });
 const accept = defineRoute({
   method: "post",
@@ -106,16 +104,17 @@ async function issue(trx: Trx, tenantId: string, invitedBy: string, email: strin
     .values({ tenant_id: tenantId, email, role_id: roleId, token_hash: hash, invited_by: invitedBy, expires_at: sql<Date>`now() + interval '7 days'` })
     .returning(["id", "email", "role_id", "created_at", "expires_at"])
     .executeTakeFirstOrThrow();
-  const role = await trx.selectFrom("app.roles").select("key").where("id", "=", roleId).executeTakeFirstOrThrow();
-  return { invitation: shape({ ...row, role_key: role.key }), link: inviteLink(token) };
+  const role = await trx.selectFrom("app.roles").select(["key", "name"]).where("tenant_id", "=", tenantId).where("id", "=", roleId).executeTakeFirstOrThrow();
+  return { invitation: shape({ ...row, role_key: role.key, role_name: role.name }), link: inviteLink(token) };
 }
 
-function shape(r: { id: string; email: string; role_id: string; role_key: string; created_at: Date; expires_at: Date }) {
+function shape(r: { id: string; email: string; role_id: string; role_key: string; role_name: string; created_at: Date; expires_at: Date }) {
   return {
     id: r.id,
     email: r.email,
     roleId: r.role_id,
     roleKey: r.role_key,
+    roleName: r.role_name,
     createdAt: new Date(r.created_at).toISOString(),
     expiresAt: new Date(r.expires_at).toISOString(),
   };
@@ -133,7 +132,7 @@ export function invitationRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
         .where("i.revoked_at", "is", null);
       const rows = await pending
         .innerJoin("app.roles as r", (join) => join.onRef("r.tenant_id", "=", "i.tenant_id").onRef("r.id", "=", "i.role_id"))
-        .select(["i.id", "i.email", "i.role_id", "r.key as role_key", "i.created_at", "i.expires_at"])
+        .select(["i.id", "i.email", "i.role_id", "r.key as role_key", "r.name as role_name", "i.created_at", "i.expires_at"])
         .orderBy("i.created_at", "desc")
         .orderBy("i.id", "desc")
         .offset((page - 1) * pageSize)

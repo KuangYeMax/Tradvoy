@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { admin, as, client, fixtures, j, login } from "./helpers.ts";
+import { bound, admin, as, client, fixtures, j, login } from "./helpers.ts";
 
 type RolePage = { data: { id: string; key: string; builtin: boolean; memberCount: number }[]; meta: { page: number; pageSize: number; total: number } };
 
@@ -14,7 +14,7 @@ it("角色列表保留内置优先，按页聚合当前公司成员数", async (
     password: "Paging#2026",
   });
   expect(session.status).toBe(200);
-  const boss = client(session.headers.get("set-cookie")!.split(";")[0]);
+  const boss = await bound(session.headers.get("set-cookie")!.split(";")[0]);
   const inserted = await admin(async (db) => {
     const { rows } = await db.query<{ id: string }>(
       `INSERT INTO app.roles(tenant_id,id,key,name,created_at)

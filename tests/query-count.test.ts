@@ -18,10 +18,10 @@ describe("查询条数", () => {
     let n = 0;
     const counted = new Kysely<DB>({ dialect: new PostgresDialect({ pool }), log: (e) => void (e.level === "query" && n++) });
     const app = buildApp(counted);
-    const { cookie } = await login((await fixtures()).tenants.a.users.admin.email);
+    const { auth } = await login((await fixtures()).tenants.a.users.admin.email);
     const count = async (path: string) => {
       n = 0;
-      expect((await app.request(path, { headers: { cookie } })).status).toBe(200);
+      expect((await app.request(path, { headers: auth })).status).toBe(200);
       return n;
     };
     for (const object of ["leads", "opportunities", "companies"]) {

@@ -55,3 +55,8 @@ pnpm check                        # 提交前：lint、format、typecheck、行�
 - 中文 Conventional Commits：`feat: 线索转化一次提交`、`fix: 邮件匹配未走索引`、`perf:`、`docs:`、`test:`、`chore:`。
 - main 只通过 PR 合入，CI 不过不能合；每个里程碑一个分支（`m0-foundation`、`m1-...`），堆叠 PR 只用 merge 更新，不 force-push。
 - 密钥只放环境变量，`.env.example` 列出名字，不提交 `.env`。
+
+## 前端样式
+
+- 只用原版类名：结构类从 `web/src/ui/noco.gen.ts` 取；手写类名提交前跑 `pnpm check:classes`（Tailwind 生成不了、自有样式里也没有的会报错）；不引入原版的编译样式表，主题变量在 `web/src/styles/theme.css`。
+- 原版页面改动要附并排对照截图（`pnpm screenshots` + `scripts/design/side_by_side.py`）。

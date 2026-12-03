@@ -1,6 +1,6 @@
 // 平台管理员开通公司（MT-06）：新公司带出厂角色和选项、审批默认关；平台管理员看不到业务数据。
 import { describe, expect, it } from "vitest";
-import { admin, as, client, fixtures, j, login } from "./helpers.ts";
+import { admin, as, bound, client, fixtures, j, login } from "./helpers.ts";
 
 describe("平台开通公司（MT-01/MT-06）", () => {
   it("开通 → 第一个管理员接受邀请 → 新公司有三个内置角色、出厂选项、审批默认关，公司管理员能再邀请成员", async () => {
@@ -12,7 +12,7 @@ describe("平台开通公司（MT-01/MT-06）", () => {
     const listed = await j<{ data: { name: string; pendingAdminEmail: string | null }[] }>(await platform.get("/v1/platform/tenants"));
     expect(listed.data.find((t) => t.name === "深圳新开贸易")?.pendingAdminEmail).toBe("boss@newco.example");
     const accepted = await client().post("/v1/public/invitations/accept", { token: link.split("/invite#")[1], name: "新公司老板", password: "Boss#20260" });
-    const boss = client(accepted.headers.get("set-cookie")!.split(";")[0]);
+    const boss = await bound(accepted.headers.get("set-cookie")!.split(";")[0]);
     const tenant = await j<{ approvalsEnabled: boolean; currency: string }>(await boss.get("/v1/tenant"));
     expect(tenant).toMatchObject({ approvalsEnabled: false, currency: "USD" });
     const roles = await j<{ data: { key: string }[] }>(await boss.get("/v1/roles"));
@@ -103,7 +103,7 @@ describe("平台开通公司（MT-01/MT-06）", () => {
     const accepted = await accept();
     expect(accepted.status).toBe(200);
     expect(await j(accepted)).toMatchObject({ tenantId: id });
-    const member = client(accepted.headers.get("set-cookie")!.split(";")[0]);
+    const member = await bound(accepted.headers.get("set-cookie")!.split(";")[0]);
     expect((await member.get("/v1/tenant")).status).toBe(200);
   });
 
@@ -116,7 +116,7 @@ describe("平台开通公司（MT-01/MT-06）", () => {
       await platform.post("/v1/platform/tenants", { name: "将被停用的公司", adminEmail: "x@stop.example" }),
     );
     const acc = await client().post("/v1/public/invitations/accept", { token: created.link.split("/invite#")[1], name: "将停", password: "Stop#202600" });
-    const member = client(acc.headers.get("set-cookie")!.split(";")[0]);
+    const member = await bound(acc.headers.get("set-cookie")!.split(";")[0]);
     expect((await member.get("/v1/auth/me")).status).toBe(200);
     expect((await platform.post(`/v1/platform/tenants/${created.id}/status`, { status: "disabled" })).status).toBe(200);
     expect((await member.get("/v1/auth/me")).status).toBe(401);

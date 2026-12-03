@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { client, fixtures, j, login } from "./helpers.ts";
+import { bound, client, fixtures, j, login } from "./helpers.ts";
 
 it("邀请注册使用受邀公司的口令要求，拒绝后原邀请仍有效", async () => {
   const platform = await login((await fixtures()).platformAdmin.email);
@@ -13,7 +13,7 @@ it("邀请注册使用受邀公司的口令要求，拒绝后原邀请仍有效"
       password: "Bootstrap#2026",
     });
     expect(first.status).toBe(200);
-    return client(first.headers.get("set-cookie")!.split(";")[0]);
+    return bound(first.headers.get("set-cookie")!.split(";")[0]);
   };
   const a = await openCompany("较长口令规则测试公司", "strict-admin@invite.example");
   const b = await openCompany("默认口令规则测试公司", "default-admin@invite.example");

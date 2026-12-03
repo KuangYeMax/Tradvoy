@@ -10,37 +10,37 @@ select * from "app"."leads" where "deleted_at" is null and true order by "update
 ```
 
 ```
-Limit  (cost=0.30..8.26 rows=20 width=1169) (actual time=0.014..0.022 rows=20 loops=1)
+Limit  (cost=0.30..13.59 rows=20 width=1169) (actual time=0.018..0.025 rows=20 loops=1)
   Buffers: shared hit=4
-  ->  Index Scan using leads_recent on leads  (cost=0.30..3981.30 rows=10000 width=1169) (actual time=0.014..0.019 rows=20 loops=1)
+  ->  Index Scan using leads_recent on leads  (cost=0.30..6644.80 rows=10000 width=1169) (actual time=0.017..0.022 rows=20 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Buffers: shared hit=4
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.121 ms
-Execution Time: 0.035 ms
+Planning Time: 0.197 ms
+Execution Time: 0.042 ms
 ```
 
-## 线索列表第 1 页（1.52 ms）
+## 线索列表第 1 页（1.51 ms）
 
 ```sql
 select count(*) as "n" from "app"."leads" where "deleted_at" is null and true
 ```
 
 ```
-Aggregate  (cost=492.30..492.31 rows=1 width=8) (actual time=1.507..1.508 rows=1 loops=1)
-  Buffers: shared hit=74
-  ->  Index Only Scan using leads_recent on leads  (cost=0.30..467.30 rows=10000 width=0) (actual time=0.016..1.006 rows=10000 loops=1)
+Aggregate  (cost=604.30..604.31 rows=1 width=8) (actual time=1.500..1.500 rows=1 loops=1)
+  Buffers: shared hit=75
+  ->  Index Only Scan using leads_recent on leads  (cost=0.30..579.30 rows=10000 width=0) (actual time=0.012..1.002 rows=10000 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Heap Fetches: 0
-        Buffers: shared hit=74
+        Buffers: shared hit=75
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.112 ms
-Execution Time: 1.521 ms
+Planning Time: 0.104 ms
+Execution Time: 1.512 ms
 ```
 
-## 线索列表第 1 页（0.04 ms）
+## 线索列表第 1 页（0.28 ms）
 
 ```sql
 
@@ -50,139 +50,135 @@ Execution Time: 1.521 ms
 ```
 
 ```
-Append  (cost=0.00..13.94 rows=4 width=70) (actual time=0.014..0.027 rows=6 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.23 rows=2 width=59) (actual time=0.014..0.016 rows=3 loops=1)
-        Filter: ((id = ANY ('{2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,fcdde809-da04-48ac-86c7-0201f1afa292,5835a20f-cda9-4780-98d0-4f38b98301ef}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 4
-        Buffers: shared hit=2
+Append  (cost=8.56..32.17 rows=4 width=70) (actual time=0.236..0.254 rows=6 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.56..27.47 rows=2 width=59) (actual time=0.236..0.238 rows=3 loops=1)
+        Recheck Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.56 rows=3 width=0) (actual time=0.014..0.014 rows=3 loops=1)
+              Index Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.004 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.004..0.150 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.003..0.010 rows=3 loops=1)
-        Filter: ((id = ANY ('{f7f639e6-dfae-4355-b067-74dac871323b,c00e5ca1-5c30-4f72-81b3-4310b4f0c2b6,762e4642-fb35-46df-899d-fe02d349f5ed}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.005..0.014 rows=3 loops=1)
+        Filter: ((id = ANY ('{4f331763-be97-47ca-8222-2b3cacd81a47,e6caeadd-31cb-4f14-b80d-0fbc9b2c4eb8,e0238a04-ae84-488c-a56d-99157bc25154}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 99
         Buffers: shared hit=2
-Planning Time: 0.181 ms
-Execution Time: 0.045 ms
+Planning Time: 0.238 ms
+Execution Time: 0.279 ms
 ```
 
-## 成员候选（前 50 个）（0.05 ms）
+## 成员候选（前 50 个）（0.97 ms）
 
 ```sql
 select "u"."id", "u"."name", "m"."status" from "app"."memberships" as "m" inner join "app"."users" as "u" on "u"."id" = "m"."user_id" order by "u"."name", "u"."id" limit $1
 ```
 
 ```
-Limit  (cost=10.41..10.42 rows=2 width=34) (actual time=0.031..0.032 rows=3 loops=1)
-  Buffers: shared hit=3
-  ->  Sort  (cost=10.41..10.42 rows=2 width=34) (actual time=0.030..0.031 rows=3 loops=1)
+Limit  (cost=100.16..100.18 rows=6 width=34) (actual time=0.942..0.948 rows=51 loops=1)
+  Buffers: shared hit=917
+  ->  Sort  (cost=100.16..100.18 rows=6 width=34) (actual time=0.941..0.944 rows=51 loops=1)
         Sort Key: u.name, u.id
-        Sort Method: quicksort  Memory: 25kB
-        Buffers: shared hit=3
-        ->  Hash Join  (cost=1.17..10.40 rows=2 width=34) (actual time=0.020..0.024 rows=3 loops=1)
-              Hash Cond: (u.id = m.user_id)
-              Buffers: shared hit=3
-              ->  Seq Scan on users u  (cost=0.00..9.21 rows=4 width=27) (actual time=0.012..0.015 rows=3 loops=1)
+        Sort Method: top-N heapsort  Memory: 29kB
+        Buffers: shared hit=917
+        ->  Nested Loop  (cost=0.27..100.08 rows=6 width=34) (actual time=0.229..0.860 rows=303 loops=1)
+              Buffers: shared hit=917
+              ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=23) (actual time=0.005..0.179 rows=303 loops=1)
+                    Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                    Rows Removed by Filter: 3
+                    Buffers: shared hit=4
+              ->  Index Scan using users_pkey on users u  (cost=0.27..7.89 rows=1 width=27) (actual time=0.002..0.002 rows=1 loops=303)
+                    Index Cond: (id = m.user_id)
                     Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
-                    Rows Removed by Filter: 4
-                    Buffers: shared hit=2
+                    Buffers: shared hit=913
                     SubPlan 2
-                      ->  Seq Scan on memberships m_1  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.004 rows=3 loops=1)
+                      ->  Seq Scan on memberships m_1  (cost=0.00..4.54 rows=12 width=16) (actual time=0.003..0.136 rows=303 loops=1)
                             Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                             Rows Removed by Filter: 3
-                            Buffers: shared hit=1
-              ->  Hash  (cost=1.14..1.14 rows=3 width=23) (actual time=0.005..0.005 rows=3 loops=1)
-                    Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                    Buffers: shared hit=1
-                    ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=23) (actual time=0.001..0.004 rows=3 loops=1)
-                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
-                          Rows Removed by Filter: 3
-                          Buffers: shared hit=1
+                            Buffers: shared hit=4
 Planning:
-  Buffers: shared hit=8
-Planning Time: 0.215 ms
-Execution Time: 0.051 ms
+  Buffers: shared hit=16
+Planning Time: 0.284 ms
+Execution Time: 0.969 ms
 ```
 
-## 成员候选按姓名搜索（0.06 ms）
+## 成员候选按姓名搜索（1.15 ms）
 
 ```sql
 select "u"."id", "u"."name", "m"."status" from "app"."memberships" as "m" inner join "app"."users" as "u" on "u"."id" = "m"."user_id" where ("u"."name" ilike $1 or "u"."username" ilike $2 or "u"."email" ilike $3) order by "u"."name", "u"."id" limit $4
 ```
 
 ```
-Limit  (cost=10.46..10.47 rows=2 width=34) (actual time=0.034..0.036 rows=3 loops=1)
-  Buffers: shared hit=3
-  ->  Sort  (cost=10.46..10.47 rows=2 width=34) (actual time=0.034..0.035 rows=3 loops=1)
+Limit  (cost=100.25..100.27 rows=6 width=34) (actual time=1.120..1.123 rows=21 loops=1)
+  Buffers: shared hit=917
+  ->  Sort  (cost=100.25..100.27 rows=6 width=34) (actual time=1.120..1.121 rows=21 loops=1)
         Sort Key: u.name, u.id
-        Sort Method: quicksort  Memory: 25kB
-        Buffers: shared hit=3
-        ->  Hash Join  (cost=1.17..10.45 rows=2 width=34) (actual time=0.025..0.031 rows=3 loops=1)
-              Hash Cond: (u.id = m.user_id)
-              Buffers: shared hit=3
-              ->  Seq Scan on users u  (cost=0.00..9.26 rows=4 width=27) (actual time=0.018..0.022 rows=3 loops=1)
+        Sort Method: top-N heapsort  Memory: 27kB
+        Buffers: shared hit=917
+        ->  Nested Loop  (cost=0.27..100.17 rows=6 width=34) (actual time=0.207..1.055 rows=303 loops=1)
+              Buffers: shared hit=917
+              ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=23) (actual time=0.004..0.158 rows=303 loops=1)
+                    Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                    Rows Removed by Filter: 3
+                    Buffers: shared hit=4
+              ->  Index Scan using users_pkey on users u  (cost=0.27..7.90 rows=1 width=27) (actual time=0.003..0.003 rows=1 loops=303)
+                    Index Cond: (id = m.user_id)
                     Filter: (((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))) AND ((name ~~* '%a%'::text) OR (username ~~* '%a%'::citext) OR (email ~~* '%a%'::citext)))
-                    Rows Removed by Filter: 4
-                    Buffers: shared hit=2
+                    Buffers: shared hit=913
                     SubPlan 2
-                      ->  Seq Scan on memberships m_1  (cost=0.00..1.14 rows=3 width=16) (actual time=0.001..0.004 rows=3 loops=1)
+                      ->  Seq Scan on memberships m_1  (cost=0.00..4.54 rows=12 width=16) (actual time=0.002..0.136 rows=303 loops=1)
                             Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                             Rows Removed by Filter: 3
-                            Buffers: shared hit=1
-              ->  Hash  (cost=1.14..1.14 rows=3 width=23) (actual time=0.005..0.006 rows=3 loops=1)
-                    Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                    Buffers: shared hit=1
-                    ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=23) (actual time=0.002..0.004 rows=3 loops=1)
-                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
-                          Rows Removed by Filter: 3
-                          Buffers: shared hit=1
+                            Buffers: shared hit=4
 Planning:
-  Buffers: shared hit=8
-Planning Time: 0.183 ms
-Execution Time: 0.064 ms
+  Buffers: shared hit=16
+Planning Time: 0.222 ms
+Execution Time: 1.149 ms
 ```
 
-## 线索列表末页（2.54 ms）
+## 线索列表末页（2.76 ms）
 
 ```sql
 select * from "app"."leads" where "deleted_at" is null and true order by "updated_at" desc, "id" desc limit $1 offset $2
 ```
 
 ```
-Limit  (cost=3973.34..3981.30 rows=20 width=1169) (actual time=2.523..2.528 rows=20 loops=1)
-  Buffers: shared hit=965
-  ->  Index Scan using leads_recent on leads  (cost=0.30..3981.30 rows=10000 width=1169) (actual time=0.010..2.173 rows=10000 loops=1)
+Limit  (cost=6631.51..6644.80 rows=20 width=1169) (actual time=2.744..2.749 rows=20 loops=1)
+  Buffers: shared hit=966
+  ->  Index Scan using leads_recent on leads  (cost=0.30..6644.80 rows=10000 width=1169) (actual time=0.018..2.386 rows=10000 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
-        Buffers: shared hit=965
+        Buffers: shared hit=966
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.090 ms
-Execution Time: 2.540 ms
+Planning Time: 0.157 ms
+Execution Time: 2.764 ms
 ```
 
-## 线索列表末页（1.42 ms）
+## 线索列表末页（1.49 ms）
 
 ```sql
 select count(*) as "n" from "app"."leads" where "deleted_at" is null and true
 ```
 
 ```
-Aggregate  (cost=492.30..492.31 rows=1 width=8) (actual time=1.405..1.406 rows=1 loops=1)
-  Buffers: shared hit=74
-  ->  Index Only Scan using leads_recent on leads  (cost=0.30..467.30 rows=10000 width=0) (actual time=0.013..0.918 rows=10000 loops=1)
+Aggregate  (cost=604.30..604.31 rows=1 width=8) (actual time=1.482..1.482 rows=1 loops=1)
+  Buffers: shared hit=75
+  ->  Index Only Scan using leads_recent on leads  (cost=0.30..579.30 rows=10000 width=0) (actual time=0.009..0.969 rows=10000 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Heap Fetches: 0
-        Buffers: shared hit=74
+        Buffers: shared hit=75
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.089 ms
-Execution Time: 1.418 ms
+Planning Time: 0.082 ms
+Execution Time: 1.493 ms
 ```
 
-## 线索列表末页（0.04 ms）
+## 线索列表末页（0.31 ms）
 
 ```sql
 
@@ -192,54 +188,58 @@ Execution Time: 1.418 ms
 ```
 
 ```
-Append  (cost=0.00..13.94 rows=4 width=70) (actual time=0.014..0.028 rows=6 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.23 rows=2 width=59) (actual time=0.014..0.016 rows=3 loops=1)
-        Filter: ((id = ANY ('{fcdde809-da04-48ac-86c7-0201f1afa292,2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,5835a20f-cda9-4780-98d0-4f38b98301ef}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 4
-        Buffers: shared hit=2
+Append  (cost=8.56..32.17 rows=4 width=70) (actual time=0.270..0.286 rows=6 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.56..27.47 rows=2 width=59) (actual time=0.270..0.272 rows=3 loops=1)
+        Recheck Cond: (id = ANY ('{d06218f5-8ba5-4fa0-bbba-5142bce0b949,f29abed5-e35e-4988-9d76-c823f16a8b53,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.56 rows=3 width=0) (actual time=0.016..0.016 rows=3 loops=1)
+              Index Cond: (id = ANY ('{d06218f5-8ba5-4fa0-bbba-5142bce0b949,f29abed5-e35e-4988-9d76-c823f16a8b53,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.004 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.006..0.165 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.003..0.010 rows=3 loops=1)
-        Filter: ((id = ANY ('{762e4642-fb35-46df-899d-fe02d349f5ed,f7f639e6-dfae-4355-b067-74dac871323b,c00e5ca1-5c30-4f72-81b3-4310b4f0c2b6}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.005..0.012 rows=3 loops=1)
+        Filter: ((id = ANY ('{e0238a04-ae84-488c-a56d-99157bc25154,4f331763-be97-47ca-8222-2b3cacd81a47,e6caeadd-31cb-4f14-b80d-0fbc9b2c4eb8}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 99
         Buffers: shared hit=2
-Planning Time: 0.169 ms
-Execution Time: 0.044 ms
+Planning Time: 0.406 ms
+Execution Time: 0.309 ms
 ```
 
-## 线索名称搜索（6.03 ms）
+## 线索名称搜索（7.07 ms）
 
 ```sql
 select * from "app"."leads" where "deleted_at" is null and true and "name" ilike $1 order by "updated_at" desc, "id" desc limit $2 offset $3
 ```
 
 ```
-Limit  (cost=2090.31..2090.31 rows=1 width=1169) (actual time=6.009..6.012 rows=11 loops=1)
+Limit  (cost=2090.31..2090.31 rows=1 width=1169) (actual time=7.056..7.059 rows=11 loops=1)
   Buffers: shared hit=874
-  ->  Sort  (cost=2090.31..2090.31 rows=1 width=1169) (actual time=6.008..6.010 rows=11 loops=1)
+  ->  Sort  (cost=2090.31..2090.31 rows=1 width=1169) (actual time=7.055..7.057 rows=11 loops=1)
         Sort Key: updated_at DESC, id DESC
         Sort Method: quicksort  Memory: 36kB
         Buffers: shared hit=874
-        ->  Bitmap Heap Scan on leads  (cost=111.30..2090.30 rows=1 width=1169) (actual time=0.716..5.998 rows=11 loops=1)
+        ->  Bitmap Heap Scan on leads  (cost=111.30..2090.30 rows=1 width=1169) (actual time=1.008..7.047 rows=11 loops=1)
               Recheck Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
               Filter: ((deleted_at IS NULL) AND (name ~~* '%Lead 777%'::text))
               Rows Removed by Filter: 9989
               Heap Blocks: exact=865
               Buffers: shared hit=874
-              ->  Bitmap Index Scan on leads_creator  (cost=0.00..111.30 rows=10000 width=0) (actual time=0.196..0.196 rows=10000 loops=1)
+              ->  Bitmap Index Scan on leads_creator  (cost=0.00..111.30 rows=10000 width=0) (actual time=0.257..0.257 rows=10000 loops=1)
                     Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                     Buffers: shared hit=9
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.091 ms
-Execution Time: 6.027 ms
+Planning Time: 0.139 ms
+Execution Time: 7.074 ms
 ```
 
-## 线索名称搜索（0.04 ms）
+## 线索名称搜索（0.41 ms）
 
 ```sql
 
@@ -249,70 +249,74 @@ Execution Time: 6.027 ms
 ```
 
 ```
-Append  (cost=0.00..13.94 rows=4 width=70) (actual time=0.014..0.026 rows=6 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.23 rows=2 width=59) (actual time=0.013..0.016 rows=3 loops=1)
-        Filter: ((id = ANY ('{fcdde809-da04-48ac-86c7-0201f1afa292,2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,5835a20f-cda9-4780-98d0-4f38b98301ef}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 4
-        Buffers: shared hit=2
+Append  (cost=8.56..32.17 rows=4 width=70) (actual time=0.341..0.367 rows=6 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.56..27.47 rows=2 width=59) (actual time=0.341..0.344 rows=3 loops=1)
+        Recheck Cond: (id = ANY ('{d06218f5-8ba5-4fa0-bbba-5142bce0b949,f29abed5-e35e-4988-9d76-c823f16a8b53,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.56 rows=3 width=0) (actual time=0.012..0.012 rows=3 loops=1)
+              Index Cond: (id = ANY ('{d06218f5-8ba5-4fa0-bbba-5142bce0b949,f29abed5-e35e-4988-9d76-c823f16a8b53,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.004 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.005..0.226 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.003..0.009 rows=3 loops=1)
-        Filter: ((id = ANY ('{762e4642-fb35-46df-899d-fe02d349f5ed,f7f639e6-dfae-4355-b067-74dac871323b,c00e5ca1-5c30-4f72-81b3-4310b4f0c2b6}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.006..0.021 rows=3 loops=1)
+        Filter: ((id = ANY ('{e0238a04-ae84-488c-a56d-99157bc25154,4f331763-be97-47ca-8222-2b3cacd81a47,e6caeadd-31cb-4f14-b80d-0fbc9b2c4eb8}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 99
         Buffers: shared hit=2
-Planning Time: 0.174 ms
-Execution Time: 0.043 ms
+Planning Time: 0.263 ms
+Execution Time: 0.413 ms
 ```
 
-## 线索按自定义字段筛选（0.37 ms）
+## 线索按自定义字段筛选（0.60 ms）
 
 ```sql
 select * from "app"."leads" where "deleted_at" is null and true and custom @> $1::jsonb order by "updated_at" desc, "id" desc limit $2 offset $3
 ```
 
 ```
-Limit  (cost=0.30..801.50 rows=20 width=1169) (actual time=0.012..0.361 rows=20 loops=1)
-  Buffers: shared hit=90
-  ->  Index Scan using leads_recent on leads  (cost=0.30..4006.30 rows=100 width=1169) (actual time=0.012..0.359 rows=20 loops=1)
+Limit  (cost=0.30..1334.20 rows=20 width=1169) (actual time=0.020..0.588 rows=20 loops=1)
+  Buffers: shared hit=91
+  ->  Index Scan using leads_recent on leads  (cost=0.30..6669.80 rows=100 width=1169) (actual time=0.019..0.584 rows=20 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Filter: (custom @> '{"cf_perf0001": "v7"}'::jsonb)
         Rows Removed by Filter: 936
-        Buffers: shared hit=90
+        Buffers: shared hit=91
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.084 ms
-Execution Time: 0.370 ms
+Planning Time: 0.170 ms
+Execution Time: 0.604 ms
 ```
 
-## 线索按自定义字段筛选（4.27 ms）
+## 线索按自定义字段筛选（4.62 ms）
 
 ```sql
 select count(*) as "n" from "app"."leads" where "deleted_at" is null and true and custom @> $1::jsonb
 ```
 
 ```
-Aggregate  (cost=2090.57..2090.58 rows=1 width=8) (actual time=4.247..4.249 rows=1 loops=1)
+Aggregate  (cost=2090.57..2090.58 rows=1 width=8) (actual time=4.600..4.601 rows=1 loops=1)
   Buffers: shared hit=874
-  ->  Bitmap Heap Scan on leads  (cost=111.32..2090.32 rows=100 width=0) (actual time=0.381..4.231 rows=200 loops=1)
+  ->  Bitmap Heap Scan on leads  (cost=111.32..2090.32 rows=100 width=0) (actual time=0.381..4.579 rows=200 loops=1)
         Recheck Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Filter: ((deleted_at IS NULL) AND (custom @> '{"cf_perf0001": "v7"}'::jsonb))
         Rows Removed by Filter: 9800
         Heap Blocks: exact=865
         Buffers: shared hit=874
-        ->  Bitmap Index Scan on leads_creator  (cost=0.00..111.30 rows=10000 width=0) (actual time=0.275..0.275 rows=10000 loops=1)
+        ->  Bitmap Index Scan on leads_creator  (cost=0.00..111.30 rows=10000 width=0) (actual time=0.283..0.283 rows=10000 loops=1)
               Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
               Buffers: shared hit=9
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.120 ms
-Execution Time: 4.268 ms
+Planning Time: 0.125 ms
+Execution Time: 4.623 ms
 ```
 
-## 线索按自定义字段筛选（0.05 ms）
+## 线索按自定义字段筛选（0.22 ms）
 
 ```sql
 
@@ -322,23 +326,27 @@ Execution Time: 4.268 ms
 ```
 
 ```
-Append  (cost=0.00..13.94 rows=4 width=70) (actual time=0.016..0.029 rows=6 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.23 rows=2 width=59) (actual time=0.016..0.018 rows=3 loops=1)
-        Filter: ((id = ANY ('{fcdde809-da04-48ac-86c7-0201f1afa292,5835a20f-cda9-4780-98d0-4f38b98301ef,2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 4
-        Buffers: shared hit=2
+Append  (cost=8.56..32.17 rows=4 width=70) (actual time=0.186..0.200 rows=6 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.56..27.47 rows=2 width=59) (actual time=0.186..0.188 rows=3 loops=1)
+        Recheck Cond: (id = ANY ('{d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded,f29abed5-e35e-4988-9d76-c823f16a8b53}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.56 rows=3 width=0) (actual time=0.008..0.008 rows=3 loops=1)
+              Index Cond: (id = ANY ('{d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded,f29abed5-e35e-4988-9d76-c823f16a8b53}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.005 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.004..0.124 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.003..0.010 rows=3 loops=1)
-        Filter: ((id = ANY ('{762e4642-fb35-46df-899d-fe02d349f5ed,c00e5ca1-5c30-4f72-81b3-4310b4f0c2b6,f7f639e6-dfae-4355-b067-74dac871323b}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.004..0.011 rows=3 loops=1)
+        Filter: ((id = ANY ('{e0238a04-ae84-488c-a56d-99157bc25154,e6caeadd-31cb-4f14-b80d-0fbc9b2c4eb8,4f331763-be97-47ca-8222-2b3cacd81a47}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 99
         Buffers: shared hit=2
-Planning Time: 0.248 ms
-Execution Time: 0.048 ms
+Planning Time: 0.194 ms
+Execution Time: 0.217 ms
 ```
 
 ## 线索按来源筛选 + 名称排序（0.04 ms）
@@ -348,44 +356,44 @@ select * from "app"."leads" where "deleted_at" is null and true and "source" in 
 ```
 
 ```
-Limit  (cost=0.42..17.60 rows=20 width=1169) (actual time=0.015..0.028 rows=20 loops=1)
+Limit  (cost=0.42..27.80 rows=20 width=1169) (actual time=0.017..0.029 rows=20 loops=1)
   Buffers: shared hit=16
-  ->  Index Scan using leads_by_name on leads  (cost=0.42..4294.42 rows=5000 width=1169) (actual time=0.014..0.026 rows=20 loops=1)
+  ->  Index Scan using leads_by_name on leads  (cost=0.42..6845.92 rows=5000 width=1169) (actual time=0.017..0.027 rows=20 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Filter: (source = ANY ('{website,ai}'::text[]))
         Rows Removed by Filter: 21
         Buffers: shared hit=16
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.126 ms
+Planning Time: 0.134 ms
 Execution Time: 0.040 ms
 ```
 
-## 线索按来源筛选 + 名称排序（3.67 ms）
+## 线索按来源筛选 + 名称排序（3.50 ms）
 
 ```sql
 select count(*) as "n" from "app"."leads" where "deleted_at" is null and true and "source" in ($1, $2)
 ```
 
 ```
-Aggregate  (cost=2104.05..2104.06 rows=1 width=8) (actual time=3.653..3.653 rows=1 loops=1)
+Aggregate  (cost=2104.05..2104.06 rows=1 width=8) (actual time=3.481..3.482 rows=1 loops=1)
   Buffers: shared hit=874
-  ->  Bitmap Heap Scan on leads  (cost=112.55..2091.55 rows=5000 width=0) (actual time=0.250..3.400 rows=5000 loops=1)
+  ->  Bitmap Heap Scan on leads  (cost=112.55..2091.55 rows=5000 width=0) (actual time=0.280..3.178 rows=5000 loops=1)
         Recheck Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Filter: ((deleted_at IS NULL) AND (source = ANY ('{website,ai}'::text[])))
         Rows Removed by Filter: 5000
         Heap Blocks: exact=865
         Buffers: shared hit=874
-        ->  Bitmap Index Scan on leads_creator  (cost=0.00..111.30 rows=10000 width=0) (actual time=0.169..0.169 rows=10000 loops=1)
+        ->  Bitmap Index Scan on leads_creator  (cost=0.00..111.30 rows=10000 width=0) (actual time=0.183..0.183 rows=10000 loops=1)
               Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
               Buffers: shared hit=9
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.069 ms
-Execution Time: 3.667 ms
+Planning Time: 0.102 ms
+Execution Time: 3.499 ms
 ```
 
-## 线索按来源筛选 + 名称排序（0.04 ms）
+## 线索按来源筛选 + 名称排序（0.23 ms）
 
 ```sql
 
@@ -395,68 +403,72 @@ Execution Time: 3.667 ms
 ```
 
 ```
-Append  (cost=0.00..13.94 rows=4 width=70) (actual time=0.014..0.027 rows=6 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.23 rows=2 width=59) (actual time=0.014..0.016 rows=3 loops=1)
-        Filter: ((id = ANY ('{2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,fcdde809-da04-48ac-86c7-0201f1afa292,5835a20f-cda9-4780-98d0-4f38b98301ef}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 4
-        Buffers: shared hit=2
+Append  (cost=8.56..32.17 rows=4 width=70) (actual time=0.200..0.214 rows=6 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.56..27.47 rows=2 width=59) (actual time=0.200..0.202 rows=3 loops=1)
+        Recheck Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.56 rows=3 width=0) (actual time=0.010..0.010 rows=3 loops=1)
+              Index Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.004 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.004..0.131 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.003..0.009 rows=3 loops=1)
-        Filter: ((id = ANY ('{f7f639e6-dfae-4355-b067-74dac871323b,c00e5ca1-5c30-4f72-81b3-4310b4f0c2b6,762e4642-fb35-46df-899d-fe02d349f5ed}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.004..0.010 rows=3 loops=1)
+        Filter: ((id = ANY ('{4f331763-be97-47ca-8222-2b3cacd81a47,e6caeadd-31cb-4f14-b80d-0fbc9b2c4eb8,e0238a04-ae84-488c-a56d-99157bc25154}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 99
         Buffers: shared hit=2
-Planning Time: 0.177 ms
-Execution Time: 0.044 ms
+Planning Time: 0.228 ms
+Execution Time: 0.232 ms
 ```
 
-## 我负责的线索（0.05 ms）
+## 我负责的线索（0.04 ms）
 
 ```sql
 select * from "app"."leads" where "deleted_at" is null and true and "owner_id" = $1 order by "updated_at" desc, "id" desc limit $2 offset $3
 ```
 
 ```
-Limit  (cost=1.73..28.54 rows=20 width=1169) (actual time=0.031..0.034 rows=20 loops=1)
+Limit  (cost=2.84..51.76 rows=20 width=1169) (actual time=0.029..0.031 rows=20 loops=1)
   Buffers: shared hit=9
-  ->  Incremental Sort  (cost=1.73..2236.78 rows=1667 width=1169) (actual time=0.030..0.032 rows=20 loops=1)
+  ->  Incremental Sort  (cost=2.84..4080.78 rows=1667 width=1169) (actual time=0.028..0.029 rows=20 loops=1)
         Sort Key: updated_at DESC, id DESC
         Presorted Key: updated_at
         Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 45kB  Peak Memory: 45kB
         Buffers: shared hit=9
-        ->  Index Scan using leads_owner on leads  (cost=0.42..2161.76 rows=1667 width=1169) (actual time=0.012..0.017 rows=21 loops=1)
-              Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (owner_id = '2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e'::uuid))
+        ->  Index Scan using leads_owner on leads  (cost=0.42..4005.76 rows=1667 width=1169) (actual time=0.013..0.017 rows=21 loops=1)
+              Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (owner_id = 'f29abed5-e35e-4988-9d76-c823f16a8b53'::uuid))
               Buffers: shared hit=9
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.100 ms
-Execution Time: 0.046 ms
+Planning Time: 0.145 ms
+Execution Time: 0.044 ms
 ```
 
-## 我负责的线索（0.55 ms）
+## 我负责的线索（0.61 ms）
 
 ```sql
 select count(*) as "n" from "app"."leads" where "deleted_at" is null and true and "owner_id" = $1
 ```
 
 ```
-Aggregate  (cost=113.93..113.94 rows=1 width=8) (actual time=0.535..0.536 rows=1 loops=1)
-  Buffers: shared hit=45
-  ->  Index Only Scan using leads_owner on leads  (cost=0.42..109.76 rows=1667 width=0) (actual time=0.011..0.368 rows=3334 loops=1)
-        Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (owner_id = '2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e'::uuid))
+Aggregate  (cost=121.93..121.94 rows=1 width=8) (actual time=0.591..0.591 rows=1 loops=1)
+  Buffers: shared hit=28
+  ->  Index Only Scan using leads_owner on leads  (cost=0.42..117.76 rows=1667 width=0) (actual time=0.011..0.396 rows=3334 loops=1)
+        Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (owner_id = 'f29abed5-e35e-4988-9d76-c823f16a8b53'::uuid))
         Heap Fetches: 0
-        Buffers: shared hit=45
+        Buffers: shared hit=28
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.096 ms
-Execution Time: 0.546 ms
+Planning Time: 0.101 ms
+Execution Time: 0.608 ms
 ```
 
-## 我负责的线索（0.05 ms）
+## 我负责的线索（0.22 ms）
 
 ```sql
 
@@ -466,63 +478,67 @@ Execution Time: 0.546 ms
 ```
 
 ```
-Append  (cost=0.00..13.66 rows=2 width=70) (actual time=0.019..0.030 rows=3 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.22 rows=1 width=59) (actual time=0.019..0.020 rows=2 loops=1)
-        Filter: ((id = ANY ('{2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,fcdde809-da04-48ac-86c7-0201f1afa292}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 5
-        Buffers: shared hit=2
+Append  (cost=8.55..26.44 rows=2 width=70) (actual time=0.188..0.198 rows=3 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.55..22.00 rows=1 width=59) (actual time=0.188..0.189 rows=2 loops=1)
+        Recheck Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.54 rows=2 width=0) (actual time=0.007..0.007 rows=2 loops=1)
+              Index Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.006 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.004..0.122 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.004..0.009 rows=1 loops=1)
-        Filter: ((id = ANY ('{f7f639e6-dfae-4355-b067-74dac871323b}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.004..0.008 rows=1 loops=1)
+        Filter: ((id = ANY ('{4f331763-be97-47ca-8222-2b3cacd81a47}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 101
         Buffers: shared hit=2
-Planning Time: 0.228 ms
-Execution Time: 0.052 ms
+Planning Time: 0.173 ms
+Execution Time: 0.216 ms
 ```
 
-## 商机列表（0.03 ms）
+## 商机列表（0.04 ms）
 
 ```sql
 select * from "app"."opportunities" where "deleted_at" is null and true order by "updated_at" desc, "id" desc limit $1 offset $2
 ```
 
 ```
-Limit  (cost=0.42..0.58 rows=1 width=288) (actual time=0.017..0.018 rows=1 loops=1)
+Limit  (cost=0.42..0.66 rows=1 width=288) (actual time=0.023..0.023 rows=1 loops=1)
   Buffers: shared hit=4
-  ->  Index Scan using opportunities_recent on opportunities  (cost=0.42..3002.83 rows=19980 width=288) (actual time=0.017..0.017 rows=1 loops=1)
+  ->  Index Scan using opportunities_recent on opportunities  (cost=0.42..4649.49 rows=19993 width=288) (actual time=0.022..0.022 rows=1 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Buffers: shared hit=4
 Planning:
   Buffers: shared hit=3
-Planning Time: 0.131 ms
-Execution Time: 0.029 ms
+Planning Time: 0.155 ms
+Execution Time: 0.043 ms
 ```
 
-## 商机列表（3.39 ms）
+## 商机列表（3.37 ms）
 
 ```sql
 select count(*) as "n" from "app"."opportunities" where "deleted_at" is null and true
 ```
 
 ```
-Aggregate  (cost=587.90..587.91 rows=1 width=8) (actual time=3.381..3.381 rows=1 loops=1)
-  Buffers: shared hit=47
-  ->  Index Only Scan using opportunities_company on opportunities  (cost=0.30..537.95 rows=19980 width=0) (actual time=0.017..2.043 rows=20000 loops=1)
+Aggregate  (cost=588.16..588.17 rows=1 width=8) (actual time=3.346..3.347 rows=1 loops=1)
+  Buffers: shared hit=46
+  ->  Index Only Scan using opportunities_company on opportunities  (cost=0.30..538.18 rows=19993 width=0) (actual time=0.017..2.020 rows=20000 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Heap Fetches: 0
-        Buffers: shared hit=47
+        Buffers: shared hit=46
 Planning:
   Buffers: shared hit=3
-Planning Time: 0.077 ms
-Execution Time: 3.393 ms
+Planning Time: 0.135 ms
+Execution Time: 3.367 ms
 ```
 
-## 商机列表（0.05 ms）
+## 商机列表（0.26 ms）
 
 ```sql
 
@@ -532,23 +548,27 @@ Execution Time: 3.393 ms
 ```
 
 ```
-Append  (cost=0.00..13.66 rows=2 width=70) (actual time=0.017..0.031 rows=3 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.22 rows=1 width=59) (actual time=0.016..0.018 rows=2 loops=1)
-        Filter: ((id = ANY ('{2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,fcdde809-da04-48ac-86c7-0201f1afa292}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 5
-        Buffers: shared hit=2
+Append  (cost=8.55..26.44 rows=2 width=70) (actual time=0.230..0.242 rows=3 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.55..22.00 rows=1 width=59) (actual time=0.230..0.232 rows=2 loops=1)
+        Recheck Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.54 rows=2 width=0) (actual time=0.014..0.014 rows=2 loops=1)
+              Index Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.006 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.005..0.141 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.005..0.011 rows=1 loops=1)
-        Filter: ((id = ANY ('{79d20672-4963-4da6-af50-ff64572c5405}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.005..0.010 rows=1 loops=1)
+        Filter: ((id = ANY ('{9beb3cee-9bef-48ed-8717-7b99ef85137a}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 101
         Buffers: shared hit=2
-Planning Time: 0.220 ms
-Execution Time: 0.051 ms
+Planning Time: 0.221 ms
+Execution Time: 0.263 ms
 ```
 
 ## 商机列表（0.02 ms）
@@ -558,59 +578,59 @@ select "id", "name" from "app"."companies" where "id" in ($1) and "deleted_at" i
 ```
 
 ```
-Index Scan using companies_pkey on companies  (cost=0.28..8.31 rows=1 width=33) (actual time=0.011..0.012 rows=1 loops=1)
-  Index Cond: (id = '6d6be196-e0ef-4c1f-bc97-3de2bcd28e3a'::uuid)
+Index Scan using companies_pkey on companies  (cost=0.28..8.31 rows=1 width=33) (actual time=0.010..0.010 rows=1 loops=1)
+  Index Cond: (id = '45c6b6b6-7626-4d95-b90f-ba29507ef568'::uuid)
   Filter: ((deleted_at IS NULL) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
   Buffers: shared hit=3
 Planning:
   Buffers: shared hit=2
-Planning Time: 0.102 ms
-Execution Time: 0.019 ms
+Planning Time: 0.111 ms
+Execution Time: 0.016 ms
 ```
 
-## 商机按阶段筛选（0.05 ms）
+## 商机按阶段筛选（0.04 ms）
 
 ```sql
 select * from "app"."opportunities" where "deleted_at" is null and true and "stage_id" = $1 order by "updated_at" desc, "id" desc limit $2 offset $3
 ```
 
 ```
-Limit  (cost=1.47..23.09 rows=20 width=288) (actual time=0.034..0.038 rows=20 loops=1)
+Limit  (cost=2.38..42.23 rows=20 width=288) (actual time=0.030..0.033 rows=20 loops=1)
   Buffers: shared hit=6
-  ->  Incremental Sort  (cost=1.47..1791.38 rows=1656 width=288) (actual time=0.034..0.035 rows=20 loops=1)
+  ->  Incremental Sort  (cost=2.38..3309.59 rows=1660 width=288) (actual time=0.030..0.031 rows=20 loops=1)
         Sort Key: updated_at DESC, id DESC
         Presorted Key: updated_at
         Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
         Buffers: shared hit=6
-        ->  Index Scan using opportunities_stage on opportunities  (cost=0.42..1716.86 rows=1656 width=288) (actual time=0.014..0.021 rows=21 loops=1)
-              Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (stage_id = '79d20672-4963-4da6-af50-ff64572c5405'::uuid))
+        ->  Index Scan using opportunities_stage on opportunities  (cost=0.42..3234.89 rows=1660 width=288) (actual time=0.011..0.017 rows=21 loops=1)
+              Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (stage_id = '9beb3cee-9bef-48ed-8717-7b99ef85137a'::uuid))
               Buffers: shared hit=6
 Planning:
   Buffers: shared hit=3
-Planning Time: 0.130 ms
-Execution Time: 0.053 ms
+Planning Time: 0.096 ms
+Execution Time: 0.044 ms
 ```
 
-## 商机按阶段筛选（0.73 ms）
+## 商机按阶段筛选（0.57 ms）
 
 ```sql
 select count(*) as "n" from "app"."opportunities" where "deleted_at" is null and true and "stage_id" = $1
 ```
 
 ```
-Aggregate  (cost=113.69..113.70 rows=1 width=8) (actual time=0.720..0.721 rows=1 loops=1)
+Aggregate  (cost=121.78..121.79 rows=1 width=8) (actual time=0.556..0.556 rows=1 loops=1)
   Buffers: shared hit=46
-  ->  Index Only Scan using opportunities_stage on opportunities  (cost=0.42..109.55 rows=1656 width=0) (actual time=0.010..0.499 rows=3334 loops=1)
-        Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (stage_id = '79d20672-4963-4da6-af50-ff64572c5405'::uuid))
+  ->  Index Only Scan using opportunities_stage on opportunities  (cost=0.42..117.63 rows=1660 width=0) (actual time=0.008..0.383 rows=3334 loops=1)
+        Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (stage_id = '9beb3cee-9bef-48ed-8717-7b99ef85137a'::uuid))
         Heap Fetches: 0
         Buffers: shared hit=46
 Planning:
   Buffers: shared hit=3
-Planning Time: 0.088 ms
-Execution Time: 0.733 ms
+Planning Time: 0.066 ms
+Execution Time: 0.569 ms
 ```
 
-## 商机按阶段筛选（0.05 ms）
+## 商机按阶段筛选（0.22 ms）
 
 ```sql
 
@@ -620,80 +640,88 @@ Execution Time: 0.733 ms
 ```
 
 ```
-Append  (cost=0.00..13.66 rows=2 width=70) (actual time=0.015..0.029 rows=3 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.22 rows=1 width=59) (actual time=0.015..0.017 rows=2 loops=1)
-        Filter: ((id = ANY ('{2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,fcdde809-da04-48ac-86c7-0201f1afa292}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 5
-        Buffers: shared hit=2
+Append  (cost=8.55..26.44 rows=2 width=70) (actual time=0.191..0.201 rows=3 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.55..22.00 rows=1 width=59) (actual time=0.191..0.192 rows=2 loops=1)
+        Recheck Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.54 rows=2 width=0) (actual time=0.006..0.006 rows=2 loops=1)
+              Index Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.006 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.004..0.130 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.004..0.011 rows=1 loops=1)
-        Filter: ((id = ANY ('{79d20672-4963-4da6-af50-ff64572c5405}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.003..0.008 rows=1 loops=1)
+        Filter: ((id = ANY ('{9beb3cee-9bef-48ed-8717-7b99ef85137a}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 101
         Buffers: shared hit=2
-Planning Time: 0.208 ms
-Execution Time: 0.048 ms
+Planning Time: 0.160 ms
+Execution Time: 0.217 ms
 ```
 
-## 商机按阶段筛选（0.10 ms）
+## 商机按阶段筛选（0.09 ms）
 
 ```sql
 select "id", "name" from "app"."companies" where "id" in ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) and "deleted_at" is null
 ```
 
 ```
-Index Scan using companies_tenant_id_id_key on companies  (cost=0.29..84.83 rows=10 width=33) (actual time=0.019..0.085 rows=20 loops=1)
-  Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (id = ANY ('{6d6be196-e0ef-4c1f-bc97-3de2bcd28e3a,94d83c45-a991-4e2e-9347-8de647506fa8,0e07cd65-4524-42fc-88a9-0cc83f190bc1,135de12d-d2ba-434b-b3ab-e063eeaa6c0d,d6d85e94-e6ee-440b-8f1b-55d83d0ce0db,0ab12a1b-76dd-40fc-9539-7f25eba01f52,86d1c8ec-f076-4d2a-a7d9-8663abd8f71d,b47d8482-39d5-4737-83b6-47539e0eda0f,61f53cce-3b74-425f-9bb0-674dbd60cbba,d93d8dcb-8d2e-44b2-a4ee-c2206f6b640b,a0257540-b8e2-498b-9b45-5a39d310ba41,8baaad01-d0d7-4c94-8804-ce7b044fe9b8,667070f4-ba3d-47d2-98a6-656d1d213b88,334aca3e-c11a-4490-94a3-9b11a4ff810d,71660f2a-dcbe-4df9-a805-514c40050a09,4132ca1d-4534-49b3-86bc-e30ec26efdd1,3bd39e8c-c38a-494a-8eb5-ee360c87bd60,05e65a41-a7da-4164-a2e1-20641a87c58d,435d44ba-72c7-43ac-9dda-9f18eed6290b,7d8aee7f-ee2c-4f0f-950e-3ea76bbfb859}'::uuid[])))
+Bitmap Heap Scan on companies  (cost=65.03..97.38 rows=10 width=33) (actual time=0.061..0.070 rows=20 loops=1)
+  Recheck Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (id = ANY ('{45c6b6b6-7626-4d95-b90f-ba29507ef568,5b5ebb03-51fc-41e2-a488-6b92f7bdc06e,754edbe6-d4c4-4599-88ca-66d58e0341ea,aef3a3b3-44f0-4523-ad7e-e2134b6cdbb5,dd95892d-6196-41b0-b6a4-f50c73412392,60bc86b2-a446-4ab9-8cf2-9d07b6168413,3c4a99fd-41f8-496a-b18d-edd7c09e1dec,b10ec625-e069-4de3-b872-29feab71eaf6,a6f30108-8437-4e73-bf30-0756af72abac,c1dde999-30d5-46f2-bfcb-11565ad4c9e7,d750a709-8ce4-47ba-ad4d-b8698388e0eb,9dcb9196-180b-4886-ac11-a7b4dbedd9e5,8a80eebf-5f65-4f92-92b1-ba3bf50fd6cc,60505de9-35af-461e-b868-33489af934a0,fde9a9eb-705a-4e3c-8981-9487c1712697,9468bfa6-30bd-4480-8e17-af034b068b2f,4aae7551-1a36-48ef-bd52-4f5d37beda5e,5ed8738a-c654-4e54-8323-a37e81127bcc,d9b74535-2f4d-4567-bd5d-d4e34ec9a7ba,6dae2e0f-662c-4e5c-8800-7a1b82dcff2c}'::uuid[])))
   Filter: (deleted_at IS NULL)
-  Buffers: shared hit=37
+  Heap Blocks: exact=3
+  Buffers: shared hit=26
+  ->  Bitmap Index Scan on companies_tenant_id_id_key  (cost=0.00..64.98 rows=10 width=0) (actual time=0.055..0.055 rows=20 loops=1)
+        Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (id = ANY ('{45c6b6b6-7626-4d95-b90f-ba29507ef568,5b5ebb03-51fc-41e2-a488-6b92f7bdc06e,754edbe6-d4c4-4599-88ca-66d58e0341ea,aef3a3b3-44f0-4523-ad7e-e2134b6cdbb5,dd95892d-6196-41b0-b6a4-f50c73412392,60bc86b2-a446-4ab9-8cf2-9d07b6168413,3c4a99fd-41f8-496a-b18d-edd7c09e1dec,b10ec625-e069-4de3-b872-29feab71eaf6,a6f30108-8437-4e73-bf30-0756af72abac,c1dde999-30d5-46f2-bfcb-11565ad4c9e7,d750a709-8ce4-47ba-ad4d-b8698388e0eb,9dcb9196-180b-4886-ac11-a7b4dbedd9e5,8a80eebf-5f65-4f92-92b1-ba3bf50fd6cc,60505de9-35af-461e-b868-33489af934a0,fde9a9eb-705a-4e3c-8981-9487c1712697,9468bfa6-30bd-4480-8e17-af034b068b2f,4aae7551-1a36-48ef-bd52-4f5d37beda5e,5ed8738a-c654-4e54-8323-a37e81127bcc,d9b74535-2f4d-4567-bd5d-d4e34ec9a7ba,6dae2e0f-662c-4e5c-8800-7a1b82dcff2c}'::uuid[])))
+        Buffers: shared hit=23
 Planning:
   Buffers: shared hit=2
-Planning Time: 0.158 ms
-Execution Time: 0.096 ms
+Planning Time: 0.111 ms
+Execution Time: 0.085 ms
 ```
 
-## 公司列表（0.03 ms）
+## 公司列表（0.02 ms）
 
 ```sql
 select * from "app"."companies" where "deleted_at" is null and true order by "updated_at" desc, "id" desc limit $1 offset $2
 ```
 
 ```
-Limit  (cost=0.29..3.21 rows=20 width=499) (actual time=0.013..0.019 rows=20 loops=1)
+Limit  (cost=0.29..4.84 rows=20 width=499) (actual time=0.009..0.013 rows=20 loops=1)
   Buffers: shared hit=3
-  ->  Index Scan using companies_recent on companies  (cost=0.29..437.23 rows=3000 width=499) (actual time=0.013..0.016 rows=20 loops=1)
+  ->  Index Scan using companies_recent on companies  (cost=0.29..682.90 rows=3000 width=499) (actual time=0.009..0.011 rows=20 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Buffers: shared hit=3
 Planning:
   Buffers: shared hit=2
-Planning Time: 0.100 ms
-Execution Time: 0.031 ms
+Planning Time: 0.079 ms
+Execution Time: 0.022 ms
 ```
 
-## 公司列表（0.47 ms）
+## 公司列表（0.45 ms）
 
 ```sql
 select count(*) as "n" from "app"."companies" where "deleted_at" is null and true
 ```
 
 ```
-Aggregate  (cost=152.29..152.30 rows=1 width=8) (actual time=0.458..0.459 rows=1 loops=1)
-  Buffers: shared hit=24
-  ->  Index Only Scan using companies_recent on companies  (cost=0.29..144.79 rows=3000 width=0) (actual time=0.017..0.303 rows=3000 loops=1)
+Aggregate  (cost=188.29..188.30 rows=1 width=8) (actual time=0.440..0.440 rows=1 loops=1)
+  Buffers: shared hit=25
+  ->  Index Only Scan using companies_recent on companies  (cost=0.29..180.79 rows=3000 width=0) (actual time=0.006..0.297 rows=3000 loops=1)
         Index Cond: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
         Heap Fetches: 0
-        Buffers: shared hit=24
+        Buffers: shared hit=25
 Planning:
   Buffers: shared hit=2
-Planning Time: 0.120 ms
-Execution Time: 0.472 ms
+Planning Time: 0.046 ms
+Execution Time: 0.449 ms
 ```
 
-## 公司列表（0.04 ms）
+## 公司列表（0.25 ms）
 
 ```sql
 
@@ -703,43 +731,47 @@ Execution Time: 0.472 ms
 ```
 
 ```
-Append  (cost=0.00..13.94 rows=4 width=70) (actual time=0.015..0.027 rows=6 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.23 rows=2 width=59) (actual time=0.014..0.016 rows=3 loops=1)
-        Filter: ((id = ANY ('{2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,fcdde809-da04-48ac-86c7-0201f1afa292,5835a20f-cda9-4780-98d0-4f38b98301ef}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 4
-        Buffers: shared hit=2
+Append  (cost=8.56..32.17 rows=4 width=70) (actual time=0.219..0.232 rows=6 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.56..27.47 rows=2 width=59) (actual time=0.218..0.221 rows=3 loops=1)
+        Recheck Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.56 rows=3 width=0) (actual time=0.006..0.006 rows=3 loops=1)
+              Index Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949,d22a9c44-4e18-4fc3-a125-6537874bdded}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.005 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.004..0.145 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.003..0.010 rows=3 loops=1)
-        Filter: ((id = ANY ('{aae8712b-7c28-45ab-be36-dfc2668f59f4,f06dc974-1906-476f-8ccf-b4a2a9eb5be2,a78a0a55-c6e3-44e0-addc-30d06d511c46}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.68 rows=2 width=80) (actual time=0.004..0.010 rows=3 loops=1)
+        Filter: ((id = ANY ('{dfe0910a-6f34-491f-ab2e-aeef7476c874,83fc0e78-523e-4c4b-a9d7-3f2b3295e4e6,692bf971-6fc9-4580-91b8-6c2de5ddb9f1}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 99
         Buffers: shared hit=2
-Planning Time: 0.171 ms
-Execution Time: 0.043 ms
+Planning Time: 0.147 ms
+Execution Time: 0.250 ms
 ```
 
-## 线索详情（0.02 ms）
+## 线索详情（0.01 ms）
 
 ```sql
 select * from "app"."leads" where "id" = $1 and "deleted_at" is null and true
 ```
 
 ```
-Index Scan using leads_pkey on leads  (cost=0.29..8.32 rows=1 width=1169) (actual time=0.010..0.010 rows=1 loops=1)
-  Index Cond: (id = '4bba1fc5-0375-44a9-a208-f119b5f7c179'::uuid)
+Index Scan using leads_pkey on leads  (cost=0.29..8.32 rows=1 width=1169) (actual time=0.008..0.008 rows=1 loops=1)
+  Index Cond: (id = 'dbdad013-1f43-474e-8c9a-0811c272f970'::uuid)
   Filter: ((deleted_at IS NULL) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
   Buffers: shared hit=3
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.080 ms
-Execution Time: 0.017 ms
+Planning Time: 0.078 ms
+Execution Time: 0.014 ms
 ```
 
-## 线索详情（0.03 ms）
+## 线索详情（0.20 ms）
 
 ```sql
 
@@ -749,23 +781,27 @@ Execution Time: 0.017 ms
 ```
 
 ```
-Append  (cost=0.00..13.66 rows=2 width=70) (actual time=0.011..0.019 rows=3 loops=1)
-  Buffers: shared hit=4
-  ->  Seq Scan on users  (cost=0.00..9.22 rows=1 width=59) (actual time=0.010..0.012 rows=2 loops=1)
-        Filter: ((id = ANY ('{2ee65401-61b6-49bb-91f5-9dbbeaaf4d0e,fcdde809-da04-48ac-86c7-0201f1afa292}'::uuid[])) AND ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))))
-        Rows Removed by Filter: 5
-        Buffers: shared hit=2
+Append  (cost=8.55..26.44 rows=2 width=70) (actual time=0.179..0.189 rows=3 loops=1)
+  Buffers: shared hit=11
+  ->  Bitmap Heap Scan on users  (cost=8.55..22.00 rows=1 width=59) (actual time=0.179..0.180 rows=2 loops=1)
+        Recheck Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+        Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+        Heap Blocks: exact=1
+        Buffers: shared hit=9
+        ->  Bitmap Index Scan on users_pkey  (cost=0.00..8.54 rows=2 width=0) (actual time=0.005..0.005 rows=2 loops=1)
+              Index Cond: (id = ANY ('{f29abed5-e35e-4988-9d76-c823f16a8b53,d06218f5-8ba5-4fa0-bbba-5142bce0b949}'::uuid[]))
+              Buffers: shared hit=4
         SubPlan 2
-          ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.004 rows=3 loops=1)
+          ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.003..0.122 rows=303 loops=1)
                 Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                 Rows Removed by Filter: 3
-                Buffers: shared hit=1
-  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.002..0.007 rows=1 loops=1)
-        Filter: ((id = ANY ('{f7f639e6-dfae-4355-b067-74dac871323b}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                Buffers: shared hit=4
+  ->  Seq Scan on options  (cost=0.00..4.42 rows=1 width=80) (actual time=0.003..0.007 rows=1 loops=1)
+        Filter: ((id = ANY ('{4f331763-be97-47ca-8222-2b3cacd81a47}'::uuid[])) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
         Rows Removed by Filter: 101
         Buffers: shared hit=2
-Planning Time: 0.141 ms
-Execution Time: 0.033 ms
+Planning Time: 0.143 ms
+Execution Time: 0.204 ms
 ```
 
 ## 线索动态（0.02 ms）
@@ -775,76 +811,368 @@ select * from "app"."leads" where "id" = $1 and "deleted_at" is null and true
 ```
 
 ```
-Index Scan using leads_pkey on leads  (cost=0.29..8.32 rows=1 width=1169) (actual time=0.010..0.011 rows=1 loops=1)
-  Index Cond: (id = '4bba1fc5-0375-44a9-a208-f119b5f7c179'::uuid)
+Index Scan using leads_pkey on leads  (cost=0.29..8.32 rows=1 width=1169) (actual time=0.006..0.006 rows=1 loops=1)
+  Index Cond: (id = 'dbdad013-1f43-474e-8c9a-0811c272f970'::uuid)
   Filter: ((deleted_at IS NULL) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
   Buffers: shared hit=3
 Planning:
   Buffers: shared hit=5
-Planning Time: 0.112 ms
-Execution Time: 0.021 ms
+Planning Time: 0.089 ms
+Execution Time: 0.022 ms
 ```
 
-## 线索动态（0.11 ms）
+## 线索动态（0.09 ms）
 
 ```sql
 select "a"."id", "a"."action", "a"."actor_id", "u"."name", "a"."changes", "a"."at" from "app"."audit_log" as "a" left join "app"."users" as "u" on "u"."id" = "a"."actor_id" where "a"."object" = $1 and "a"."record_id" = $2 order by "a"."at" desc, "a"."id" desc limit $3 offset $4
 ```
 
 ```
-Limit  (cost=17.72..17.76 rows=2 width=86) (actual time=0.088..0.091 rows=20 loops=1)
-  Buffers: shared hit=27
-  ->  Incremental Sort  (cost=17.72..17.76 rows=2 width=86) (actual time=0.087..0.089 rows=20 loops=1)
+Limit  (cost=22.68..22.73 rows=2 width=86) (actual time=0.048..0.050 rows=3 loops=1)
+  Buffers: shared hit=15
+  ->  Incremental Sort  (cost=22.68..22.73 rows=2 width=86) (actual time=0.047..0.048 rows=3 loops=1)
         Sort Key: a.at DESC, a.id DESC
         Presorted Key: a.at
-        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
-        Buffers: shared hit=27
-        ->  Nested Loop Left Join  (cost=0.43..17.71 rows=1 width=86) (actual time=0.035..0.079 rows=21 loops=1)
-              Join Filter: (u.id = a.actor_id)
-              Rows Removed by Join Filter: 21
-              Buffers: shared hit=27
-              ->  Index Scan using audit_log_record on audit_log a  (cost=0.43..8.45 rows=1 width=75) (actual time=0.021..0.025 rows=21 loops=1)
-                    Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (object = 'leads'::text) AND (record_id = '4bba1fc5-0375-44a9-a208-f119b5f7c179'::uuid))
-                    Buffers: shared hit=5
-              ->  Seq Scan on users u  (cost=0.00..9.21 rows=4 width=27) (actual time=0.002..0.002 rows=2 loops=21)
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+        Buffers: shared hit=15
+        ->  Nested Loop Left Join  (cost=0.69..22.67 rows=1 width=86) (actual time=0.027..0.040 rows=3 loops=1)
+              Buffers: shared hit=15
+              ->  Index Scan using audit_log_record on audit_log a  (cost=0.43..8.45 rows=1 width=75) (actual time=0.020..0.025 rows=3 loops=1)
+                    Index Cond: ((tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid) AND (object = 'leads'::text) AND (record_id = 'dbdad013-1f43-474e-8c9a-0811c272f970'::uuid))
+                    Buffers: shared hit=6
+              ->  Index Scan using users_pkey on users u  (cost=0.27..12.89 rows=1 width=27) (actual time=0.003..0.003 rows=1 loops=3)
+                    Index Cond: (id = a.actor_id)
                     Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
-                    Rows Removed by Filter: 1
-                    Buffers: shared hit=22
+                    Buffers: shared hit=9
                     SubPlan 2
-                      ->  Seq Scan on memberships m  (cost=0.00..1.14 rows=3 width=16) (actual time=0.002..0.004 rows=3 loops=1)
+                      ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (never executed)
+                            Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.403 ms
+Execution Time: 0.091 ms
+```
+
+## 线索动态（0.19 ms）
+
+```sql
+select "id", "name", "email", "username", "locale", "appearance", "is_platform_admin" from "app"."users" where "id" = $1
+```
+
+```
+Index Scan using users_pkey on users  (cost=0.27..12.89 rows=1 width=101) (actual time=0.180..0.181 rows=1 loops=1)
+  Index Cond: (id = 'd06218f5-8ba5-4fa0-bbba-5142bce0b949'::uuid)
+  Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+  Buffers: shared hit=7
+  SubPlan 2
+    ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.004..0.124 rows=303 loops=1)
+          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+          Rows Removed by Filter: 3
+          Buffers: shared hit=4
+Planning Time: 0.106 ms
+Execution Time: 0.193 ms
+```
+
+## 线索动态（0.01 ms）
+
+```sql
+select "id", "no", "name", "default_locale", "time_zone", "currency", "approvals_enabled" from "app"."tenants"
+```
+
+```
+Seq Scan on tenants  (cost=0.00..1.04 rows=1 width=77) (actual time=0.004..0.005 rows=1 loops=1)
+  Filter: (id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+  Rows Removed by Filter: 1
+  Buffers: shared hit=1
+Planning Time: 0.054 ms
+Execution Time: 0.010 ms
+```
+
+## 线索动态（0.01 ms）
+
+```sql
+select "id", "key", "name" from "app"."roles" where "id" = $1
+```
+
+```
+Seq Scan on roles  (cost=0.00..1.15 rows=1 width=30) (actual time=0.004..0.005 rows=1 loops=1)
+  Filter: ((id = '35fa2f76-f47f-4b22-af1e-b1eac35b7404'::uuid) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+  Rows Removed by Filter: 5
+  Buffers: shared hit=1
+Planning Time: 0.037 ms
+Execution Time: 0.010 ms
+```
+
+## 成员列表第 1 页（加入时间倒序）（1.19 ms）
+
+```sql
+select "u"."id" as "userId", "u"."name", "u"."email", "u"."username", "m"."role_id" as "roleId", "r"."key" as "roleKey", "r"."name" as "roleName", "m"."status", "m"."created_at" as "joinedAt" from "app"."memberships" as "m" inner join "app"."users" as "u" on "u"."id" = "m"."user_id" inner join "app"."roles" as "r" on "r"."id" = "m"."role_id" order by "m"."created_at" asc, "u"."id" limit $1 offset $2
+```
+
+```
+Limit  (cost=101.57..101.59 rows=6 width=108) (actual time=1.163..1.166 rows=20 loops=1)
+  Buffers: shared hit=918
+  ->  Sort  (cost=101.57..101.59 rows=6 width=108) (actual time=1.162..1.164 rows=20 loops=1)
+        Sort Key: m.created_at, u.id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=918
+        ->  Nested Loop  (cost=0.27..101.50 rows=6 width=108) (actual time=0.266..1.038 rows=303 loops=1)
+              Join Filter: (m.role_id = r.id)
+              Rows Removed by Join Filter: 303
+              Buffers: shared hit=918
+              ->  Nested Loop  (cost=0.27..100.08 rows=6 width=94) (actual time=0.260..0.920 rows=303 loops=1)
+                    Buffers: shared hit=917
+                    ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=47) (actual time=0.004..0.142 rows=303 loops=1)
+                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                          Rows Removed by Filter: 3
+                          Buffers: shared hit=4
+                    ->  Index Scan using users_pkey on users u  (cost=0.27..7.89 rows=1 width=63) (actual time=0.002..0.002 rows=1 loops=303)
+                          Index Cond: (id = m.user_id)
+                          Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+                          Buffers: shared hit=913
+                          SubPlan 2
+                            ->  Seq Scan on memberships m_1  (cost=0.00..4.54 rows=12 width=16) (actual time=0.002..0.142 rows=303 loops=1)
+                                  Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                                  Rows Removed by Filter: 3
+                                  Buffers: shared hit=4
+              ->  Materialize  (cost=0.00..1.15 rows=3 width=30) (actual time=0.000..0.000 rows=2 loops=303)
+                    Buffers: shared hit=1
+                    ->  Seq Scan on roles r  (cost=0.00..1.14 rows=3 width=30) (actual time=0.002..0.003 rows=3 loops=1)
+                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=20
+Planning Time: 0.332 ms
+Execution Time: 1.194 ms
+```
+
+## 成员列表第 1 页（加入时间倒序）（0.15 ms）
+
+```sql
+select count(*) as "n" from "app"."memberships" as "m"
+```
+
+```
+Aggregate  (cost=4.57..4.58 rows=1 width=8) (actual time=0.140..0.140 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=0) (actual time=0.004..0.124 rows=303 loops=1)
+        Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+        Rows Removed by Filter: 3
+        Buffers: shared hit=4
+Planning Time: 0.060 ms
+Execution Time: 0.148 ms
+```
+
+## 成员列表按状态筛选（0.92 ms）
+
+```sql
+select "u"."id" as "userId", "u"."name", "u"."email", "u"."username", "m"."role_id" as "roleId", "r"."key" as "roleKey", "r"."name" as "roleName", "m"."status", "m"."created_at" as "joinedAt" from "app"."memberships" as "m" inner join "app"."users" as "u" on "u"."id" = "m"."user_id" inner join "app"."roles" as "r" on "r"."id" = "m"."role_id" where "m"."status" = $1 order by "m"."created_at" asc, "u"."id" limit $2 offset $3
+```
+
+```
+Limit  (cost=101.63..101.65 rows=6 width=108) (actual time=0.889..0.892 rows=20 loops=1)
+  Buffers: shared hit=837
+  ->  Sort  (cost=101.63..101.65 rows=6 width=108) (actual time=0.888..0.890 rows=20 loops=1)
+        Sort Key: m.created_at, u.id
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=837
+        ->  Nested Loop  (cost=0.27..101.56 rows=6 width=108) (actual time=0.247..0.796 rows=276 loops=1)
+              Join Filter: (m.role_id = r.id)
+              Rows Removed by Join Filter: 276
+              Buffers: shared hit=837
+              ->  Nested Loop  (cost=0.27..100.14 rows=6 width=94) (actual time=0.241..0.705 rows=276 loops=1)
+                    Buffers: shared hit=836
+                    ->  Seq Scan on memberships m  (cost=0.00..4.60 rows=12 width=47) (actual time=0.004..0.119 rows=276 loops=1)
+                          Filter: ((status = 'active'::text) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+                          Rows Removed by Filter: 30
+                          Buffers: shared hit=4
+                    ->  Index Scan using users_pkey on users u  (cost=0.27..7.89 rows=1 width=63) (actual time=0.002..0.002 rows=1 loops=276)
+                          Index Cond: (id = m.user_id)
+                          Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+                          Buffers: shared hit=832
+                          SubPlan 2
+                            ->  Seq Scan on memberships m_1  (cost=0.00..4.54 rows=12 width=16) (actual time=0.002..0.155 rows=303 loops=1)
+                                  Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                                  Rows Removed by Filter: 3
+                                  Buffers: shared hit=4
+              ->  Materialize  (cost=0.00..1.15 rows=3 width=30) (actual time=0.000..0.000 rows=2 loops=276)
+                    Buffers: shared hit=1
+                    ->  Seq Scan on roles r  (cost=0.00..1.14 rows=3 width=30) (actual time=0.002..0.003 rows=3 loops=1)
+                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=20
+Planning Time: 0.310 ms
+Execution Time: 0.923 ms
+```
+
+## 成员列表按状态筛选（0.17 ms）
+
+```sql
+select count(*) as "n" from "app"."memberships" as "m" where "m"."status" = $1
+```
+
+```
+Aggregate  (cost=4.63..4.64 rows=1 width=8) (actual time=0.162..0.163 rows=1 loops=1)
+  Buffers: shared hit=4
+  ->  Seq Scan on memberships m  (cost=0.00..4.60 rows=12 width=0) (actual time=0.004..0.145 rows=276 loops=1)
+        Filter: ((status = 'active'::text) AND (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid))
+        Rows Removed by Filter: 30
+        Buffers: shared hit=4
+Planning Time: 0.059 ms
+Execution Time: 0.170 ms
+```
+
+## 成员列表按姓名排序 + 搜索（1.89 ms）
+
+```sql
+select "u"."id" as "userId", "u"."name", "u"."email", "u"."username", "m"."role_id" as "roleId", "r"."key" as "roleKey", "r"."name" as "roleName", "m"."status", "m"."created_at" as "joinedAt" from "app"."memberships" as "m" inner join "app"."users" as "u" on "u"."id" = "m"."user_id" inner join "app"."roles" as "r" on "r"."id" = "m"."role_id" where ("u"."name" ilike $1 or "u"."email" ilike $2 or "u"."username" ilike $3) order by "u"."name" asc, "u"."id" limit $4 offset $5
+```
+
+```
+Limit  (cost=100.85..100.85 rows=1 width=108) (actual time=1.840..1.843 rows=20 loops=1)
+  Buffers: shared hit=1217
+  ->  Sort  (cost=100.85..100.85 rows=1 width=108) (actual time=1.839..1.841 rows=20 loops=1)
+        Sort Key: u.name, u.id
+        Sort Method: top-N heapsort  Memory: 31kB
+        Buffers: shared hit=1217
+        ->  Nested Loop  (cost=0.28..100.84 rows=1 width=108) (actual time=0.243..1.728 rows=300 loops=1)
+              Join Filter: (m.role_id = r.id)
+              Rows Removed by Join Filter: 300
+              Buffers: shared hit=1217
+              ->  Nested Loop  (cost=0.28..99.67 rows=1 width=94) (actual time=0.235..1.253 rows=300 loops=1)
+                    Buffers: shared hit=917
+                    ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=47) (actual time=0.004..0.148 rows=303 loops=1)
+                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                          Rows Removed by Filter: 3
+                          Buffers: shared hit=4
+                    ->  Memoize  (cost=0.28..7.91 rows=1 width=63) (actual time=0.003..0.003 rows=1 loops=303)
+                          Cache Key: m.user_id
+                          Cache Mode: logical
+                          Hits: 0  Misses: 303  Evictions: 0  Overflows: 0  Memory Usage: 51kB
+                          Buffers: shared hit=913
+                          ->  Index Scan using users_pkey on users u  (cost=0.27..7.90 rows=1 width=63) (actual time=0.003..0.003 rows=1 loops=303)
+                                Index Cond: (id = m.user_id)
+                                Filter: (((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))) AND ((name ~~* '%成员%'::text) OR (email ~~* '%成员%'::citext) OR (username ~~* '%成员%'::citext)))
+                                Rows Removed by Filter: 0
+                                Buffers: shared hit=913
+                                SubPlan 2
+                                  ->  Seq Scan on memberships m_1  (cost=0.00..4.54 rows=12 width=16) (actual time=0.002..0.140 rows=303 loops=1)
+                                        Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                                        Rows Removed by Filter: 3
+                                        Buffers: shared hit=4
+              ->  Seq Scan on roles r  (cost=0.00..1.14 rows=3 width=30) (actual time=0.001..0.001 rows=2 loops=300)
+                    Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                    Buffers: shared hit=300
+Planning:
+  Buffers: shared hit=20
+Planning Time: 0.384 ms
+Execution Time: 1.890 ms
+```
+
+## 成员列表按姓名排序 + 搜索（1.38 ms）
+
+```sql
+select count(*) as "n" from "app"."memberships" as "m" inner join "app"."users" as "u" on "u"."id" = "m"."user_id" where ("u"."name" ilike $1 or "u"."email" ilike $2 or "u"."username" ilike $3)
+```
+
+```
+Aggregate  (cost=99.67..99.68 rows=1 width=8) (actual time=1.343..1.343 rows=1 loops=1)
+  Buffers: shared hit=917
+  ->  Nested Loop  (cost=0.28..99.67 rows=1 width=0) (actual time=0.286..1.311 rows=300 loops=1)
+        Buffers: shared hit=917
+        ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=16) (actual time=0.009..0.170 rows=303 loops=1)
+              Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+              Rows Removed by Filter: 3
+              Buffers: shared hit=4
+        ->  Memoize  (cost=0.28..7.91 rows=1 width=16) (actual time=0.004..0.004 rows=1 loops=303)
+              Cache Key: m.user_id
+              Cache Mode: logical
+              Hits: 0  Misses: 303  Evictions: 0  Overflows: 0  Memory Usage: 38kB
+              Buffers: shared hit=913
+              ->  Index Scan using users_pkey on users u  (cost=0.27..7.90 rows=1 width=16) (actual time=0.003..0.003 rows=1 loops=303)
+                    Index Cond: (id = m.user_id)
+                    Filter: (((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1))) AND ((name ~~* '%成员%'::text) OR (email ~~* '%成员%'::citext) OR (username ~~* '%成员%'::citext)))
+                    Rows Removed by Filter: 0
+                    Buffers: shared hit=913
+                    SubPlan 2
+                      ->  Seq Scan on memberships m_1  (cost=0.00..4.54 rows=12 width=16) (actual time=0.003..0.178 rows=303 loops=1)
                             Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
                             Rows Removed by Filter: 3
-                            Buffers: shared hit=1
+                            Buffers: shared hit=4
 Planning:
-  Buffers: shared hit=4
-Planning Time: 0.206 ms
-Execution Time: 0.112 ms
+  Buffers: shared hit=16
+Planning Time: 0.323 ms
+Execution Time: 1.377 ms
 ```
 
-## 平台公司列表第 1 页（特权函数内部，4.89 ms）
+## 成员列表末页（1.21 ms）
+
+```sql
+select "u"."id" as "userId", "u"."name", "u"."email", "u"."username", "m"."role_id" as "roleId", "r"."key" as "roleKey", "r"."name" as "roleName", "m"."status", "m"."created_at" as "joinedAt" from "app"."memberships" as "m" inner join "app"."users" as "u" on "u"."id" = "m"."user_id" inner join "app"."roles" as "r" on "r"."id" = "m"."role_id" order by "m"."created_at" asc, "u"."id" limit $1 offset $2
+```
 
 ```
-duration: 0.007 ms  plan:
+Limit  (cost=101.59..101.59 rows=1 width=108) (actual time=1.186..1.188 rows=3 loops=1)
+  Buffers: shared hit=918
+  ->  Sort  (cost=101.57..101.59 rows=6 width=108) (actual time=1.164..1.177 rows=303 loops=1)
+        Sort Key: m.created_at, u.id
+        Sort Method: quicksort  Memory: 101kB
+        Buffers: shared hit=918
+        ->  Nested Loop  (cost=0.27..101.50 rows=6 width=108) (actual time=0.206..0.969 rows=303 loops=1)
+              Join Filter: (m.role_id = r.id)
+              Rows Removed by Join Filter: 303
+              Buffers: shared hit=918
+              ->  Nested Loop  (cost=0.27..100.08 rows=6 width=94) (actual time=0.200..0.857 rows=303 loops=1)
+                    Buffers: shared hit=917
+                    ->  Seq Scan on memberships m  (cost=0.00..4.54 rows=12 width=47) (actual time=0.004..0.148 rows=303 loops=1)
+                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                          Rows Removed by Filter: 3
+                          Buffers: shared hit=4
+                    ->  Index Scan using users_pkey on users u  (cost=0.27..7.89 rows=1 width=63) (actual time=0.002..0.002 rows=1 loops=303)
+                          Index Cond: (id = m.user_id)
+                          Filter: ((id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid) OR (ANY (id = (hashed SubPlan 2).col1)))
+                          Buffers: shared hit=913
+                          SubPlan 2
+                            ->  Seq Scan on memberships m_1  (cost=0.00..4.54 rows=12 width=16) (actual time=0.002..0.127 rows=303 loops=1)
+                                  Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                                  Rows Removed by Filter: 3
+                                  Buffers: shared hit=4
+              ->  Materialize  (cost=0.00..1.15 rows=3 width=30) (actual time=0.000..0.000 rows=2 loops=303)
+                    Buffers: shared hit=1
+                    ->  Seq Scan on roles r  (cost=0.00..1.14 rows=3 width=30) (actual time=0.002..0.003 rows=3 loops=1)
+                          Filter: (tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)
+                          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=20
+Planning Time: 0.325 ms
+Execution Time: 1.211 ms
+```
+
+## 平台公司列表第 1 页（特权函数内部，5.29 ms）
+
+```
+duration: 0.006 ms  plan:
 Query Text: SELECT set_config('app.user_id', $1, true)
-Query Parameters: $1 = 'a0b79efb-d94e-4e66-8636-a9e2a5fec801'
-Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.005..0.006 rows=1 loops=1)
+Query Parameters: $1 = '3f26b933-8e1b-4723-92cd-c034160d304f'
+Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.005..0.005 rows=1 loops=1)
 
-duration: 0.013 ms  plan:
+duration: 0.159 ms  plan:
 Query Text: NOT coalesce((SELECT u.is_platform_admin FROM app.users u WHERE u.id = app.user_id()), false)
-Result  (cost=1.16..1.17 rows=1 width=1) (actual time=0.011..0.012 rows=1 loops=1)
-  Buffers: shared hit=1
+Result  (cost=5.79..5.80 rows=1 width=1) (actual time=0.157..0.158 rows=1 loops=1)
+  Buffers: shared hit=5
   InitPlan 1
-    ->  Seq Scan on users u  (cost=0.00..1.16 rows=1 width=1) (actual time=0.006..0.010 rows=1 loops=1)
+    ->  Seq Scan on users u  (cost=0.00..5.79 rows=1 width=1) (actual time=0.007..0.156 rows=1 loops=1)
           Filter: (id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid)
-          Rows Removed by Filter: 6
-          Buffers: shared hit=1
+          Rows Removed by Filter: 306
+          Buffers: shared hit=5
 
-duration: 0.254 ms  plan:
+duration: 0.410 ms  plan:
 Query Text: SELECT app.require_platform_admin()
-Result  (cost=0.00..0.26 rows=1 width=4) (actual time=0.246..0.246 rows=1 loops=1)
-  Buffers: shared hit=37
+Result  (cost=0.00..0.26 rows=1 width=4) (actual time=0.408..0.409 rows=1 loops=1)
+  Buffers: shared hit=41
 
-duration: 0.745 ms  plan:
+duration: 0.924 ms  plan:
 Query Text: WITH page AS (
     -- 按编号走唯一索引取一页；搜索走名称三元组索引
     SELECT x.* FROM app.tenants x
@@ -870,265 +1198,267 @@ Query Text: WITH page AS (
             AND (q IS NULL OR x.name ILIKE '%' || q || '%' OR x.no::text = q))
   FROM page p LEFT JOIN mc ON mc.tenant_id = p.id LEFT JOIN fa ON fa.tenant_id = p.id LEFT JOIN pa ON pa.tenant_id = p.id
   ORDER BY p.no
-Sort  (cost=98.08..98.13 rows=20 width=260) (actual time=0.729..0.740 rows=20 loops=1)
+Sort  (cost=107.80..107.85 rows=20 width=260) (actual time=0.912..0.920 rows=20 loops=1)
   Sort Key: p.no
   Sort Method: quicksort  Memory: 27kB
-  Buffers: shared hit=58
+  Buffers: shared hit=74
   CTE page
-    ->  Limit  (cost=0.28..2.08 rows=20 width=107) (actual time=0.019..0.029 rows=20 loops=1)
-          Buffers: shared hit=4
-          ->  Index Scan using tenants_no_key on tenants x  (cost=0.28..270.31 rows=3002 width=107) (actual time=0.018..0.026 rows=20 loops=1)
-                Buffers: shared hit=4
+    ->  Limit  (cost=0.28..1.23 rows=20 width=107) (actual time=0.015..0.021 rows=20 loops=1)
+          Buffers: shared hit=3
+          ->  Index Scan using tenants_no_key on tenants x  (cost=0.28..142.31 rows=3002 width=107) (actual time=0.014..0.018 rows=20 loops=1)
+                Buffers: shared hit=3
   InitPlan 2
-    ->  Aggregate  (cost=87.52..87.54 rows=1 width=4) (actual time=0.407..0.407 rows=1 loops=1)
+    ->  Aggregate  (cost=87.52..87.54 rows=1 width=4) (actual time=0.411..0.411 rows=1 loops=1)
           Buffers: shared hit=50
-          ->  Seq Scan on tenants x_1  (cost=0.00..80.02 rows=3002 width=0) (actual time=0.003..0.259 rows=3002 loops=1)
+          ->  Seq Scan on tenants x_1  (cost=0.00..80.02 rows=3002 width=0) (actual time=0.002..0.256 rows=3002 loops=1)
                 Buffers: shared hit=50
-  ->  Hash Left Join  (cost=7.45..8.04 rows=20 width=260) (actual time=0.689..0.711 rows=20 loops=1)
+  ->  Hash Left Join  (cost=18.01..18.60 rows=20 width=260) (actual time=0.880..0.898 rows=20 loops=1)
         Hash Cond: (p.id = pa.tenant_id)
-        Buffers: shared hit=58
-        ->  Hash Left Join  (cost=5.99..6.51 rows=20 width=224) (actual time=0.234..0.251 rows=20 loops=1)
+        Buffers: shared hit=74
+        ->  Hash Left Join  (cost=16.55..17.08 rows=20 width=224) (actual time=0.441..0.455 rows=20 loops=1)
               Hash Cond: (p.id = fa.tenant_id)
-              Buffers: shared hit=8
-              ->  Hash Left Join  (cost=1.91..2.37 rows=20 width=192) (actual time=0.104..0.112 rows=20 loops=1)
+              Buffers: shared hit=24
+              ->  Hash Left Join  (cost=5.68..6.14 rows=20 width=192) (actual time=0.224..0.233 rows=20 loops=1)
                     Hash Cond: (p.id = mc.tenant_id)
-                    Buffers: shared hit=5
-                    ->  CTE Scan on page p  (cost=0.00..0.40 rows=20 width=188) (actual time=0.021..0.022 rows=20 loops=1)
+                    Buffers: shared hit=7
+                    ->  CTE Scan on page p  (cost=0.00..0.40 rows=20 width=188) (actual time=0.016..0.018 rows=20 loops=1)
                           Buffers: shared hit=3
-                    ->  Hash  (cost=1.88..1.88 rows=2 width=20) (actual time=0.062..0.064 rows=2 loops=1)
+                    ->  Hash  (cost=5.58..5.58 rows=8 width=20) (actual time=0.191..0.194 rows=2 loops=1)
                           Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                          Buffers: shared hit=2
-                          ->  Subquery Scan on mc  (cost=1.84..1.88 rows=2 width=20) (actual time=0.059..0.061 rows=2 loops=1)
-                                Buffers: shared hit=2
-                                ->  HashAggregate  (cost=1.84..1.86 rows=2 width=20) (actual time=0.059..0.060 rows=2 loops=1)
+                          Buffers: shared hit=4
+                          ->  Subquery Scan on mc  (cost=5.40..5.58 rows=8 width=20) (actual time=0.186..0.189 rows=2 loops=1)
+                                Buffers: shared hit=4
+                                ->  HashAggregate  (cost=5.40..5.50 rows=8 width=20) (actual time=0.186..0.188 rows=2 loops=1)
                                       Group Key: m.tenant_id
                                       Batches: 1  Memory Usage: 24kB
-                                      Buffers: shared hit=2
-                                      ->  Hash Semi Join  (cost=0.65..1.81 rows=6 width=16) (actual time=0.050..0.054 rows=6 loops=1)
+                                      Buffers: shared hit=4
+                                      ->  Hash Semi Join  (cost=0.65..5.28 rows=24 width=16) (actual time=0.044..0.142 rows=279 loops=1)
                                             Hash Cond: (m.tenant_id = page.id)
-                                            Buffers: shared hit=2
-                                            ->  Seq Scan on memberships m  (cost=0.00..1.07 rows=6 width=16) (actual time=0.009..0.010 rows=6 loops=1)
+                                            Buffers: shared hit=4
+                                            ->  Seq Scan on memberships m  (cost=0.00..4.30 rows=24 width=16) (actual time=0.007..0.055 rows=279 loops=1)
                                                   Filter: (status = 'active'::text)
-                                                  Buffers: shared hit=1
-                                            ->  Hash  (cost=0.40..0.40 rows=20 width=16) (actual time=0.021..0.021 rows=20 loops=1)
+                                                  Rows Removed by Filter: 27
+                                                  Buffers: shared hit=4
+                                            ->  Hash  (cost=0.40..0.40 rows=20 width=16) (actual time=0.020..0.021 rows=20 loops=1)
                                                   Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                  Buffers: shared hit=1
-                                                  ->  CTE Scan on page  (cost=0.00..0.40 rows=20 width=16) (actual time=0.001..0.015 rows=20 loops=1)
-                                                        Buffers: shared hit=1
-              ->  Hash  (cost=4.06..4.06 rows=2 width=48) (actual time=0.115..0.121 rows=2 loops=1)
+                                                  ->  CTE Scan on page  (cost=0.00..0.40 rows=20 width=16) (actual time=0.003..0.012 rows=20 loops=1)
+              ->  Hash  (cost=10.77..10.77 rows=8 width=48) (actual time=0.201..0.202 rows=2 loops=1)
                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                    Buffers: shared hit=17
+                    ->  Subquery Scan on fa  (cost=10.65..10.77 rows=8 width=48) (actual time=0.197..0.200 rows=2 loops=1)
+                          Buffers: shared hit=17
+                          ->  Unique  (cost=10.65..10.69 rows=8 width=56) (actual time=0.196..0.199 rows=2 loops=1)
+                                Buffers: shared hit=17
+                                ->  Sort  (cost=10.65..10.67 rows=8 width=56) (actual time=0.196..0.197 rows=2 loops=1)
+                                      Sort Key: m_1.tenant_id, m_1.created_at
+                                      Sort Method: quicksort  Memory: 25kB
+                                      Buffers: shared hit=17
+                                      ->  Hash Join  (cost=4.97..10.53 rows=8 width=56) (actual time=0.141..0.183 rows=2 loops=1)
+                                            Hash Cond: (u.id = m_1.user_id)
+                                            Buffers: shared hit=17
+                                            ->  Seq Scan on users u  (cost=0.00..5.35 rows=35 width=41) (actual time=0.006..0.026 rows=307 loops=1)
+                                                  Buffers: shared hit=5
+                                            ->  Hash  (cost=4.87..4.87 rows=8 width=40) (actual time=0.120..0.121 rows=2 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                  Buffers: shared hit=12
+                                                  ->  Nested Loop  (cost=1.04..4.87 rows=8 width=40) (actual time=0.069..0.118 rows=2 loops=1)
+                                                        Join Filter: ((m_1.tenant_id = r.tenant_id) AND (r.id = m_1.role_id))
+                                                        Rows Removed by Join Filter: 304
+                                                        Buffers: shared hit=12
+                                                        ->  Hash Join  (cost=0.90..2.00 rows=2 width=48) (actual time=0.055..0.057 rows=2 loops=1)
+                                                              Hash Cond: (r.tenant_id = page_1.id)
+                                                              Buffers: shared hit=1
+                                                              ->  Seq Scan on roles r  (cost=0.00..1.07 rows=2 width=32) (actual time=0.002..0.004 rows=2 loops=1)
+                                                                    Filter: (key = 'admin'::text)
+                                                                    Rows Removed by Filter: 4
+                                                                    Buffers: shared hit=1
+                                                              ->  Hash  (cost=0.65..0.65 rows=20 width=16) (actual time=0.019..0.019 rows=20 loops=1)
+                                                                    Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                                    ->  HashAggregate  (cost=0.45..0.65 rows=20 width=16) (actual time=0.010..0.012 rows=20 loops=1)
+                                                                          Group Key: page_1.id
+                                                                          Batches: 1  Memory Usage: 24kB
+                                                                          ->  CTE Scan on page page_1  (cost=0.00..0.40 rows=20 width=16) (actual time=0.001..0.004 rows=20 loops=1)
+                                                        ->  Index Scan using memberships_tenant_status on memberships m_1  (cost=0.14..1.39 rows=3 width=56) (actual time=0.006..0.019 rows=153 loops=2)
+                                                              Index Cond: (tenant_id = page_1.id)
+                                                              Buffers: shared hit=11
+        ->  Hash  (cost=1.44..1.44 rows=1 width=48) (actual time=0.013..0.014 rows=0 loops=1)
+              Buckets: 1024  Batches: 1  Memory Usage: 8kB
+              ->  Subquery Scan on pa  (cost=1.43..1.44 rows=1 width=48) (actual time=0.013..0.013 rows=0 loops=1)
+                    ->  Unique  (cost=1.43..1.43 rows=1 width=56) (actual time=0.012..0.013 rows=0 loops=1)
+                          ->  Sort  (cost=1.43..1.43 rows=1 width=56) (actual time=0.012..0.013 rows=0 loops=1)
+                                Sort Key: i.tenant_id, i.created_at DESC
+                                Sort Method: quicksort  Memory: 25kB
+                                ->  Nested Loop  (cost=0.13..1.42 rows=1 width=56) (actual time=0.003..0.004 rows=0 loops=1)
+                                      Join Filter: ((r_1.tenant_id = i.tenant_id) AND (r_1.id = i.role_id))
+                                      ->  Nested Loop Semi Join  (cost=0.00..0.65 rows=1 width=88) (actual time=0.003..0.003 rows=0 loops=1)
+                                            Join Filter: (i.tenant_id = page_2.id)
+                                            ->  Seq Scan on invitations i  (cost=0.00..0.00 rows=1 width=72) (actual time=0.003..0.003 rows=0 loops=1)
+                                                  Filter: ((accepted_at IS NULL) AND (revoked_at IS NULL))
+                                            ->  CTE Scan on page page_2  (cost=0.00..0.40 rows=20 width=16) (never executed)
+                                      ->  Index Scan using roles_tenant_id_key_key on roles r_1  (cost=0.13..0.75 rows=1 width=32) (never executed)
+                                            Index Cond: ((tenant_id = page_2.id) AND (key = 'admin'::text))
+
+duration: 5.291 ms  plan:
+Query Text: SELECT * FROM app.platform_list_tenants(NULL, NULL, 20, 0)
+Function Scan on platform_list_tenants  (cost=0.25..10.25 rows=1000 width=260) (actual time=5.270..5.272 rows=20 loops=1)
+  Buffers: shared hit=831
+```
+
+## 平台公司列表按名称搜索（特权函数内部，5.61 ms）
+
+```
+duration: 0.007 ms  plan:
+Query Text: SELECT set_config('app.user_id', $1, true)
+Query Parameters: $1 = '3f26b933-8e1b-4723-92cd-c034160d304f'
+Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.005..0.005 rows=1 loops=1)
+
+duration: 0.154 ms  plan:
+Query Text: NOT coalesce((SELECT u.is_platform_admin FROM app.users u WHERE u.id = app.user_id()), false)
+Result  (cost=5.79..5.80 rows=1 width=1) (actual time=0.152..0.153 rows=1 loops=1)
+  Buffers: shared hit=5
+  InitPlan 1
+    ->  Seq Scan on users u  (cost=0.00..5.79 rows=1 width=1) (actual time=0.016..0.151 rows=1 loops=1)
+          Filter: (id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid)
+          Rows Removed by Filter: 306
+          Buffers: shared hit=5
+
+duration: 0.223 ms  plan:
+Query Text: SELECT app.require_platform_admin()
+Result  (cost=0.00..0.26 rows=1 width=4) (actual time=0.215..0.215 rows=1 loops=1)
+  Buffers: shared hit=5
+
+duration: 2.935 ms  plan:
+Query Text: WITH page AS (
+    -- 按编号走唯一索引取一页；搜索走名称三元组索引
+    SELECT x.* FROM app.tenants x
+    WHERE (p_status IS NULL OR x.status = p_status)
+      AND (q IS NULL OR x.name ILIKE '%' || q || '%' OR x.no::text = q)
+    ORDER BY x.no LIMIT p_limit OFFSET p_offset
+  ), mc AS (
+    SELECT m.tenant_id, count(*)::int AS n FROM app.memberships m
+    WHERE m.tenant_id IN (SELECT page.id FROM page) AND m.status = 'active' GROUP BY m.tenant_id
+  ), fa AS (
+    SELECT DISTINCT ON (m.tenant_id) m.tenant_id, u.email::text AS email
+    FROM app.memberships m JOIN app.roles r ON r.tenant_id = m.tenant_id AND r.id = m.role_id JOIN app.users u ON u.id = m.user_id
+    WHERE m.tenant_id IN (SELECT page.id FROM page) AND r.key = 'admin' ORDER BY m.tenant_id, m.created_at
+  ), pa AS (
+    SELECT DISTINCT ON (i.tenant_id) i.tenant_id, i.email::text AS email
+    FROM app.invitations i JOIN app.roles r ON r.tenant_id = i.tenant_id AND r.id = i.role_id
+    WHERE i.tenant_id IN (SELECT page.id FROM page) AND r.key = 'admin' AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+    ORDER BY i.tenant_id, i.created_at DESC
+  )
+  SELECT p.id, p.no, p.name, p.status, p.default_locale, p.time_zone, p.currency, p.created_at,
+         coalesce(mc.n, 0), fa.email, pa.email,
+         (SELECT count(*)::int FROM app.tenants x WHERE (p_status IS NULL OR x.status = p_status)
+            AND (q IS NULL OR x.name ILIKE '%' || q || '%' OR x.no::text = q))
+  FROM page p LEFT JOIN mc ON mc.tenant_id = p.id LEFT JOIN fa ON fa.tenant_id = p.id LEFT JOIN pa ON pa.tenant_id = p.id
+  ORDER BY p.no
+Sort  (cost=187.56..187.61 rows=20 width=260) (actual time=2.913..2.931 rows=20 loops=1)
+  Sort Key: p.no
+  Sort Method: quicksort  Memory: 27kB
+  Buffers: shared hit=174
+  CTE page
+    ->  Limit  (cost=0.28..1.97 rows=20 width=107) (actual time=0.344..0.363 rows=20 loops=1)
+          Buffers: shared hit=68
+          ->  Index Scan using tenants_no_key on tenants x  (cost=0.28..253.33 rows=3002 width=107) (actual time=0.343..0.359 rows=20 loops=1)
+                Filter: ((name ~~* '%Perf%'::text) OR ((no)::text = 'Perf'::text))
+                Rows Removed by Filter: 2
+                Buffers: shared hit=68
+  InitPlan 2
+    ->  Aggregate  (cost=166.54..166.56 rows=1 width=4) (actual time=2.271..2.271 rows=1 loops=1)
+          Buffers: shared hit=99
+          ->  Seq Scan on tenants x_1  (cost=0.00..159.04 rows=3002 width=0) (actual time=0.056..2.052 rows=3000 loops=1)
+                Filter: ((name ~~* '%Perf%'::text) OR ((no)::text = 'Perf'::text))
+                Rows Removed by Filter: 2
+                Buffers: shared hit=99
+  ->  Hash Left Join  (cost=18.01..18.60 rows=20 width=260) (actual time=2.873..2.909 rows=20 loops=1)
+        Hash Cond: (p.id = pa.tenant_id)
+        Buffers: shared hit=174
+        ->  Hash Left Join  (cost=16.55..17.08 rows=20 width=224) (actual time=0.581..0.608 rows=20 loops=1)
+              Hash Cond: (p.id = fa.tenant_id)
+              Buffers: shared hit=75
+              ->  Hash Left Join  (cost=5.68..6.14 rows=20 width=192) (actual time=0.484..0.500 rows=20 loops=1)
+                    Hash Cond: (p.id = mc.tenant_id)
+                    Buffers: shared hit=72
+                    ->  CTE Scan on page p  (cost=0.00..0.40 rows=20 width=188) (actual time=0.349..0.352 rows=20 loops=1)
+                          Buffers: shared hit=68
+                    ->  Hash  (cost=5.58..5.58 rows=8 width=20) (actual time=0.122..0.126 rows=0 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                          Buffers: shared hit=4
+                          ->  Subquery Scan on mc  (cost=5.40..5.58 rows=8 width=20) (actual time=0.121..0.125 rows=0 loops=1)
+                                Buffers: shared hit=4
+                                ->  HashAggregate  (cost=5.40..5.50 rows=8 width=20) (actual time=0.120..0.123 rows=0 loops=1)
+                                      Group Key: m.tenant_id
+                                      Batches: 1  Memory Usage: 24kB
+                                      Buffers: shared hit=4
+                                      ->  Hash Semi Join  (cost=0.65..5.28 rows=24 width=16) (actual time=0.118..0.121 rows=0 loops=1)
+                                            Hash Cond: (m.tenant_id = page.id)
+                                            Buffers: shared hit=4
+                                            ->  Seq Scan on memberships m  (cost=0.00..4.30 rows=24 width=16) (actual time=0.012..0.055 rows=279 loops=1)
+                                                  Filter: (status = 'active'::text)
+                                                  Rows Removed by Filter: 27
+                                                  Buffers: shared hit=4
+                                            ->  Hash  (cost=0.40..0.40 rows=20 width=16) (actual time=0.029..0.030 rows=20 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                  ->  CTE Scan on page  (cost=0.00..0.40 rows=20 width=16) (actual time=0.001..0.024 rows=20 loops=1)
+              ->  Hash  (cost=10.77..10.77 rows=8 width=48) (actual time=0.085..0.091 rows=0 loops=1)
+                    Buckets: 1024  Batches: 1  Memory Usage: 8kB
                     Buffers: shared hit=3
-                    ->  Subquery Scan on fa  (cost=4.03..4.06 rows=2 width=48) (actual time=0.111..0.118 rows=2 loops=1)
+                    ->  Subquery Scan on fa  (cost=10.65..10.77 rows=8 width=48) (actual time=0.085..0.090 rows=0 loops=1)
                           Buffers: shared hit=3
-                          ->  Unique  (cost=4.03..4.04 rows=2 width=56) (actual time=0.110..0.117 rows=2 loops=1)
+                          ->  Unique  (cost=10.65..10.69 rows=8 width=56) (actual time=0.085..0.089 rows=0 loops=1)
                                 Buffers: shared hit=3
-                                ->  Sort  (cost=4.03..4.03 rows=2 width=56) (actual time=0.110..0.116 rows=2 loops=1)
+                                ->  Sort  (cost=10.65..10.67 rows=8 width=56) (actual time=0.084..0.088 rows=0 loops=1)
                                       Sort Key: m_1.tenant_id, m_1.created_at
                                       Sort Method: quicksort  Memory: 25kB
                                       Buffers: shared hit=3
-                                      ->  Hash Semi Join  (cost=2.87..4.02 rows=2 width=56) (actual time=0.093..0.101 rows=2 loops=1)
-                                            Hash Cond: (r.tenant_id = page_1.id)
+                                      ->  Hash Join  (cost=4.97..10.53 rows=8 width=56) (actual time=0.078..0.082 rows=0 loops=1)
+                                            Hash Cond: (u.id = m_1.user_id)
                                             Buffers: shared hit=3
-                                            ->  Hash Join  (cost=2.22..3.34 rows=2 width=65) (actual time=0.061..0.068 rows=2 loops=1)
-                                                  Hash Cond: (u.id = m_1.user_id)
-                                                  Buffers: shared hit=3
-                                                  ->  Seq Scan on users u  (cost=0.00..1.07 rows=7 width=41) (actual time=0.003..0.004 rows=7 loops=1)
+                                            ->  Seq Scan on users u  (cost=0.00..5.35 rows=35 width=41) (actual time=0.003..0.004 rows=1 loops=1)
+                                                  Buffers: shared hit=2
+                                            ->  Hash  (cost=4.87..4.87 rows=8 width=40) (actual time=0.052..0.056 rows=0 loops=1)
+                                                  Buckets: 1024  Batches: 1  Memory Usage: 8kB
+                                                  Buffers: shared hit=1
+                                                  ->  Nested Loop  (cost=1.04..4.87 rows=8 width=40) (actual time=0.052..0.055 rows=0 loops=1)
+                                                        Join Filter: ((m_1.tenant_id = r.tenant_id) AND (r.id = m_1.role_id))
                                                         Buffers: shared hit=1
-                                                  ->  Hash  (cost=2.20..2.20 rows=2 width=56) (actual time=0.036..0.041 rows=2 loops=1)
-                                                        Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                        Buffers: shared hit=2
-                                                        ->  Hash Join  (cost=1.10..2.20 rows=2 width=56) (actual time=0.028..0.031 rows=2 loops=1)
-                                                              Hash Cond: ((m_1.tenant_id = r.tenant_id) AND (m_1.role_id = r.id))
-                                                              Buffers: shared hit=2
-                                                              ->  Seq Scan on memberships m_1  (cost=0.00..1.06 rows=6 width=56) (actual time=0.002..0.002 rows=6 loops=1)
+                                                        ->  Hash Join  (cost=0.90..2.00 rows=2 width=48) (actual time=0.052..0.053 rows=0 loops=1)
+                                                              Hash Cond: (r.tenant_id = page_1.id)
+                                                              Buffers: shared hit=1
+                                                              ->  Seq Scan on roles r  (cost=0.00..1.07 rows=2 width=32) (actual time=0.004..0.005 rows=2 loops=1)
+                                                                    Filter: (key = 'admin'::text)
+                                                                    Rows Removed by Filter: 4
                                                                     Buffers: shared hit=1
-                                                              ->  Hash  (cost=1.07..1.07 rows=2 width=32) (actual time=0.008..0.008 rows=2 loops=1)
+                                                              ->  Hash  (cost=0.65..0.65 rows=20 width=16) (actual time=0.025..0.026 rows=20 loops=1)
                                                                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                                    Buffers: shared hit=1
-                                                                    ->  Seq Scan on roles r  (cost=0.00..1.07 rows=2 width=32) (actual time=0.004..0.006 rows=2 loops=1)
-                                                                          Filter: (key = 'admin'::text)
-                                                                          Rows Removed by Filter: 4
-                                                                          Buffers: shared hit=1
-                                            ->  Hash  (cost=0.40..0.40 rows=20 width=16) (actual time=0.014..0.014 rows=20 loops=1)
-                                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                  ->  CTE Scan on page page_1  (cost=0.00..0.40 rows=20 width=16) (actual time=0.000..0.002 rows=20 loops=1)
-        ->  Hash  (cost=1.44..1.44 rows=1 width=48) (actual time=0.019..0.019 rows=0 loops=1)
+                                                                    ->  HashAggregate  (cost=0.45..0.65 rows=20 width=16) (actual time=0.015..0.018 rows=20 loops=1)
+                                                                          Group Key: page_1.id
+                                                                          Batches: 1  Memory Usage: 24kB
+                                                                          ->  CTE Scan on page page_1  (cost=0.00..0.40 rows=20 width=16) (actual time=0.001..0.003 rows=20 loops=1)
+                                                        ->  Index Scan using memberships_tenant_status on memberships m_1  (cost=0.14..1.39 rows=3 width=56) (never executed)
+                                                              Index Cond: (tenant_id = page_1.id)
+        ->  Hash  (cost=1.44..1.44 rows=1 width=48) (actual time=0.009..0.011 rows=0 loops=1)
               Buckets: 1024  Batches: 1  Memory Usage: 8kB
-              ->  Subquery Scan on pa  (cost=1.43..1.44 rows=1 width=48) (actual time=0.018..0.019 rows=0 loops=1)
-                    ->  Unique  (cost=1.43..1.43 rows=1 width=56) (actual time=0.018..0.019 rows=0 loops=1)
-                          ->  Sort  (cost=1.43..1.43 rows=1 width=56) (actual time=0.018..0.018 rows=0 loops=1)
+              ->  Subquery Scan on pa  (cost=1.43..1.44 rows=1 width=48) (actual time=0.008..0.010 rows=0 loops=1)
+                    ->  Unique  (cost=1.43..1.43 rows=1 width=56) (actual time=0.008..0.010 rows=0 loops=1)
+                          ->  Sort  (cost=1.43..1.43 rows=1 width=56) (actual time=0.008..0.009 rows=0 loops=1)
                                 Sort Key: i.tenant_id, i.created_at DESC
                                 Sort Method: quicksort  Memory: 25kB
                                 ->  Nested Loop  (cost=0.13..1.42 rows=1 width=56) (actual time=0.002..0.003 rows=0 loops=1)
                                       Join Filter: ((r_1.tenant_id = i.tenant_id) AND (r_1.id = i.role_id))
                                       ->  Nested Loop Semi Join  (cost=0.00..0.65 rows=1 width=88) (actual time=0.002..0.002 rows=0 loops=1)
                                             Join Filter: (i.tenant_id = page_2.id)
-                                            ->  Seq Scan on invitations i  (cost=0.00..0.00 rows=1 width=72) (actual time=0.002..0.002 rows=0 loops=1)
+                                            ->  Seq Scan on invitations i  (cost=0.00..0.00 rows=1 width=72) (actual time=0.001..0.002 rows=0 loops=1)
                                                   Filter: ((accepted_at IS NULL) AND (revoked_at IS NULL))
                                             ->  CTE Scan on page page_2  (cost=0.00..0.40 rows=20 width=16) (never executed)
                                       ->  Index Scan using roles_tenant_id_key_key on roles r_1  (cost=0.13..0.75 rows=1 width=32) (never executed)
                                             Index Cond: ((tenant_id = page_2.id) AND (key = 'admin'::text))
 
-duration: 4.888 ms  plan:
-Query Text: SELECT * FROM app.platform_list_tenants(NULL, NULL, 20, 0)
-Function Scan on platform_list_tenants  (cost=0.25..10.25 rows=1000 width=260) (actual time=4.866..4.868 rows=20 loops=1)
-  Buffers: shared hit=790
-```
-
-## 平台公司列表按名称搜索（特权函数内部，4.11 ms）
-
-```
-duration: 0.005 ms  plan:
-Query Text: SELECT set_config('app.user_id', $1, true)
-Query Parameters: $1 = 'a0b79efb-d94e-4e66-8636-a9e2a5fec801'
-Result  (cost=0.00..0.01 rows=1 width=32) (actual time=0.003..0.004 rows=1 loops=1)
-
-duration: 0.015 ms  plan:
-Query Text: NOT coalesce((SELECT u.is_platform_admin FROM app.users u WHERE u.id = app.user_id()), false)
-Result  (cost=1.16..1.17 rows=1 width=1) (actual time=0.014..0.014 rows=1 loops=1)
-  Buffers: shared hit=1
-  InitPlan 1
-    ->  Seq Scan on users u  (cost=0.00..1.16 rows=1 width=1) (actual time=0.009..0.013 rows=1 loops=1)
-          Filter: (id = (NULLIF(current_setting('app.user_id'::text, true), ''::text))::uuid)
-          Rows Removed by Filter: 6
-          Buffers: shared hit=1
-
-duration: 0.079 ms  plan:
-Query Text: SELECT app.require_platform_admin()
-Result  (cost=0.00..0.26 rows=1 width=4) (actual time=0.069..0.069 rows=1 loops=1)
-  Buffers: shared hit=1
-
-duration: 1.882 ms  plan:
-Query Text: WITH page AS (
-    -- 按编号走唯一索引取一页；搜索走名称三元组索引
-    SELECT x.* FROM app.tenants x
-    WHERE (p_status IS NULL OR x.status = p_status)
-      AND (q IS NULL OR x.name ILIKE '%' || q || '%' OR x.no::text = q)
-    ORDER BY x.no LIMIT p_limit OFFSET p_offset
-  ), mc AS (
-    SELECT m.tenant_id, count(*)::int AS n FROM app.memberships m
-    WHERE m.tenant_id IN (SELECT page.id FROM page) AND m.status = 'active' GROUP BY m.tenant_id
-  ), fa AS (
-    SELECT DISTINCT ON (m.tenant_id) m.tenant_id, u.email::text AS email
-    FROM app.memberships m JOIN app.roles r ON r.tenant_id = m.tenant_id AND r.id = m.role_id JOIN app.users u ON u.id = m.user_id
-    WHERE m.tenant_id IN (SELECT page.id FROM page) AND r.key = 'admin' ORDER BY m.tenant_id, m.created_at
-  ), pa AS (
-    SELECT DISTINCT ON (i.tenant_id) i.tenant_id, i.email::text AS email
-    FROM app.invitations i JOIN app.roles r ON r.tenant_id = i.tenant_id AND r.id = i.role_id
-    WHERE i.tenant_id IN (SELECT page.id FROM page) AND r.key = 'admin' AND i.accepted_at IS NULL AND i.revoked_at IS NULL
-    ORDER BY i.tenant_id, i.created_at DESC
-  )
-  SELECT p.id, p.no, p.name, p.status, p.default_locale, p.time_zone, p.currency, p.created_at,
-         coalesce(mc.n, 0), fa.email, pa.email,
-         (SELECT count(*)::int FROM app.tenants x WHERE (p_status IS NULL OR x.status = p_status)
-            AND (q IS NULL OR x.name ILIKE '%' || q || '%' OR x.no::text = q))
-  FROM page p LEFT JOIN mc ON mc.tenant_id = p.id LEFT JOIN fa ON fa.tenant_id = p.id LEFT JOIN pa ON pa.tenant_id = p.id
-  ORDER BY p.no
-Sort  (cost=177.84..177.89 rows=20 width=260) (actual time=1.871..1.877 rows=20 loops=1)
-  Sort Key: p.no
-  Sort Method: quicksort  Memory: 27kB
-  Buffers: shared hit=172
-  CTE page
-    ->  Limit  (cost=0.28..2.82 rows=20 width=107) (actual time=0.254..0.266 rows=20 loops=1)
-          Buffers: shared hit=69
-          ->  Index Scan using tenants_no_key on tenants x  (cost=0.28..381.33 rows=3002 width=107) (actual time=0.253..0.263 rows=20 loops=1)
-                Filter: ((name ~~* '%Perf%'::text) OR ((no)::text = 'Perf'::text))
-                Rows Removed by Filter: 2
-                Buffers: shared hit=69
-  InitPlan 2
-    ->  Aggregate  (cost=166.54..166.56 rows=1 width=4) (actual time=1.426..1.427 rows=1 loops=1)
-          Buffers: shared hit=99
-          ->  Seq Scan on tenants x_1  (cost=0.00..159.04 rows=3002 width=0) (actual time=0.025..1.274 rows=3000 loops=1)
-                Filter: ((name ~~* '%Perf%'::text) OR ((no)::text = 'Perf'::text))
-                Rows Removed by Filter: 2
-                Buffers: shared hit=99
-  ->  Hash Left Join  (cost=7.45..8.04 rows=20 width=260) (actual time=1.840..1.856 rows=20 loops=1)
-        Hash Cond: (p.id = pa.tenant_id)
-        Buffers: shared hit=172
-        ->  Hash Left Join  (cost=5.99..6.51 rows=20 width=224) (actual time=0.400..0.413 rows=20 loops=1)
-              Hash Cond: (p.id = fa.tenant_id)
-              Buffers: shared hit=73
-              ->  Hash Left Join  (cost=1.91..2.37 rows=20 width=192) (actual time=0.321..0.329 rows=20 loops=1)
-                    Hash Cond: (p.id = mc.tenant_id)
-                    Buffers: shared hit=70
-                    ->  CTE Scan on page p  (cost=0.00..0.40 rows=20 width=188) (actual time=0.260..0.261 rows=20 loops=1)
-                          Buffers: shared hit=69
-                    ->  Hash  (cost=1.88..1.88 rows=2 width=20) (actual time=0.045..0.046 rows=0 loops=1)
-                          Buckets: 1024  Batches: 1  Memory Usage: 8kB
-                          Buffers: shared hit=1
-                          ->  Subquery Scan on mc  (cost=1.84..1.88 rows=2 width=20) (actual time=0.045..0.046 rows=0 loops=1)
-                                Buffers: shared hit=1
-                                ->  HashAggregate  (cost=1.84..1.86 rows=2 width=20) (actual time=0.044..0.045 rows=0 loops=1)
-                                      Group Key: m.tenant_id
-                                      Batches: 1  Memory Usage: 24kB
-                                      Buffers: shared hit=1
-                                      ->  Hash Semi Join  (cost=0.65..1.81 rows=6 width=16) (actual time=0.043..0.044 rows=0 loops=1)
-                                            Hash Cond: (m.tenant_id = page.id)
-                                            Buffers: shared hit=1
-                                            ->  Seq Scan on memberships m  (cost=0.00..1.07 rows=6 width=16) (actual time=0.006..0.007 rows=6 loops=1)
-                                                  Filter: (status = 'active'::text)
-                                                  Buffers: shared hit=1
-                                            ->  Hash  (cost=0.40..0.40 rows=20 width=16) (actual time=0.026..0.026 rows=20 loops=1)
-                                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                  ->  CTE Scan on page  (cost=0.00..0.40 rows=20 width=16) (actual time=0.001..0.020 rows=20 loops=1)
-              ->  Hash  (cost=4.06..4.06 rows=2 width=48) (actual time=0.069..0.071 rows=0 loops=1)
-                    Buckets: 1024  Batches: 1  Memory Usage: 8kB
-                    Buffers: shared hit=3
-                    ->  Subquery Scan on fa  (cost=4.03..4.06 rows=2 width=48) (actual time=0.069..0.071 rows=0 loops=1)
-                          Buffers: shared hit=3
-                          ->  Unique  (cost=4.03..4.04 rows=2 width=56) (actual time=0.069..0.071 rows=0 loops=1)
-                                Buffers: shared hit=3
-                                ->  Sort  (cost=4.03..4.03 rows=2 width=56) (actual time=0.069..0.070 rows=0 loops=1)
-                                      Sort Key: m_1.tenant_id, m_1.created_at
-                                      Sort Method: quicksort  Memory: 25kB
-                                      Buffers: shared hit=3
-                                      ->  Hash Semi Join  (cost=2.87..4.02 rows=2 width=56) (actual time=0.057..0.058 rows=0 loops=1)
-                                            Hash Cond: (r.tenant_id = page_1.id)
-                                            Buffers: shared hit=3
-                                            ->  Hash Join  (cost=2.22..3.34 rows=2 width=65) (actual time=0.041..0.043 rows=2 loops=1)
-                                                  Hash Cond: (u.id = m_1.user_id)
-                                                  Buffers: shared hit=3
-                                                  ->  Seq Scan on users u  (cost=0.00..1.07 rows=7 width=41) (actual time=0.003..0.004 rows=7 loops=1)
-                                                        Buffers: shared hit=1
-                                                  ->  Hash  (cost=2.20..2.20 rows=2 width=56) (actual time=0.027..0.028 rows=2 loops=1)
-                                                        Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                        Buffers: shared hit=2
-                                                        ->  Hash Join  (cost=1.10..2.20 rows=2 width=56) (actual time=0.023..0.026 rows=2 loops=1)
-                                                              Hash Cond: ((m_1.tenant_id = r.tenant_id) AND (m_1.role_id = r.id))
-                                                              Buffers: shared hit=2
-                                                              ->  Seq Scan on memberships m_1  (cost=0.00..1.06 rows=6 width=56) (actual time=0.002..0.002 rows=6 loops=1)
-                                                                    Buffers: shared hit=1
-                                                              ->  Hash  (cost=1.07..1.07 rows=2 width=32) (actual time=0.008..0.009 rows=2 loops=1)
-                                                                    Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                                    Buffers: shared hit=1
-                                                                    ->  Seq Scan on roles r  (cost=0.00..1.07 rows=2 width=32) (actual time=0.004..0.006 rows=2 loops=1)
-                                                                          Filter: (key = 'admin'::text)
-                                                                          Rows Removed by Filter: 4
-                                                                          Buffers: shared hit=1
-                                            ->  Hash  (cost=0.40..0.40 rows=20 width=16) (actual time=0.006..0.006 rows=20 loops=1)
-                                                  Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                                                  ->  CTE Scan on page page_1  (cost=0.00..0.40 rows=20 width=16) (actual time=0.000..0.002 rows=20 loops=1)
-        ->  Hash  (cost=1.44..1.44 rows=1 width=48) (actual time=0.006..0.007 rows=0 loops=1)
-              Buckets: 1024  Batches: 1  Memory Usage: 8kB
-              ->  Subquery Scan on pa  (cost=1.43..1.44 rows=1 width=48) (actual time=0.006..0.007 rows=0 loops=1)
-                    ->  Unique  (cost=1.43..1.43 rows=1 width=56) (actual time=0.006..0.006 rows=0 loops=1)
-                          ->  Sort  (cost=1.43..1.43 rows=1 width=56) (actual time=0.005..0.006 rows=0 loops=1)
-                                Sort Key: i.tenant_id, i.created_at DESC
-                                Sort Method: quicksort  Memory: 25kB
-                                ->  Nested Loop  (cost=0.13..1.42 rows=1 width=56) (actual time=0.002..0.002 rows=0 loops=1)
-                                      Join Filter: ((r_1.tenant_id = i.tenant_id) AND (r_1.id = i.role_id))
-                                      ->  Nested Loop Semi Join  (cost=0.00..0.65 rows=1 width=88) (actual time=0.002..0.002 rows=0 loops=1)
-                                            Join Filter: (i.tenant_id = page_2.id)
-                                            ->  Seq Scan on invitations i  (cost=0.00..0.00 rows=1 width=72) (actual time=0.001..0.001 rows=0 loops=1)
-                                                  Filter: ((accepted_at IS NULL) AND (revoked_at IS NULL))
-                                            ->  CTE Scan on page page_2  (cost=0.00..0.40 rows=20 width=16) (never executed)
-                                      ->  Index Scan using roles_tenant_id_key_key on roles r_1  (cost=0.13..0.75 rows=1 width=32) (never executed)
-                                            Index Cond: ((tenant_id = page_2.id) AND (key = 'admin'::text))
-
-duration: 4.106 ms  plan:
+duration: 5.614 ms  plan:
 Query Text: SELECT * FROM app.platform_list_tenants('Perf', NULL, 20, 0)
-Function Scan on platform_list_tenants  (cost=0.25..10.25 rows=1000 width=260) (actual time=4.087..4.089 rows=20 loops=1)
-  Buffers: shared hit=306
+Function Scan on platform_list_tenants  (cost=0.25..10.25 rows=1000 width=260) (actual time=5.588..5.590 rows=20 loops=1)
+  Buffers: shared hit=339
 ```
 
-**通过**：36 条查询，没有大表顺序扫描，全部低于 200ms。
+**通过**：46 条查询，没有大表顺序扫描，全部低于 200ms。

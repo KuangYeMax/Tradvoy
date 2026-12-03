@@ -54,7 +54,9 @@ try {
   });
   if (login.status !== 200) throw new Error(`登录失败 ${login.status} ${await login.text()}`);
   const cookie = login.headers.get("set-cookie")!.split(";")[0];
-  const leadsRes = await fetch(`${BASE}/v1/records/leads?pageSize=1&scope=mine`, { headers: { cookie } });
+  // 和网页一样带绑定公司（X-Tenant-Id），否则公司业务接口拒绝
+  const auth = { cookie, "x-tenant-id": ((await login.json()) as { tenant: { id: string } }).tenant.id };
+  const leadsRes = await fetch(`${BASE}/v1/records/leads?pageSize=1&scope=mine`, { headers: auth });
   if (leadsRes.status !== 200) throw new Error(`取线索失败 ${leadsRes.status} ${await leadsRes.text()}`);
   const lead = ((await leadsRes.json()) as { data: { id: string }[] }).data[0];
   await new Promise((r) => setTimeout(r, 1000));
@@ -66,7 +68,7 @@ try {
     fd.set("object", "leads");
     fd.set("recordId", lead.id);
     fd.set("file", new Blob([bytes as BlobPart], { type: "application/octet-stream" }), "big.bin");
-    return (await fetch(`${BASE}/v1/attachments`, { method: "POST", headers: { cookie }, body: fd })).status;
+    return (await fetch(`${BASE}/v1/attachments`, { method: "POST", headers: auth, body: fd })).status;
   };
   const started = performance.now();
   const uploads = await Promise.all(Array.from({ length: 20 }, () => up(payload)));

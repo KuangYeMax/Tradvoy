@@ -101,6 +101,18 @@ export const errorCatalog = {
     en: "Disable the field before deleting it",
     when: "彻底删除未停用的自定义字段（CF-06）",
   },
+  TENANT_UNBOUND: {
+    status: 409,
+    zh: "页面没有绑定公司，请刷新后再试",
+    en: "This page is not bound to a company, please reload",
+    when: "网页会话调公司业务接口没带 X-Tenant-Id",
+  },
+  TENANT_MISMATCH: {
+    status: 409,
+    zh: "当前公司已在其他标签页切换，请刷新页面",
+    en: "The company was switched in another tab; please reload",
+    when: "请求头 X-Tenant-Id（界面所示公司）和会话当前公司不一致",
+  },
   FILE_TOO_LARGE: { status: 413, zh: "文件太大，最大 {{max}}", en: "File too large (max {{max}})", when: "上传超过大小限制" },
   UPLOAD_TIMEOUT: { status: 408, zh: "上传超时，请重试", en: "Upload timed out, please retry", when: "整个上传超过时限（5 分钟）仍未收完" },
   PAYLOAD_TOO_LARGE: { status: 413, zh: "提交的内容太大，最大 {{max}}", en: "Request body too large (max {{max}})", when: "请求体超过上限（普通接口 1MB）" },

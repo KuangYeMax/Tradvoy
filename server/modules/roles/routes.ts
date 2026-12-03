@@ -26,7 +26,7 @@ export const PermissionsSchema = z
     capabilities: z.array(z.enum(capabilities)).optional(),
   })
   .openapi("RolePermissions");
-const Role = z
+export const Role = z
   .object({
     id: z.string(),
     key: z.string(),

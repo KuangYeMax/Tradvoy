@@ -1,0 +1,6 @@
+/* Tradvoy 自己补的少量样式（工具类由 Tailwind 按需生成，不用写在这里）。 */
+/* 原生下拉框套原版触发器样式：去掉系统箭头（用 chevron 图标），去掉上下内边距以免文字被 h-8 截断 */
+select[data-slot="select-trigger"] {
+  appearance: none;
+  padding-block: 0;
+}

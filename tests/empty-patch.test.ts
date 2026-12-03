@@ -1,16 +1,16 @@
 import { expect, it } from "vitest";
 import { app, as, j } from "./helpers.ts";
 
-async function emptyPatches(path: string, cookie: string) {
+async function emptyPatches(path: string, auth: Record<string, string>) {
   return [
-    await app.request(path, { method: "PATCH", headers: { cookie } }),
-    await app.request(path, { method: "PATCH", headers: { cookie, "content-type": "application/json" }, body: "{}" }),
+    await app.request(path, { method: "PATCH", headers: auth }),
+    await app.request(path, { method: "PATCH", headers: { ...auth, "content-type": "application/json" }, body: "{}" }),
   ];
 }
 
 it("个人资料空更新正常返回，仍可修改有值的资料", async () => {
   const user = await as("a", "sales-representative");
-  for (const r of await emptyPatches("/v1/me", user.cookie)) {
+  for (const r of await emptyPatches("/v1/me", user.auth)) {
     expect(r.status).toBe(200);
     expect(await j(r)).toEqual({ ok: true });
   }
@@ -24,7 +24,7 @@ it("自定义字段空更新返回现值，不跳过权限或记录存在性", a
   expect(created.status).toBe(201);
   const initial = await j<{ data: { id: string } }>(created);
   const route = `/v1/custom-fields/${initial.data.id}`;
-  for (const r of await emptyPatches(route, boss.cookie)) {
+  for (const r of await emptyPatches(route, boss.auth)) {
     expect(r.status).toBe(200);
     expect(await j(r)).toEqual(initial);
   }
@@ -42,7 +42,7 @@ it("成员和角色空更新正常返回，仍查权限和记录是否存在", a
   const memberId = (await j<{ user: { id: string } }>(await seller.get("/v1/auth/me"))).user.id;
   const roleId = (await j<{ data: { id: string }[] }>(await boss.get("/v1/roles"))).data[0].id;
   for (const route of [`/v1/members/${memberId}`, `/v1/roles/${roleId}`]) {
-    for (const r of await emptyPatches(route, boss.cookie)) {
+    for (const r of await emptyPatches(route, boss.auth)) {
       expect(r.status).toBe(200);
       expect(await j(r)).toEqual({ ok: true });
     }
