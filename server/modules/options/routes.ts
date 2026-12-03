@@ -1,4 +1,4 @@
-// 选项字典：读取及管理员改显示名（S-13、S-16、S-23）。排序、归档、合并和赢率另做。
+// 选项字典：读取、管理员改显示名及排序（S-13、S-16、S-23）。归档、合并和赢率另做。
 import type { Selectable } from "kysely";
 import { localeCodes } from "../../../shared/locales.ts";
 import type { DB } from "../../db/schema.ts";
@@ -9,6 +9,7 @@ import type { AppEnv } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import { body, defineRoute, json, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
+import { moveOption } from "./order.ts";
 import type { Deps } from "../deps.ts";
 
 const sets = ["leadStatus", "companyStatus", "stage", "invalidReason", "churnReason", "lostReason", "pauseReason", "contactRole"] as const;
@@ -95,6 +96,18 @@ const rename = defineRoute({
   responses: { 200: json(z.object({ data: Option })) },
 });
 
+const reorder = defineRoute({
+  method: "patch",
+  path: "/v1/options/{id}/order",
+  tags: ["业务配置"],
+  summary: "管理员把选项移到同组某个选项之前或之后，仅改变顺序",
+  request: {
+    params: z.object({ id: z.uuid() }),
+    ...body(z.strictObject({ set: z.enum(sets), anchorId: z.uuid(), placement: z.enum(["before", "after"]) })),
+  },
+  responses: { 200: json(z.object({ changed: z.boolean() })) },
+});
+
 export function optionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   app.openapi(list, async (c) => {
     const auth = requireTenant(c);
@@ -102,7 +115,7 @@ export function optionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const rows = await inTenant(db, auth, (trx) => {
       let q = trx.selectFrom("app.options").select(COLS);
       if (set) q = q.where("set_key", "=", set);
-      return q.orderBy("set_key").orderBy("sort").execute();
+      return q.orderBy("set_key").orderBy("sort").orderBy("id").execute();
     });
     return c.json({ data: rows.map(toOption) }, 200);
   });
@@ -123,6 +136,14 @@ export function optionRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
         .execute(),
     );
     return c.json({ data: rows.slice(0, pageSize).map(toOption), meta: { page, pageSize, hasMore: rows.length > pageSize } }, 200);
+  });
+
+  app.openapi(reorder, async (c) => {
+    const auth = requireAdmin(c);
+    const { id } = c.req.valid("param");
+    const move = c.req.valid("json");
+    const changed = await inTenant(db, auth, (trx) => moveOption(trx, auth, id, move, c.var.requestId));
+    return c.json({ changed }, 200);
   });
 
   app.openapi(rename, async (c) => {
