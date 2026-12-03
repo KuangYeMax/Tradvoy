@@ -1,4 +1,5 @@
 // 记录页顶部（原版 05 / 04 快照）：标题和条数、团队 / 我负责的、列表 / 看板、导入导出、筛选、新建。
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/feedback";
 import { Icon } from "../ui/icons";
@@ -49,6 +50,7 @@ export function RecordHeader({
   set,
   onNew,
   onFilter,
+  quickFilter,
 }: {
   object: RecordObject;
   total?: number;
@@ -56,6 +58,7 @@ export function RecordHeader({
   set: (p: Partial<ListState>) => void;
   onNew: () => void;
   onFilter: () => void;
+  quickFilter?: ReactNode;
 }) {
   const { t } = useTranslation();
   const toast = useToast();
@@ -100,16 +103,18 @@ export function RecordHeader({
           </button>
         </div>
         <div className={N.r_filterWrap}>
-          <button
-            type="button"
-            data-slot="dropdown-menu-trigger"
-            aria-label={t("records.filter")}
-            title={t("records.filter")}
-            className={cx(N.r_filterButton)}
-            onClick={onFilter}
-          >
-            <Icon name="funnel" />
-          </button>
+          {quickFilter ?? (
+            <button
+              type="button"
+              data-slot="dropdown-menu-trigger"
+              aria-label={t("records.filter")}
+              title={t("records.filter")}
+              className={cx(N.r_filterButton)}
+              onClick={onFilter}
+            >
+              <Icon name="funnel" />
+            </button>
+          )}
         </div>
         <button type="button" data-slot="button" className={N.r_newButton} onClick={onNew}>
           <Icon name="plus" />
