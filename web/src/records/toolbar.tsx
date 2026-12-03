@@ -36,7 +36,15 @@ export function FilterPanel({ object, state, keyword, onClose }: Props & { keywo
   const { t } = useTranslation();
   const d = useDict();
   const choices = useChoices(object);
-  const prompt = t(object === "leads" || object === "contacts" ? "records.filterPanel.contactKeywordPh" : "records.filterPanel.keywordPh");
+  const prompt = t(
+    object === "contacts"
+      ? "records.filterPanel.linkedContactKeywordPh"
+      : object === "opportunities"
+        ? "records.filterPanel.linkedDealKeywordPh"
+        : object === "leads"
+          ? "records.filterPanel.contactKeywordPh"
+          : "records.filterPanel.keywordPh",
+  );
   const [f, setF] = useState(state.filter);
   const apply = () => {
     if (keyword.composing()) return;
