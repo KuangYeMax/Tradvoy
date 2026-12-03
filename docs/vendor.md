@@ -9,7 +9,7 @@
 
 ## 已移除
 
-- `web/src/styles/noco.css`（从 NocoCRM 演示站抓下的 Tailwind 编译样式表，使用许可未确认）：按况野 2026-12-03 的决定不再分发，已从仓库删除。
+- `web/src/styles/noco.css`（从 NocoCRM 演示站抓下的 Tailwind 编译样式表，使用许可未确认）：按况野 2026-12-03 的决定不再分发，当前源码与构建已移除。早期私有 PR 提交仍保留旧产物；本 PR 不通过保留这些祖先的 merge commit 将其带入 main，验收后使用 squash，不改写既有分支。
   替代：`web/src/styles/theme.css`（自有主题，设计变量的取值对照原版：颜色、圆角、阴影、紧凑主题间距）和 `web/src/styles/components.css`（自写的组件外观规则），工具类由 Tailwind 按我们自己的源码生成。
   替换前后在 13 个界面状态（浅色 / 深色、弹窗、焦点）逐元素比对计算样式一致、截图逐像素一致。
 

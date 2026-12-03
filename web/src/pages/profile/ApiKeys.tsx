@@ -3,7 +3,7 @@ import { useConfirm } from "../../ui/confirm";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "../../lib/api";
-import type { ApiKey } from "../../lib/types";
+import type { ApiKey, Page as PageResult } from "../../lib/types";
 import { usePage } from "../../shell/AppShell";
 import { useToast } from "../../ui/feedback";
 import { Page } from "../../ui/page";
@@ -15,7 +15,12 @@ export function ApiKeys() {
   const qc = useQueryClient();
   const toast = useToast();
   const confirm = useConfirm();
-  const { data } = useQuery({ queryKey: ["api-keys"], queryFn: () => api.get<{ data: ApiKey[] }>("/v1/me/api-keys") });
+  const [paging, setPaging] = useState({ page: 1, pageSize: 20 });
+  const { page, pageSize } = paging;
+  const keys = useQuery({
+    queryKey: ["api-keys", page, pageSize],
+    queryFn: () => api.get<Required<PageResult<ApiKey>>>(`/v1/me/api-keys?page=${page}&pageSize=${pageSize}`),
+  });
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [token, setToken] = useState<string>();
@@ -23,6 +28,7 @@ export function ApiKeys() {
     try {
       const r = await api.post<{ token: string }>("/v1/me/api-keys", { name, expiresInDays: null });
       setToken(r.token);
+      setPaging((current) => ({ ...current, page: 1 }));
       await qc.invalidateQueries({ queryKey: ["api-keys"] });
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "创建失败", "error");
@@ -30,9 +36,15 @@ export function ApiKeys() {
   };
   const revoke = async (k: ApiKey) => {
     if (!(await confirm({ title: `吊销「${k.name}」？`, body: "用这个密钥的程序会立即失效。", confirmText: "吊销", danger: true }))) return;
-    await api.del(`/v1/me/api-keys/${k.id}`);
-    await qc.invalidateQueries({ queryKey: ["api-keys"] });
-    toast("已吊销");
+    try {
+      await api.del(`/v1/me/api-keys/${k.id}`);
+      if (page > 1 && keys.data?.data.length === 1)
+        setPaging((current) => (current.page === page && current.pageSize === pageSize ? { ...current, page: page - 1 } : current));
+      await qc.invalidateQueries({ queryKey: ["api-keys"] });
+      toast("已吊销");
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "吊销失败", "error");
+    }
   };
   const close = () => {
     setCreating(false);
@@ -51,8 +63,9 @@ export function ApiKeys() {
     >
       <DataTable
         rowKey={(k) => k.id}
-        rows={data?.data ?? []}
-        empty="还没有 API 密钥"
+        rows={keys.data?.data ?? []}
+        server={{ ...paging, total: keys.data?.meta.total ?? 0, onChange: (next) => setPaging({ page: next.page, pageSize: next.pageSize }) }}
+        empty={keys.isPending ? "正在加载…" : keys.isError ? "加载失败，请重试" : "还没有 API 密钥"}
         columns={[
           { key: "name", title: "名称", render: (k) => k.name },
           { key: "key", title: "密钥", render: (k) => <span className="tv-mono text-muted-foreground">tvk_••••{k.last4}</span> },

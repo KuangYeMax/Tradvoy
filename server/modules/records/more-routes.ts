@@ -10,10 +10,11 @@ import { audit } from "../audit/audit.ts";
 import type { Deps } from "../deps.ts";
 import { IdParam, Labels, ListQuery } from "./query.ts";
 import { objects } from "../../../shared/objects.ts";
-import { getRecord, groupRecords, visibleNames, type GroupRow } from "./repo.ts";
+import { getRecord, groupRecords, visibleNames } from "./repo.ts";
 import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { bulkUpdate, deleteRecords } from "./bulk.ts";
+import { previewOpportunityCompanyChange } from "./company-relationships.ts";
 
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
@@ -30,34 +31,6 @@ export const Comment = z
   .object({ id: z.string(), body: z.string(), createdBy: z.string(), authorName: z.string(), createdAt: z.string(), updatedAt: z.string() })
   .openapi("Comment");
 
-function mergeHidden(rows: GroupRow[], visible: Record<string, string>): GroupRow[] {
-  const out = rows.filter((r) => r.value === null || r.value in visible);
-  const hidden = rows.filter((r) => r.value !== null && !(r.value in visible));
-  if (!hidden.length) return out;
-  let empty = out.find((r) => r.value === null);
-  if (!empty) out.push((empty = { value: null, count: 0, ...(hidden[0]!.amounts ? { amounts: [] } : {}) }));
-  for (const h of hidden) {
-    empty.count += h.count;
-    for (const a of h.amounts ?? []) {
-      const same = empty.amounts!.find((x) => x.currency === a.currency);
-      if (same) same.amount = addDecimal(same.amount, a.amount);
-      else empty.amounts!.push({ ...a });
-    }
-  }
-  return out;
-}
-
-/** 两个十进制金额字符串相加（不经浮点）。 */
-function addDecimal(a: string, b: string): string {
-  const scale = Math.max((a.split(".")[1] ?? "").length, (b.split(".")[1] ?? "").length);
-  const toInt = (x: string) => BigInt(x.replace(/^(-?)(\d*)\.?(\d*)$/, (_m, sg: string, i: string, f: string) => sg + (i || "0") + f.padEnd(scale, "0")));
-  const n = toInt(a) + toInt(b);
-  if (!scale) return n.toString();
-  const neg = n < 0n;
-  const digits = (neg ? -n : n).toString().padStart(scale + 1, "0");
-  return `${neg ? "-" : ""}${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
-}
-
 export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): void {
   const tags = [`记录：${object}`];
   const base = `/v1/records/${object}`;
@@ -73,25 +46,44 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
   app.openapi(groups, async (c) => {
     const auth = requireTenant(c);
     const { by, ...q } = c.req.valid("query");
-    const data = await inTenant(db, auth, async (trx) => {
-      let rows = await groupRecords(trx, object, viewFilter(auth, object) as never, auth.userId, by, { ...q, mine: q.scope === "mine" });
-      const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
-      const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
-      const rel = objects[object].fields.find((f) => f.key === by && f.type === "relation")?.relation;
-      if (rel) {
-        // 按关联分组：看不到的关联记录并进「空」组，名字和 id 都不露
-        labels.records = await visibleNames(trx, auth, rel, ids);
-        rows = mergeHidden(rows, labels.records);
-      }
-      if (ids.length) {
-        for (const r of await trx.selectFrom("app.options").select(["id", "label", "key"]).where("id", "in", ids).execute())
-          labels.options![r.id] = r.label || r.key;
-        for (const r of await trx.selectFrom("app.users").select(["id", "name"]).where("id", "in", ids).execute()) labels.users![r.id] = r.name;
-      }
-      return { data: rows, labels };
-    });
+    const data = await inTenant(
+      db,
+      auth,
+      async (trx) => {
+        const rows = await groupRecords(trx, auth, object, by, { ...q, mine: q.scope === "mine" });
+        const ids = rows.map((r) => r.value).filter((v): v is string => !!v && /^[0-9a-f-]{36}$/.test(v));
+        const labels: Record<string, Record<string, string>> = { users: {}, options: {}, records: {} };
+        const field = objects[object].fields.find((f) => f.key === by);
+        if (field?.relation) labels.records = await visibleNames(trx, auth, field.relation, ids);
+        if (ids.length && field?.type === "option") {
+          for (const r of await trx.selectFrom("app.options").select(["id", "label", "key"]).where("id", "in", ids).execute())
+            labels.options![r.id] = r.label || r.key;
+        }
+        if (ids.length && (field?.type === "user" || by === "ownerId")) {
+          for (const r of await trx.selectFrom("app.users").select(["id", "name"]).where("id", "in", ids).execute()) labels.users![r.id] = r.name;
+        }
+        return { data: rows, labels };
+      },
+      object === "opportunities",
+    );
     return c.json(data, 200);
   });
+
+  if (object === "opportunities") {
+    const companyChange = defineRoute({
+      method: "get",
+      path: `${base}/{id}/company-change`,
+      tags,
+      summary: "换所属公司前查看当前用户可见的原公司联系人名单",
+      request: { params: IdParam },
+      responses: { 200: json(z.object({ names: z.array(z.string()), truncated: z.boolean() })) },
+    });
+    app.openapi(companyChange, async (c) => {
+      const auth = requireTenant(c);
+      const { id } = c.req.valid("param");
+      return c.json(await inTenant(db, auth, (trx) => previewOpportunityCompanyChange(trx, auth, id), true), 200);
+    });
+  }
 
   const bulk = defineRoute({
     method: "post",

@@ -3,6 +3,8 @@ import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FieldDef } from "../../../shared/objects";
+import { api, ApiError } from "../lib/api";
+import { useConfirm } from "../ui/confirm";
 import { useDict } from "../lib/dict";
 import { useToast } from "../ui/feedback";
 import { Icon } from "../ui/icons";
@@ -60,6 +62,8 @@ type Request = ReturnType<typeof useStatusChange>["request"];
 
 function Editor({ object, row, field, onDone, request }: { object: RecordObject; row: Row; field: FieldDef; onDone: () => void; request: Request }) {
   const d = useDict();
+  const { t } = useTranslation();
+  const confirm = useConfirm();
   const toast = useToast();
   const { patch } = useRecordMutations(object);
   const [v, setV] = useState(fromApi(row[field.key]));
@@ -70,15 +74,53 @@ function Editor({ object, row, field, onDone, request }: { object: RecordObject;
     const body = field.key === statusFieldOf(object) ? await request(next) : { [field.key]: toApi(field, next) };
     if (!body) return;
     try {
+      if (object === "opportunities" && field.key === "companyId") {
+        const impact = await api.get<{ names: string[]; truncated: boolean }>(`/v1/records/opportunities/${row.id}/company-change`);
+        const prompt = [
+          t("records.detail.moveCompanyHint"),
+          ...(impact.names.length ? [impact.names.join(t("records.detail.contactSeparator"))] : []),
+          ...(impact.truncated ? [t("records.detail.moreImpactedContacts")] : []),
+        ].join("\n");
+        if (
+          !(await confirm({
+            title: t("records.detail.moveCompany"),
+            body: <span className="whitespace-pre-line">{prompt}</span>,
+            confirmText: t("common.confirm"),
+          }))
+        )
+          return;
+      }
       await patch.mutateAsync({ id: row.id, patch: body });
     } catch (e) {
-      toast(e instanceof Error ? e.message : String(e), "error");
+      const hint = e instanceof ApiError ? e.details.find((detail) => detail.path === field.key)?.message : undefined;
+      toast(hint ?? (e instanceof Error ? e.message : String(e)), "error");
     }
   };
   return (
     <div className="px-1 py-0.5" onKeyDown={(e) => e.key === "Escape" && onDone()}>
       <FieldInput field={field} label={d.field(field.key, object)} value={v} onChange={setV} autoFocus onCommit={commit} />
     </div>
+  );
+}
+
+function PrimaryToggle({ row, label }: { row: Row; label: string }) {
+  const { patch } = useRecordMutations("contacts");
+  const toast = useToast();
+  const on = row.primary === true;
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted"
+      aria-label={label}
+      aria-pressed={on}
+      disabled={patch.isPending}
+      onClick={() =>
+        patch.mutate({ id: row.id, patch: { primary: !on } }, { onError: (error) => toast(error instanceof Error ? error.message : String(error), "error") })
+      }
+    >
+      <Icon name="star" className={on ? "size-4 fill-current" : "size-4"} />
+      {label}
+    </button>
   );
 }
 
@@ -106,6 +148,8 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
             <div className={N.d_readonly}>
               {empty ? <span className="text-muted-foreground">{t("common.none")}</span> : <FieldValue field={field} row={row} labels={labels} />}
             </div>
+          ) : object === "contacts" && k === "primary" ? (
+            <PrimaryToggle row={row} label={label} />
           ) : editing ? (
             <Editor object={object} row={row} field={field} onDone={() => setEditing(false)} request={status.request} />
           ) : (

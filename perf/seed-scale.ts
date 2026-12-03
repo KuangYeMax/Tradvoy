@@ -1,14 +1,25 @@
 // pnpm perf:seed：建 tradvoy_perf 压测库。公司 A：3 千公司、1 万线索、2 万商机、20 个线索自定义字段；
 // 公司 B 同样规模（让按公司隔离的过滤真正起作用，而不是一家公司独占整张表）。全部用 SQL 批量生成，几秒完成。
-import { execFileSync } from "node:child_process";
 import { config } from "../server/config.ts";
 import { adminClient } from "../server/db/pool.ts";
 import { ensureFixtures } from "../scripts/fixtures.ts";
+import { migrate } from "../scripts/migrate.ts";
 
 export const PERF_DB = "tradvoy_perf";
 const SCALE = { companies: 3000, leads: 10000, opportunities: 20000, customFields: 20 };
 
-execFileSync("bash", ["scripts/reset-db.sh", PERF_DB], { cwd: config.root, stdio: "inherit" });
+if (process.env.TV_PERF_RESET !== "1" || !(config.pg.host.startsWith("/") || ["127.0.0.1", "::1", "localhost"].includes(config.pg.host))) {
+  throw new Error("只允许在独立本机 PostgreSQL 造合成数据；确认后设置 TV_PERF_RESET=1");
+}
+const maintenance = adminClient("postgres");
+await maintenance.connect();
+try {
+  await maintenance.query("DROP DATABASE IF EXISTS tradvoy_perf WITH (FORCE)");
+  await maintenance.query("CREATE DATABASE tradvoy_perf");
+} finally {
+  await maintenance.end();
+}
+await migrate(PERF_DB, true);
 const c = adminClient(PERF_DB);
 await c.connect();
 const f = await ensureFixtures(c);

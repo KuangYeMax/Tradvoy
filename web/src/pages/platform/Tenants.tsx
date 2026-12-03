@@ -108,9 +108,17 @@ export function Tenants() {
   const [open, setOpen] = useState(false);
   // 公司列表服务端分页（平台级，公司数不设上限）
   const [paging, setPaging] = useState({ page: 1, pageSize: 20 });
-  const { data } = useQuery({
-    queryKey: ["platform-tenants", paging],
-    queryFn: () => api.get<{ data: PlatformTenant[]; meta: { total: number } }>(`/v1/platform/tenants?page=${paging.page}&pageSize=${paging.pageSize}`),
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  const applySearch = (value: string) => {
+    setQ(value.trim());
+    setPaging((current) => ({ ...current, page: 1 }));
+  };
+  const query = new URLSearchParams({ page: String(paging.page), pageSize: String(paging.pageSize) });
+  if (q) query.set("q", q);
+  const { data, isPending, isError } = useQuery({
+    queryKey: ["platform-tenants", paging, q],
+    queryFn: () => api.get<{ data: PlatformTenant[]; meta: { total: number } }>(`/v1/platform/tenants?${query}`),
     placeholderData: keepPreviousData,
   });
   const rows = data?.data ?? [];
@@ -146,7 +154,32 @@ export function Tenants() {
         </Button>
       }
     >
+      <form
+        role="search"
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          applySearch(search);
+        }}
+      >
+        <Input type="search" maxLength={100} value={search} onChange={(e) => setSearch(e.target.value)} aria-label="公司名称" placeholder="搜索公司名称" />
+        <Button type="submit" variant="outline">
+          搜索
+        </Button>
+        {q && (
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSearch("");
+              applySearch("");
+            }}
+          >
+            清除
+          </Button>
+        )}
+      </form>
       <DataTable
+        empty={isPending ? "加载中…" : isError ? "加载失败，请重试" : q ? "没有匹配的公司" : "暂无公司"}
         rowKey={(t) => t.id}
         rows={rows}
         server={{ page: paging.page, pageSize: paging.pageSize, total: data?.meta.total ?? 0, onChange: ({ page, pageSize }) => setPaging({ page, pageSize }) }}
@@ -179,7 +212,7 @@ export function Tenants() {
           },
         ]}
       />
-      <p className="text-sm text-muted-foreground">共 {rows.length} 家公司</p>
+      <p className="text-sm text-muted-foreground">共 {data?.meta.total ?? 0} 家公司</p>
       {open && <ProvisionDialog onClose={() => setOpen(false)} />}
     </Page>
   );

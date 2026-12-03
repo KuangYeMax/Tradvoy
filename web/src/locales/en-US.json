@@ -107,6 +107,8 @@
    "toOpen": "to open filters"
   },
   "bulkBar": {
+   "confirmStageTitle": "Confirm bulk stage change",
+   "confirmStage": "Move {{n}} selected opportunities to “{{stage}}”?",
    "assign": "Change owner",
    "setStatus": "Set {{field}}",
    "delete": "Delete",
@@ -123,6 +125,7 @@
   "createdAt": "Created",
   "owner": "Owner",
   "newDialog": {
+   "nonnegativeAmount": "Enter an amount of 0 or more.",
    "ai": "AI capture",
    "form": "Form",
    "aiSoon": "AI capture ships in M4; please use the form for now.",
@@ -130,6 +133,13 @@
    "created": "Created"
   },
   "detail": {
+   "notAvailable": "Record not found or access denied",
+   "loading": "Loading record…",
+   "contactRemovedNamed": "Removed “{{name}}” from the opportunity",
+   "moveCompany": "Change company",
+   "moveCompanyHint": "Changing the company removes the previous company’s contacts from this opportunity.",
+   "contactSeparator": ", ",
+   "moreImpactedContacts": "Only the first 50 visible contacts are listed.",
    "overview": "Overview",
    "profile": "Profile",
    "person": "Contact",
@@ -148,7 +158,7 @@
    "deleted": "deleted",
    "commented": "commented",
    "commentDeleted": "deleted a comment",
-   "contactRemoved": "removed a contact (contact deleted)",
+   "contactRemoved": "removed an opportunity contact",
    "attachmentUploaded": "uploaded an attachment",
    "cascadeDeleted": "deleted along with its linked record",
    "linkCleared": "the linked record was deleted, link removed",

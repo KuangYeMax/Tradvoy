@@ -142,5 +142,5 @@ export function FieldInput({
   };
   if (field.type === "textarea") return <Textarea rows={4} {...common} />;
   const type = field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "email" ? "email" : "text";
-  return <Input type={type} {...common} onKeyDown={(e) => e.key === "Enter" && onCommit?.()} />;
+  return <Input type={type} min={field.nonnegative ? 0 : undefined} {...common} onKeyDown={(e) => e.key === "Enter" && onCommit?.()} />;
 }

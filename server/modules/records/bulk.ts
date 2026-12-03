@@ -9,25 +9,31 @@ import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { auditMany, diff, type AuditEntry } from "../audit/audit.ts";
-import { assertCanDelete, assertCanEdit, viewFilter } from "./scope.ts";
-import { loose, toApi, type RawRow } from "./repo.ts";
+import { opFilter, viewFilter } from "./scope.ts";
+import { applyCompanyRelationships, lockContactChanges } from "./company-relationships.ts";
+import { assertVisibleRefs, holdTaskParents } from "./project.ts";
+import { loose, refColumns, toApi, type RawRow } from "./repo.ts";
 import { resolveOptions, toColumns } from "./service.ts";
 import { applyStatusRules } from "./rules.ts";
 
 type TenantAuth = Auth & { tenantId: string };
 
 /** 一次查出并锁住整批（按看的人的范围）；少一条就当不存在。 */
-async function lockAll(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: string[]): Promise<RawRow[]> {
+async function lockAll(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: string[], op: "edit" | "delete"): Promise<RawRow[]> {
+  const allowed = opFilter(auth, object, op, "empty");
   const rows = (await loose(trx)
     .selectFrom(objects[object].table)
     .selectAll()
+    .select((eb) => sql<boolean>`${allowed(eb as never)}`.as("rule_allows_write"))
     .where("id", "in", ids)
     .where("deleted_at", "is", null)
     .where(viewFilter(auth, object) as never)
+    .orderBy("id")
     .forUpdate()
-    .execute()) as RawRow[];
+    .execute()) as (RawRow & { rule_allows_write: boolean | null })[];
   if (rows.length !== ids.length) throw new AppError("NOT_FOUND");
-  return rows;
+  if (rows.some((r) => r.rule_allows_write !== true)) throw new AppError("FORBIDDEN");
+  return rows.map(({ rule_allows_write: _allowed, ...row }) => row as RawRow);
 }
 
 const blocked = (reason: string) => new AppError("RECORD_DELETE_BLOCKED", { reason });
@@ -87,8 +93,7 @@ async function removeContactLinks(trx: Trx, c: Ctx, ids: string[]) {
 }
 
 export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: string[], requestId: string): Promise<number> {
-  const rows = await lockAll(trx, auth, object, ids);
-  for (const r of rows) assertCanDelete(auth, object, r);
+  const rows = await lockAll(trx, auth, object, ids, "delete");
   const c: Ctx = { auth, object, requestId, batchId: randomUUID() };
   const effects: Record<string, number> = {};
   if (object === "leads") {
@@ -136,14 +141,24 @@ export async function deleteRecords(trx: Trx, auth: TenantAuth, object: ObjectKe
 
 export async function bulkUpdate(trx: Trx, auth: TenantAuth, object: ObjectKey, ids: string[], patch: Record<string, unknown>, requestId: string) {
   if (patch.custom !== undefined) throw new AppError("VALIDATION_FAILED", {}, [{ path: "patch.custom", message: "自定义字段不能批量改" }]);
-  const rows = await lockAll(trx, auth, object, ids);
-  for (const r of rows) assertCanEdit(auth, object, r);
   const values = toColumns(object, patch);
+  if (object === "tasks") await holdTaskParents(trx, auth, values);
+  await lockContactChanges(trx, auth, object, values);
+  const rows = await lockAll(trx, auth, object, ids, "edit");
   if (values.owner_id !== undefined && !hasCapability(auth.permissions, "assign") && rows.some((r) => r.owner_id !== values.owner_id))
     throw new AppError("FORBIDDEN");
   for (const f of objects[object].fields)
     if (f.required && values[f.column] === null) throw new AppError("VALIDATION_FAILED", {}, [{ path: f.key, message: "必填" }]);
   await resolveOptions(trx, object, values, {} as RawRow); // 同一组值，校验一次
+  const changedRefs = Object.fromEntries(
+    refColumns(object)
+      .filter(
+        ({ column }) => typeof values[column] === "string" && rows.some((row) => String(row[column]).toLowerCase() !== String(values[column]).toLowerCase()),
+      )
+      .map(({ column }) => [column, values[column]]),
+  );
+  await assertVisibleRefs(trx, auth, object, changedRefs, {});
+  await applyCompanyRelationships(trx, auth, object, values, rows, requestId);
   await applyStatusRules(trx, auth, object, values, rows, requestId);
   if (!Object.keys(values).length) return ids.length;
   const after = (await loose(trx).updateTable(objects[object].table).set(values).where("id", "in", ids).returningAll().execute()) as RawRow[];

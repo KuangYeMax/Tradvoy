@@ -10,6 +10,7 @@ import { inTenant } from "../../db/tx.ts";
 import { audit } from "../audit/audit.ts";
 import { assertPassword, policyOf } from "../auth/password-policy.ts";
 import type { Deps } from "../deps.ts";
+import { lockInvitationLifecycle } from "../invitations/lifecycle.ts";
 
 const tags = ["用户与角色"];
 export const Member = z
@@ -34,6 +35,7 @@ const list = defineRoute({
   summary: "成员列表：按姓名 / 用户名 / 邮箱搜，按角色、状态筛，分页（P-01）",
   request: {
     query: Paging.extend({
+      page: z.coerce.number().int().min(1).max(1_000_000).default(1),
       q: z.string().trim().max(100).optional(),
       roleId: z.uuid().optional(),
       status: z.enum(["active", "disabled"]).optional(),
@@ -131,8 +133,12 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const sortCol = sort.replace("-", "") === "name" ? "u.name" : "m.created_at";
     // 取页和数总数分开（§2.3）：取页走 (tenant_id, 排序列) 的索引只读一页；不满一页时总数直接算出来，满页才另数一次（数的时候不连角色表，没搜索也不连用户表）
     const { rows, total } = await inTenant(db, auth, async (trx) => {
-      let pageQ = trx.selectFrom("app.memberships as m").innerJoin("app.users as u", "u.id", "m.user_id").innerJoin("app.roles as r", "r.id", "m.role_id");
-      let count = trx.selectFrom("app.memberships as m");
+      let pageQ = trx
+        .selectFrom("app.memberships as m")
+        .innerJoin("app.users as u", "u.id", "m.user_id")
+        .innerJoin("app.roles as r", "r.id", "m.role_id")
+        .where("m.tenant_id", "=", auth.tenantId);
+      let count = trx.selectFrom("app.memberships as m").where("m.tenant_id", "=", auth.tenantId);
       if (q) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const match = (eb: ExpressionBuilder<any, any>) =>
@@ -238,6 +244,7 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     await inTenant(db, auth, async (trx) => {
       const before = await trx.selectFrom("app.memberships").select(["role_id", "status"]).where("user_id", "=", userId).executeTakeFirst();
       if (!before) throw new AppError("NOT_FOUND");
+      if (Object.keys(v).length === 0) return;
       await trx
         .updateTable("app.memberships")
         .set({ ...(v.roleId ? { role_id: v.roleId } : {}), ...(v.status ? { status: v.status } : {}) })
@@ -253,8 +260,23 @@ export function memberRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const { userId } = c.req.valid("param");
     if (userId === auth.userId) throw new AppError("CANNOT_REMOVE_SELF");
     await inTenant(db, auth, async (trx) => {
+      await lockInvitationLifecycle(trx, auth.tenantId);
+      const member = await trx
+        .selectFrom("app.memberships as m")
+        .innerJoin("app.users as u", "u.id", "m.user_id")
+        .select("u.email")
+        .where("m.user_id", "=", userId)
+        .executeTakeFirst();
+      if (!member) throw new AppError("NOT_FOUND");
       const r = await trx.deleteFrom("app.memberships").where("user_id", "=", userId).executeTakeFirst();
       if (!r.numDeletedRows) throw new AppError("NOT_FOUND");
+      await trx
+        .updateTable("app.invitations")
+        .set({ revoked_at: new Date() })
+        .where("email", "=", member.email)
+        .where("accepted_at", "is", null)
+        .where("revoked_at", "is", null)
+        .execute();
       await audit(trx, auth, { action: "member.remove", object: "members", recordId: userId }, c.var.requestId);
     });
     return c.json({ ok: true as const }, 200);

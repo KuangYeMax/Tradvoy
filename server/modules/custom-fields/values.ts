@@ -15,7 +15,7 @@ export type FieldDefRow = {
 
 const choices = (cfg: Record<string, unknown>) => (cfg.options as { key: string; archived?: boolean }[] | undefined) ?? [];
 
-function schemaFor(def: FieldDefRow): z.ZodTypeAny {
+function schemaFor(def: Pick<FieldDefRow, "type" | "config">): z.ZodTypeAny {
   const cfg = def.config ?? {};
   switch (def.type) {
     case "text":
@@ -56,6 +56,14 @@ function schemaFor(def: FieldDefRow): z.ZodTypeAny {
   }
 }
 
+/** 定义和记录共用值校验；null 表示无默认值。 */
+export function validateCustomDefault(def: { type: string; config: Record<string, unknown> }, value: unknown): unknown {
+  if (value === null || value === undefined) return null;
+  const result = schemaFor(def).safeParse(value);
+  if (!result.success) throw new AppError("VALIDATION_FAILED", {}, [{ path: "defaultValue", message: result.error.issues[0]?.message ?? "默认值格式不对" }]);
+  return result.data;
+}
+
 /** 返回合并后的 custom 对象。停用的字段不能再录入（CF-06），但已有值保留。 */
 export function mergeCustom(
   defs: FieldDefRow[],
@@ -73,17 +81,27 @@ export function mergeCustom(
       continue;
     }
     if (v === null) {
+      if (!creating && def.required) issues.push({ path: `custom.${k}`, message: `${def.name}：必填` });
       delete out[k];
       continue;
     }
     const r = schemaFor(def).safeParse(v);
     if (!r.success) issues.push({ path: `custom.${k}`, message: `${def.name}：${r.error.issues[0]?.message ?? "格式不对"}` });
+    else if (!creating && def.required && r.data === "") issues.push({ path: `custom.${k}`, message: `${def.name}：必填` });
     else out[k] = r.data;
   }
   if (creating) {
     for (const d of defs) {
       if (d.disabled_at) continue;
-      if (out[d.key] === undefined && d.default_value !== null && d.default_value !== undefined) out[d.key] = d.default_value;
+      if (out[d.key] === undefined && d.default_value !== null && d.default_value !== undefined) {
+        // 老库可能已有不符合定义的默认值，新记录不再把它原样写入。
+        const normalized = schemaFor(d).safeParse(d.default_value);
+        if (!normalized.success) {
+          issues.push({ path: `custom.${d.key}`, message: `${d.name}：默认值无效，请管理员更正` });
+          continue;
+        }
+        out[d.key] = normalized.data;
+      }
       if (d.required && (out[d.key] === undefined || out[d.key] === "")) issues.push({ path: `custom.${d.key}`, message: `${d.name}：必填` });
     }
   }

@@ -44,7 +44,9 @@ describe("关联引用按查看人裁剪（写入响应、动态）", () => {
     const opp = await j<Created>(
       await boss.post("/v1/records/opportunities", { name: "有联系人的商机", companyId: co.data.id, source: "website", ownerId: repId }),
     );
-    const task = await j<Created>(await boss.post("/v1/records/tasks", { name: "跟进", status: "open", opportunityId: opp.data.id, companyId: co.data.id }));
+    const taskResponse = await boss.post("/v1/records/tasks", { name: "跟进", status: "open", opportunityId: opp.data.id, companyId: co.data.id });
+    expect(taskResponse.status, await taskResponse.clone().text()).toBe(201);
+    const task = await j<Created>(taskResponse);
     await admin((c) =>
       c.query("INSERT INTO app.opportunity_contacts (tenant_id, opportunity_id, contact_id) SELECT tenant_id, id, $2 FROM app.opportunities WHERE id = $1", [
         opp.data.id,
