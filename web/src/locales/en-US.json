@@ -101,6 +101,7 @@
    "contactKeywordPh": "Search lead, company, email or phone",
    "title": "Filter",
    "keyword": "Keyword",
+   "companyKeywordPh": "Search company name, website or LinkedIn",
    "keywordPh": "Search by name…",
    "is": "is",
    "any": "Any",

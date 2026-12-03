@@ -7,7 +7,7 @@ import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
 import type { Trx } from "../../db/tx.ts";
 import { canReadAll, listViewFilter, opFilter, relatedViewFilter, viewFilter } from "./scope.ts";
-import { leadWordSearch } from "./lead-word-search.ts";
+import { recordWordSearch } from "./record-word-search.ts";
 import { relatedCompanySearch } from "./related-company-search.ts";
 import { contactWordSearch } from "./contact-word-search.ts";
 import { contactSearch } from "./contact-search.ts";
@@ -72,22 +72,23 @@ async function filtered(trx: Trx, auth: Auth, object: ObjectKey, q: Filters) {
     .where("deleted_at", "is", null)
     .where(linked && object === "opportunities" && canReadAll(auth, object) ? sql<boolean>`true` : (listViewFilter(auth, object) as never));
   if (q.mine) base = base.where("owner_id", "=", auth.userId);
-  const leadWords = !telephone && object === "leads" && q.q ? leadWordSearch(q.q) : undefined;
-  let lookup = telephone ?? linked ?? leadWords;
-  if (leadWords?.shortOnly) {
+  const ownWords = q.q && !telephone && (object === "leads" || object === "companies") ? recordWordSearch(object, q.q) : undefined;
+  let lookup = telephone ?? linked ?? ownWords;
+  if (ownWords?.shortOnly) {
     // 短词完整等于派生键。稀疏结果按主键回表；热门词通过有序列表和索引半连接读取。
     const observed = await sql<{ n: string }>`
-      SELECT count(*) AS n FROM (SELECT 1 FROM ${leadWords.candidates} AS hits LIMIT ${MAX_LATERAL_SHORT_WORD_MATCHES + 1}) cap
+      SELECT count(*) AS n FROM (SELECT 1 FROM ${ownWords.candidates} AS hits LIMIT ${MAX_LATERAL_SHORT_WORD_MATCHES + 1}) cap
     `.execute(trx);
     if (Number(observed.rows[0]?.n) <= MAX_LATERAL_SHORT_WORD_MATCHES) {
-      lookup = { ...leadWords, exact: sql<SqlBool>`true` };
+      lookup = { ...ownWords, exact: sql<SqlBool>`true` };
     } else {
       lookup = undefined;
-      base = base.where("id", "in", sql`(SELECT record_id FROM ${leadWords.candidates} AS short_hits)`);
+      base = base.where("id", "in", sql`(SELECT record_id FROM ${ownWords.candidates} AS short_hits)`);
     }
   }
   if (lookup) base = base.where(lookup.exact);
-  else if (q.q && !leadWords?.shortOnly) {
+  else if (q.q && object === "companies" && !ownWords) base = base.where(sql<SqlBool>`false`);
+  else if (q.q && !ownWords?.shortOnly) {
     if (object === "leads" && indexableName(q.q)) {
       base = base.where("id", "in", sql`(SELECT lead_id FROM app.lead_name_grams WHERE gram = ${nameGram(q.q)})`);
     }
