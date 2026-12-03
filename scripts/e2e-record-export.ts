@@ -20,7 +20,7 @@ const login = async (page: Awaited<ReturnType<typeof browser.newPage>>, user: st
   return { "x-tenant-id": tenant.id };
 };
 try {
-  for (const object of ["leads", "companies"] as const) {
+  for (const object of ["leads", "companies", "contacts"] as const) {
     for (const width of [1440, 390]) {
       const manager = await browser.newPage({ locale: "zh-CN", viewport: { width, height: 844 }, acceptDownloads: true });
       const rep = await browser.newPage({ locale: "zh-CN", viewport: { width, height: 844 } });
@@ -28,12 +28,21 @@ try {
         const headers = await login(manager, "manager.a");
         await login(rep, "representative.a");
         const marker = `CSV界面 ${object} ${width}`;
+        let contactFields = {};
+        if (object === "contacts") {
+          const company = await manager.request.post(new URL("/v1/records/companies", base).href, {
+            headers,
+            data: { name: marker + " 关联公司", source: "website" },
+          });
+          assert.equal(company.status(), 201, await company.text());
+          contactFields = { companyId: (await company.json()).data.id, gender: "unknown" };
+        }
         for (const [name, source] of [
           [marker + " 命中", "website"],
           [marker + " 未命中来源", "exhibition"],
           ["不相干的线索 " + width, "website"],
         ]) {
-          const r = await manager.request.post(new URL(`/v1/records/${object}`, base).href, { headers, data: { name, source } });
+          const r = await manager.request.post(new URL(`/v1/records/${object}`, base).href, { headers, data: { name, source, ...contactFields } });
           assert.equal(r.status(), 201, await r.text());
         }
         const search = new URLSearchParams({ q: marker, scope: "mine", f: JSON.stringify({ source: ["website"] }) });
@@ -63,7 +72,7 @@ try {
         assert(csv.includes(marker + " 命中"));
         assert(!csv.includes("未命中来源") && !csv.includes("不相干的线索"));
         await rep.goto(address);
-        await rep.getByRole("heading", { name: object === "leads" ? /线索/ : /公司/ }).waitFor();
+        await rep.getByRole("heading", { name: { leads: /线索/, companies: /公司/, contacts: /联系人/ }[object] }).waitFor();
         await rep.getByRole("button", { name: "筛选", exact: true }).waitFor();
         assert.equal(await rep.getByRole("button", { name: "导出 CSV", exact: true }).count(), 0);
         console.log(`✓ ${object} ${width}px：筛选与本人范围传给真实 API，实际下载 CSV，无权限不显示入口`);
