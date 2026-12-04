@@ -162,6 +162,7 @@
    "chooseRole": "为「{{name}}」选择角色",
    "roleFor": "{{name}} 的商机角色"
   },
+  "duplicates": {"title": "可能重复的线索", "reasons": "与 {{lead}} {{reasons}}相同", "separator": "、", "email": "邮箱", "phone": "电话", "linkedin": "LinkedIn 主页", "person": "人和公司"},
   "detail": {
    "editAddress": "编辑地址",
    "searchPlaces": "搜索国家或省州",

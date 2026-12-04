@@ -10107,6 +10107,19 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ],
+              "description": "随详情返回最多五条重复线索"
+            },
+            "required": false,
+            "description": "随详情返回最多五条重复线索",
+            "name": "includeDuplicates",
+            "in": "query"
           }
         ],
         "responses": {
@@ -10134,6 +10147,46 @@
                     },
                     "editable": {
                       "type": "boolean"
+                    },
+                    "duplicates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "company": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "matched": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "email",
+                                "phone",
+                                "linkedin",
+                                "person"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "company",
+                          "matched"
+                        ]
+                      },
+                      "maxItems": 5
                     }
                   },
                   "required": [

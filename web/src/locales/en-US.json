@@ -162,6 +162,7 @@
    "chooseRole": "Choose a role for {{name}}",
    "roleFor": "Opportunity role for {{name}}"
   },
+  "duplicates": {"title": "Possible duplicate leads", "reasons": "Same {{reasons}} as {{lead}}", "separator": " and ", "email": "email", "phone": "phone", "linkedin": "LinkedIn profile", "person": "person and company"},
   "detail": {
    "editAddress": "Edit address",
    "searchPlaces": "Search countries or regions",

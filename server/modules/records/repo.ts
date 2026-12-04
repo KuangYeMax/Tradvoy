@@ -38,7 +38,22 @@ export function fieldsOf(object: ObjectKey): Map<string, FieldDef> {
   return new Map(objects[object].fields.map((f) => [f.key, f]));
 }
 
-const HIDDEN = new Set(["id", "owner_id", "created_by", "custom", "tenant_id", "deleted_at", "deleted_by", "rule_email_key", "rule_city_present"]);
+const HIDDEN = new Set([
+  "id",
+  "owner_id",
+  "created_by",
+  "custom",
+  "tenant_id",
+  "deleted_at",
+  "deleted_by",
+  "rule_email_key",
+  "rule_city_present",
+  "duplicate_email_key",
+  "duplicate_phone_key",
+  "duplicate_linkedin_key",
+  "duplicate_person_key",
+  "duplicate_company_key",
+]);
 // 列名 → 接口字段名，每类对象只算一次（列表每行每列都要查，热点路径）。
 const apiNames = new Map<ObjectKey, Map<string, string>>();
 function apiNameOf(object: ObjectKey, column: string): string {
