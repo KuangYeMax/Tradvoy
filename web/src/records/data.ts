@@ -79,6 +79,8 @@ export function useInfiniteList(object: RecordObject, p: ListParams, enabled = t
     labels,
     total: pages[0]?.meta.total,
     isLoading: q.isLoading,
+    error: q.error,
+    retry: () => void (q.isFetchNextPageError ? q.fetchNextPage() : q.refetch()),
     hasMore: Boolean(q.hasNextPage),
     loadMore: () => void q.fetchNextPage(),
     loadingMore: q.isFetchingNextPage,
