@@ -13,6 +13,7 @@ import { FieldValue } from "./cells";
 import { fieldOf, type RecordObject } from "./config";
 import { useRecordMutations, type Labels, type Row } from "./data";
 import { FieldInput, fromApi, toApi } from "./editors";
+import { inlineEditGestures } from "./inline-gestures";
 import { statusFieldOf, useLocked, useStatusChange } from "./status";
 
 const ICONS: Record<string, string> = {
@@ -160,16 +161,7 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
                 aria-label={label}
                 data-edit-trigger=""
                 className={`${N.d_editTrigger} min-w-0 flex-1`}
-                onDoubleClick={() => {
-                  if (window.matchMedia("(pointer: coarse)").matches) return;
-                  window.getSelection()?.removeAllRanges();
-                  setEditing(true);
-                }}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== "F2")) return;
-                  e.preventDefault();
-                  setEditing(true);
-                }}
+                {...inlineEditGestures(() => setEditing(true))}
               >
                 {empty ? (
                   <span data-placeholder="true" className="text-muted-foreground">

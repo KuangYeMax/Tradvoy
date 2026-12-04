@@ -10131,11 +10131,15 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "editable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -11572,11 +11576,15 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "editable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -13013,11 +13021,15 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "editable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -15069,11 +15081,15 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "editable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -16510,11 +16526,15 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "editable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }

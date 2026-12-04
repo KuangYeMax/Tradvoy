@@ -309,8 +309,8 @@ export async function getRecord(trx: Trx, object: ObjectKey, id: string, scope: 
   return row;
 }
 
-/** 读与写用同一数据库谓词（包括 citext 和数据库排序规则），在锁定的记录上判断。 */
-export async function getRecordForWrite(trx: Trx, auth: Auth, object: ObjectKey, id: string, op: "edit" | "delete", lock = true): Promise<RawRow> {
+/** 详情和写入共用数据库权限谓词。读接口不能写的记录仍可查看。 */
+async function recordWithAllowance(trx: Trx, auth: Auth, object: ObjectKey, id: string, op: "edit" | "delete", lock: boolean) {
   const allowed = opFilter(auth, object, op, "empty");
   const result = (await recordById(trx, object, id, viewFilter(auth, object) as never)
     .select((eb) => sql<boolean>`${allowed(eb as never)}`.as("rule_allows_write"))
@@ -318,8 +318,18 @@ export async function getRecordForWrite(trx: Trx, auth: Auth, object: ObjectKey,
     .executeTakeFirst()) as (RawRow & { rule_allows_write: boolean | null }) | undefined;
   if (!result) throw new AppError("NOT_FOUND");
   const { rule_allows_write: allowedWrite, ...row } = result;
-  if (allowedWrite !== true) throw new AppError("FORBIDDEN");
-  return row as RawRow;
+  return { row: row as RawRow, allowed: allowedWrite === true };
+}
+
+export function getRecordForDetail(trx: Trx, auth: Auth, object: ObjectKey, id: string) {
+  return recordWithAllowance(trx, auth, object, id, "edit", false);
+}
+
+/** 读与写用同一数据库谓词（包括 citext 和数据库排序规则），在锁定的记录上判断。 */
+export async function getRecordForWrite(trx: Trx, auth: Auth, object: ObjectKey, id: string, op: "edit" | "delete", lock = true): Promise<RawRow> {
+  const { row, allowed } = await recordWithAllowance(trx, auth, object, id, op, lock);
+  if (!allowed) throw new AppError("FORBIDDEN");
+  return row;
 }
 
 export type RefColumn = { column: string; key: string; target: ObjectKey };

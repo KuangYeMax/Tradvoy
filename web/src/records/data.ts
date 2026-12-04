@@ -54,7 +54,7 @@ export function useGroups(object: RecordObject, by: string | undefined, p: ListP
 export function useRecord(object: RecordObject, id: string | undefined) {
   return useQuery({
     queryKey: [...recordsKey(object), "one", id],
-    queryFn: () => api.get<{ data: Row; labels: Labels; relatedTaskCount?: number }>(`/v1/records/${object}/${id}`),
+    queryFn: () => api.get<{ data: Row; labels: Labels; relatedTaskCount?: number; editable: boolean }>(`/v1/records/${object}/${id}`),
     retry: (n, error) => !(error instanceof ApiError && [400, 403, 404].includes(error.status)) && n < 2,
     enabled: Boolean(id),
   });
