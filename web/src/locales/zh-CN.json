@@ -69,6 +69,7 @@
   "whose": "谁的记录",
   "list": "列表",
   "kanban": {
+   "label": "看板",
    "addCard": "新建",
    "empty": "没有记录",
    "moved": "已移到「{{to}}」",

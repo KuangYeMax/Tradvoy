@@ -69,6 +69,7 @@
   "whose": "Whose records",
   "list": "List",
   "kanban": {
+   "label": "Board",
    "addCard": "New",
    "empty": "No records",
    "moved": "Moved to “{{to}}”",
