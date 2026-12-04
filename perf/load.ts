@@ -17,6 +17,13 @@ const CONNECTIONS = Number(process.env.TV_PERF_CONN ?? 300);
 const DURATION = Number(process.env.TV_PERF_SECONDS ?? 15);
 const BOARD = process.env.TV_PERF_INCLUDE_BOARD === "1";
 const BOARD_PATH = "/v1/records/leads/board-initial";
+type BoardResult = { mode?: string; total?: number; columns?: { count: number; cards: unknown[] }[] };
+const isBatchedBoard = (result: BoardResult | null): result is Required<BoardResult> =>
+  result?.mode === "batch" &&
+  typeof result.total === "number" &&
+  Array.isArray(result.columns) &&
+  result.columns.length > 0 &&
+  result.columns.every((column) => Array.isArray(column?.cards) && column.cards.length <= 20);
 const externalPid = process.env.TV_PERF_API_PID ? Number(process.env.TV_PERF_API_PID) : undefined;
 const OUT = resolve(config.root, process.env.TV_PERF_OUT ?? "docs/perf/load.md");
 if (!Number.isInteger(CONNECTIONS) || CONNECTIONS < 1 || CONNECTIONS > 300 || !Number.isInteger(DURATION) || DURATION < 1 || DURATION > 300)
@@ -76,9 +83,8 @@ try {
   if (leads.meta.total < 10_000 || !leads.data.length || !opp.data.length) throw new Error("请先生成专用压测数据");
   const lastPage = Math.ceil(leads.meta.total / 20);
   if (BOARD) {
-    const initial = await get<{ mode: string; total: number; columns?: { count: number; cards: unknown[] }[] }>(BOARD_PATH);
-    if (initial.mode !== "batch" || initial.total !== leads.meta.total || !initial.columns?.length || initial.columns.some((col) => col.cards.length > 20))
-      throw new Error("线索看板首屏预检不符，不能将旧路径计作批量首屏");
+    const initial = await get<BoardResult>(BOARD_PATH);
+    if (!isBatchedBoard(initial) || initial.total !== leads.meta.total) throw new Error("线索看板首屏预检不符，不能将旧路径计作批量首屏");
   }
   await new Promise((r) => setTimeout(r, 1500));
   const idle = rssMb();
@@ -103,6 +109,7 @@ try {
   const pct = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length * p) / 100))] ?? 0;
   const mixedDetail: string[] = [];
   const mixedBoard = { times: [] as number[], non2xx: 0, errors: 0 };
+  const boardRejected = new Map<string, { fallback: number; invalid: number }>();
   type RequestSample = { path: string; method?: "PATCH" | "POST"; body?: string };
   const online = async (name: string, request: (u: number, i: number) => RequestSample): Promise<Row> => {
     const lat: number[] = [];
@@ -125,8 +132,18 @@ try {
             redirect: "error",
             signal: AbortSignal.timeout(10_000),
           });
-          await res.arrayBuffer();
-          if (res.status >= 300) {
+          if (path === BOARD_PATH && res.ok) {
+            const result = (await res.json().catch(() => null)) as BoardResult | null;
+            if (!isBatchedBoard(result)) {
+              const rejected = boardRejected.get(name) ?? { fallback: 0, invalid: 0 };
+              rejected[result?.mode === "fallback" ? "fallback" : "invalid"]++;
+              boardRejected.set(name, rejected);
+              continue;
+            }
+          } else {
+            await res.arrayBuffer();
+          }
+          if (!res.ok) {
             non2xx++;
             if (asMixedBoard) mixedBoard.non2xx++;
           }
@@ -236,6 +253,7 @@ try {
     ...(BOARD && !mixedBoard.times.length ? ["混合负载没有看板首屏请求结果"] : []),
     ...(BOARD && boardMixedP95 > LIMITS.p95Ms ? [`混合档看板首屏 p95 ${boardMixedP95}ms > ${LIMITS.p95Ms}ms`] : []),
     ...(BOARD && (mixedBoard.non2xx || mixedBoard.errors) ? [`混合档看板首屏有 ${mixedBoard.non2xx} 个非 2xx、${mixedBoard.errors} 个错误`] : []),
+    ...Array.from(boardRejected, ([name, counts]) => `${name} 有 ${counts.fallback} 个回退、${counts.invalid} 个格式无效的成功 HTTP 响应`),
     ...rows.filter((r) => r.p95 > LIMITS.p95Ms).map((r) => `${r.name} p95 ${r.p95}ms > ${LIMITS.p95Ms}ms`),
     ...[...rows, ...saturated].filter((r) => r.non2xx || r.errors).map((r) => `${r.name} 有 ${r.non2xx} 个非 2xx、${r.errors} 个错误`),
     ...(idle > LIMITS.idleMb ? [`空闲内存 ${idle.toFixed(0)}MB > ${LIMITS.idleMb}MB`] : []),
@@ -250,6 +268,7 @@ try {
 - API 模式：${externalPid ? "外部进程（限额须另附 cgroup 证据）" : "脚本自启（未证明整机硬限）"}
 - 混合负载写请求尝试：修改 ${baseWrites.patch}，新建 ${baseWrites.create}
 ${BOARD ? `- 含看板混合档：修改 ${boardWrites.patch}，新建 ${boardWrites.create}；看板样本 ${mixedBoard.times.length}，p95 ${boardMixedP95} ms，非 2xx / 错误 ${mixedBoard.non2xx} / ${mixedBoard.errors}` : ""}
+${BOARD ? `- 在线档看板回退 / 格式无效：${Array.from(boardRejected, ([name, counts]) => `${name} ${counts.fallback} / ${counts.invalid}`).join("；") || "0 / 0"}` : ""}
 - 仅测已实现的接口；仪表盘、邮件归集未在本批验证。
 
 ## 在线用户档（${CONNECTIONS} 个虚拟用户，各自平均每秒 1 个请求、到达时间随机错开）——按 §2.3 判定
