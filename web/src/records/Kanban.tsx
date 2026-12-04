@@ -17,7 +17,19 @@ import { useStatusChange } from "./status";
 
 const COLUMN_SIZE = 50;
 
-function Card({ object, row, labels, onDragStart }: { object: RecordObject; row: Row; labels?: Labels; onDragStart: () => void }) {
+function Card({
+  object,
+  row,
+  labels,
+  onDragStart,
+  movable = true,
+}: {
+  object: RecordObject;
+  row: Row;
+  labels?: Labels;
+  onDragStart: () => void;
+  movable?: boolean;
+}) {
   const tz = useTimeZone();
   const nav = useNavigate();
   const title = recordTitle(object, row, labels);
@@ -26,9 +38,13 @@ function Card({ object, row, labels, onDragStart }: { object: RecordObject; row:
       data-slot="card"
       data-size="default"
       className={N.k_card}
-      draggable
+      draggable={movable}
       onClick={() => nav(`/${object}/${row.id}`)}
-      onDragStart={(e) => (e.dataTransfer.setData("text/plain", row.id), onDragStart())}
+      onDragStart={(e) => {
+        if (!movable) return e.preventDefault();
+        e.dataTransfer.setData("text/plain", row.id);
+        onDragStart();
+      }}
     >
       <div data-slot="card-content" className={N.k_cardContent}>
         <Link className={N.k_cardLink} title={title} to={`/${object}/${row.id}`} onClick={(e) => e.stopPropagation()}>
@@ -75,6 +91,7 @@ function Column({
   const inFilter = sel === undefined || sel === null || (Array.isArray(sel) ? sel.length === 0 || sel.includes(optionId) : sel === optionId);
   const list = useInfiniteList(object, { ...params, filter: { ...params.filter, [board]: optionId }, pageSize: COLUMN_SIZE, sort: "-updatedAt" }, inFilter);
   const o = d.option(optionId);
+  const movable = object !== "leads" || o?.kind !== "converted";
   const rows = inFilter ? list.rows : [];
   const count = group?.count ?? (inFilter ? (list.total ?? rows.length) : 0);
   const denied = list.error instanceof ApiError && [401, 403].includes(list.error.status);
@@ -82,9 +99,15 @@ function Column({
     <section
       className={`${N.k_column} ${over && dragging ? "ring-2 ring-primary/40" : ""}`}
       aria-label={d.optionLabel(o)}
-      onDragOver={(e) => (e.preventDefault(), setOver(true))}
+      onDragOver={(e) => {
+        if (movable) {
+          e.preventDefault();
+          setOver(true);
+        }
+      }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => {
+        if (!movable) return;
         e.preventDefault();
         setOver(false);
         const id = e.dataTransfer.getData("text/plain");
@@ -106,7 +129,7 @@ function Column({
       </div>
       <div className={N.k_columnBody}>
         {rows.map((r) => (
-          <Card key={r.id} object={object} row={r} labels={list.labels} onDragStart={onDragStart} />
+          <Card key={r.id} object={object} row={r} labels={list.labels} onDragStart={onDragStart} movable={movable} />
         ))}
         {inFilter && list.isLoading ? (
           <p role="status" className="py-6 text-center text-sm text-muted-foreground">

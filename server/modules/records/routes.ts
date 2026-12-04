@@ -1,8 +1,9 @@
 import { SnapshotCount } from "./snapshot-count.ts";
+import { registerLeadConversion } from "./lead-conversion-routes.ts";
 // /v1/records/{对象}：六类记录共用一套列表 / 详情 / 新建 / 修改 / 删除 / 动态时间线接口（R-01/R-02/R-04/R-08/R-12）。
 // 每类对象单独注册路由，OpenAPI 里各有自己的字段 schema。
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { objectKeys, type ObjectKey } from "../../../shared/permissions.ts";
+import { objectKeys, objectPermission, type ObjectKey } from "../../../shared/permissions.ts";
 import { requireTenant } from "../../http/auth.ts";
 import type { AppEnv } from "../../http/env.ts";
 import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
@@ -51,7 +52,17 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     tags,
     summary: "详情",
     request: { params: IdParam },
-    responses: { 200: json(z.object({ data: s.record, labels: Labels, relatedTaskCount: z.number().optional(), editable: z.boolean() })) },
+    responses: {
+      200: json(
+        z.object({
+          data: s.record,
+          labels: Labels,
+          relatedTaskCount: z.number().optional(),
+          editable: z.boolean(),
+          leadConversion: z.object({ execute: z.boolean(), company: z.boolean(), contact: z.boolean(), opportunity: z.boolean() }).optional(),
+        }),
+      ),
+    },
   });
   const create = defineRoute({
     method: "post",
@@ -113,12 +124,17 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
       const { row, allowed } = await getRecordForDetail(trx, auth, object, id);
       const labels = await labelsFor(trx, auth, object, [row]);
       const relatedTaskCount = await visibleTaskCount(trx, auth, object, id);
-      return {
-        data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!),
-        labels,
-        relatedTaskCount,
-        editable: allowed && (object !== "leads" || !row.converted_at),
-      };
+      const editable = allowed && (object !== "leads" || !row.converted_at);
+      const leadConversion =
+        object === "leads"
+          ? {
+              execute: editable,
+              company: objectPermission(auth.permissions, "companies").create,
+              contact: objectPermission(auth.permissions, "contacts").create,
+              opportunity: objectPermission(auth.permissions, "opportunities").create,
+            }
+          : undefined;
+      return { data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!), labels, relatedTaskCount, editable, leadConversion };
     });
     return c.json(out, 200);
   });
@@ -184,6 +200,7 @@ export function recordRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
   for (const object of objectKeys) {
     if (object === "approvals") continue; // 审批在 M2 做，且公司开关默认关（AP-14）：此前不暴露接口
     if (object === "opportunities") registerOpportunityContacts(app, db);
+    if (object === "leads") registerLeadConversion(app, db);
     registerMore(app, db, object); // /groups、/bulk 要在 /{id} 之前注册
     register(app, db, object);
   }

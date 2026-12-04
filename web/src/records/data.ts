@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { api, ApiError } from "../lib/api";
 import type { Comment } from "../lib/types";
 import type { RecordObject } from "./config";
+import type { LeadConversionAccess } from "../../../shared/lead-conversion";
 
 export type Row = Record<string, unknown> & { id: string; ownerId: string; updatedAt: string; createdAt: string; name: string };
 export type Labels = { users: Record<string, string>; options: Record<string, string>; records: Record<string, string> };
@@ -54,7 +55,10 @@ export function useGroups(object: RecordObject, by: string | undefined, p: ListP
 export function useRecord(object: RecordObject, id: string | undefined) {
   return useQuery({
     queryKey: [...recordsKey(object), "one", id],
-    queryFn: () => api.get<{ data: Row; labels: Labels; relatedTaskCount?: number; editable: boolean }>(`/v1/records/${object}/${id}`),
+    queryFn: () =>
+      api.get<{ data: Row; labels: Labels; relatedTaskCount?: number; editable: boolean; leadConversion?: LeadConversionAccess }>(
+        `/v1/records/${object}/${id}`,
+      ),
     retry: (n, error) => !(error instanceof ApiError && [400, 403, 404].includes(error.status)) && n < 2,
     enabled: Boolean(id),
   });
