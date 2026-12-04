@@ -13,9 +13,13 @@ const companyId = (value: unknown) => (typeof value === "string" ? value.toLower
 const blocked = (message: string) => new AppError("VALIDATION_FAILED", {}, [{ path: "companyId", message }]);
 
 /** 更换主要联系人前拿同一租户的事务锁，再锁具体记录，避免两个切换操作互相锁住对方。 */
+export async function lockContactCompanyMutation(trx: Trx, auth: TenantAuth) {
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`contact-primary:${auth.tenantId}`}, 0))`.execute(trx);
+}
+
 export async function lockContactChanges(trx: Trx, auth: TenantAuth, object: ObjectKey, values: Columns, create = false) {
   if (object !== "contacts" || !(values.is_primary === true || (!create && values.company_id !== undefined))) return;
-  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`contact-primary:${auth.tenantId}`}, 0))`.execute(trx);
+  await lockContactCompanyMutation(trx, auth);
 }
 
 export async function applyCompanyRelationships(trx: Trx, auth: TenantAuth, object: ObjectKey, values: Columns, rows: RawRow[], requestId: string) {

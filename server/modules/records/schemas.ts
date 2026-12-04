@@ -62,6 +62,11 @@ export function recordSchema(def: ObjectDef) {
     custom: z.record(z.string(), z.unknown()),
   };
   for (const f of def.fields) if (!(f.key in shape)) shape[f.key] = z.unknown().nullable();
+  if (def.key === "leads") {
+    // 转化去向是只读投影，不能出现在 create/update 校验表。
+    shape.convertedAt = z.iso.datetime().nullable().optional();
+    for (const key of ["convertedCompanyId", "convertedContactId", "convertedOpportunityId"]) shape[key] = z.uuid().nullable().optional();
+  }
   return z.object(shape).openapi(nameOf(def.key));
 }
 

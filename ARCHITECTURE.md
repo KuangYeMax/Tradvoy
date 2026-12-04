@@ -98,6 +98,8 @@ web/src/
 
 商机联系人 O-11 由 `records/opportunity-contacts.ts` 实现：两组均用游标分页；角色写入只修改一条关系并留审计。每页批量核对联系人编辑范围，主要联系人星标仍走联系人原有的 C-10 写入规则。隔离演示库可用 `TV_CHROME=/path/to/chromium npx tsx scripts/e2e-opportunity-contacts.ts` 回归。
 
+线索转化 L-15–L-20：`records/lead-conversion.ts` 只允许能读取并编辑本条线索的人，目标数据复用已有写入和可见性校验；公司、联系人、可选商机、任务、已转化标记和审计同一事务。建议每类最多 12 条，仍可分页搜索；已有字段默认保留。已转化的去向随当前请求权限投影，不会从历史记录绕过权限。线索看板不给已转化卡片拖入拖出。WhatsApp 模块未接入；新增对话记录后应在此事务中改挂，不发送消息。
+
 ## 鉴权
 
 - 网页：登录后发 `tv_session` Cookie（httpOnly、SameSite=Lax），库里只存 sha256；写请求再校验 Origin。

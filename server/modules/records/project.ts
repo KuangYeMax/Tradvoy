@@ -87,13 +87,14 @@ export async function projectTimeline<T extends Entry>(
     const ch = (r.changes ?? {}) as Record<string, unknown>;
     switch (r.action) {
       case "record.create":
-      case "record.update": {
+      case "record.update":
+      case "lead.convert": {
         const out: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(ch)) {
           if (!fieldKeys.has(k)) continue;
           out[k] = v;
           const t = refByKey.get(k);
-          if (t) for (const x of r.action === "record.update" && Array.isArray(v) ? v : [v]) want(ids, t, x);
+          if (t) for (const x of Array.isArray(v) && (r.action === "record.update" || r.action === "lead.convert") ? v : [v]) want(ids, t, x);
         }
         return out;
       }

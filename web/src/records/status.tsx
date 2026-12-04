@@ -23,7 +23,7 @@ export function reasonKeysFor(object: RecordObject, kind: string | undefined): {
 /** 已转化的线索只读（服务端同样拒绝）。 */
 export function useLocked(object: RecordObject, row: Record<string, unknown>): boolean {
   const d = useDict();
-  return object === "leads" && d.option(row.statusId)?.kind === "converted";
+  return object === "leads" && (Boolean(row.convertedAt) || d.option(row.statusId)?.kind === "converted");
 }
 
 function ReasonDialog({ object, ask, onDone }: { object: RecordObject; ask: Ask; onDone: (p: Patch | null) => void }) {

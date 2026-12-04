@@ -16,6 +16,7 @@ import { AddressRow } from "./address-editor";
 import { fieldOf, isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
 import { useInfiniteList, useList, useRecord, useRecordMutations, type Labels, type Row } from "./data";
 import { OpportunityContacts } from "./OpportunityContacts";
+import { LeadConvertForm } from "./lead-convert-form";
 import { RecordTable } from "./table";
 
 const TAB_ICON: Record<string, string> = {
@@ -88,7 +89,7 @@ function TitlePart({ object, row, k, labels }: { object: RecordObject; row: Row;
   );
 }
 
-function MoreMenu({ object, row, onClose }: { object: RecordObject; row: Row; onClose?: () => void }) {
+function MoreMenu({ object, row, onClose, locked }: { object: RecordObject; row: Row; onClose?: () => void; locked?: boolean }) {
   const { t } = useTranslation();
   const nav = useNavigate();
   const toast = useToast();
@@ -145,11 +146,15 @@ function MoreMenu({ object, row, onClose }: { object: RecordObject; row: Row; on
             <Icon name="link" />
             {t("records.detail.copyLink")}
           </div>
-          <div className="tv-menu-sep" />
-          <div role="menuitem" tabIndex={0} className="tv-menu-item text-destructive" onClick={del}>
-            <Icon name="trash-2" />
-            {t("records.detail.deleteRecord", { object: t(`objects.${object}.one`) })}
-          </div>
+          {!locked && (
+            <>
+              <div className="tv-menu-sep" />
+              <div role="menuitem" tabIndex={0} className="tv-menu-item text-destructive" onClick={del}>
+                <Icon name="trash-2" />
+                {t("records.detail.deleteRecord", { object: t(`objects.${object}.one`) })}
+              </div>
+            </>
+          )}
         </div>
       </Popover>
     </div>
@@ -197,10 +202,10 @@ function CompanyFields({ id, fields }: { id: string; fields: string[] }) {
 function DetailPage({ object, id, onClose }: { object: RecordObject; id: string; onClose?: () => void }) {
   const { t } = useTranslation();
   const nav = useNavigate();
-  const toast = useToast();
   const q = useRecord(object, id);
   const Surface = onClose ? "section" : "main";
   const [tab, setTab] = useState("activity");
+  const [converting, setConverting] = useState(false);
   const cfg = ui[object];
   const row = q.data?.data;
   const labels = q.data?.labels;
@@ -226,8 +231,16 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
         </p>
       </Surface>
     );
+  const converted = object === "leads" && Boolean(row.convertedAt);
+  const conversionAccess = q.data?.leadConversion;
+  const links = [
+    ["companies", row.convertedCompanyId],
+    ["contacts", row.convertedContactId],
+    ["opportunities", row.convertedOpportunityId],
+  ] as const;
   return (
     <Surface className={N.d_main}>
+      {converting && conversionAccess?.execute && !converted && <LeadConvertForm lead={row} access={conversionAccess} onClose={() => setConverting(false)} />}
       <div className={N.d_container}>
         <div className={N.d_frame}>
           <div className={N.d_scroll}>
@@ -254,26 +267,38 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
                             </span>
                           </>
                         ) : null}
-                        <TitlePart object={object} row={row} k="name" />
+                        {converted ? <span>{row.name}</span> : <TitlePart object={object} row={row} k="name" />}
                         {cfg.subtitle && row[cfg.subtitle] ? (
                           <>
                             <span aria-hidden="true" className={N.d_titleSep}>
                               /
                             </span>
-                            <TitlePart object={object} row={row} k={cfg.subtitle} labels={labels} />
+                            {converted ? <span>{String(row[cfg.subtitle])}</span> : <TitlePart object={object} row={row} k={cfg.subtitle} labels={labels} />}
                           </>
                         ) : null}
                       </div>
                     </div>
-                    <MoreMenu object={object} row={row} onClose={onClose} />
+                    <MoreMenu object={object} row={row} onClose={onClose} locked={converted} />
                   </div>
-                  {object === "leads" && (
+                  {object === "leads" && conversionAccess?.execute && !converted && (
                     <div className={N.d_chips}>
-                      <button type="button" data-slot="button" className={N.d_convertButton} onClick={() => toast(t("records.detail.convertSoon"))}>
+                      <button type="button" data-slot="button" className={N.d_convertButton} onClick={() => setConverting(true)}>
                         <Icon name="arrow-right-left" />
                         {t("records.detail.convert")}
                       </button>
                     </div>
+                  )}
+                  {converted && (
+                    <section className="space-y-2 text-sm" aria-label={t("records.convertFlow.destinations")}>
+                      <p>{t("records.convertFlow.readonly")}</p>
+                      {links.map(([target, ref]) =>
+                        typeof ref === "string" && labels?.records[ref] ? (
+                          <Link key={target} className="mr-3 text-primary underline" to={`/${target}/${ref}`}>
+                            {t(`objects.${target}.one`)}：{labels.records[ref]}
+                          </Link>
+                        ) : null,
+                      )}
+                    </section>
                   )}
                   {cfg.body && row[cfg.body] ? (
                     <div className="leading-relaxed break-words whitespace-pre-wrap text-sm">

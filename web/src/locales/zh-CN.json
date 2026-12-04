@@ -64,6 +64,9 @@
   }
  },
  "records": {
+  "convertFlow": {
+   "suggestions": "可能已有",
+   "suggestionsUnavailable": "未能取得匹配建议，仍可手动查找。","title": "转化：{{name}}", "hint": "选择或新建公司和联系人，也可同时新建商机。成功后线索只读，关联任务会一起改挂。", "choose": "请选择", "search": "搜索{{label}}", "companyFirst": "请先选择已有公司。", "keepExisting": "已有值默认保留。空字段自动补齐，需要覆盖的逐项勾选。", "createDeal": "同时新建商机", "openDeals": "该公司已有 {{count}} 个进行中的商机。", "failed": "转化失败，请稍后重试。", "destinations": "转化去向", "readonly": "已转化，只读。", "pick": {"companies": "公司", "contacts": "联系人"}, "new": {"companies": "新建公司", "contacts": "新建联系人"}, "existing": {"companies": "使用已有公司", "contacts": "使用已有联系人"}},
   "team": "团队",
   "mine": "我负责的",
   "whose": "谁的记录",
@@ -206,6 +209,7 @@
    "soon": "这一页签随 {{m}} 交付。",
    "noActivity": "还没有动态",
    "convert": "转化",
+   "convertedLead": "已完成线索转化",
    "convertSoon": "线索转化随 M1 后续交付",
    "backToList": "返回列表",
    "editField": "修改{{field}}",

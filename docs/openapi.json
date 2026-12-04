@@ -1928,7 +1928,35 @@
           "city": {},
           "address": {},
           "message": {},
-          "companyDescription": {}
+          "companyDescription": {},
+          "convertedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "convertedCompanyId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "convertedContactId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "convertedOpportunityId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
         },
         "required": [
           "id",
@@ -9122,6 +9150,664 @@
         }
       }
     },
+    "/v1/records/leads/{id}/conversion-preview": {
+      "get": {
+        "tags": [
+          "记录：leads"
+        ],
+        "summary": "线索转化时的可见公司和联系人建议（各最多 12 条）",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "companies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name"
+                        ]
+                      }
+                    },
+                    "contacts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "companyId": {
+                            "type": "string",
+                            "format": "uuid"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "companyId"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "companies",
+                    "contacts"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/records/leads/{id}/convert": {
+      "post": {
+        "tags": [
+          "记录：leads"
+        ],
+        "summary": "一次性转化线索：选建公司和联系人、可选新商机、重挂任务，失败全部回滚",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "companyId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "company": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      },
+                      "website": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500,
+                        "format": "uri"
+                      },
+                      "industry": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "manufacturing",
+                          "technology",
+                          "telecommunications",
+                          "financialServices",
+                          "insurance",
+                          "healthcare",
+                          "pharmaceuticals",
+                          "retail",
+                          "wholesale",
+                          "foodAndBeverage",
+                          "agriculture",
+                          "energy",
+                          "construction",
+                          "realEstate",
+                          "automotive",
+                          "logistics",
+                          "hospitality",
+                          "media",
+                          "education",
+                          "professionalServices",
+                          "government",
+                          "nonprofit",
+                          "other",
+                          null
+                        ]
+                      },
+                      "employees": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "1-10",
+                          "11-50",
+                          "51-200",
+                          "201-500",
+                          "501-1000",
+                          "1001-5000",
+                          "5000+",
+                          null
+                        ]
+                      },
+                      "annualRevenue": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^-?\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "currency": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "USD",
+                          "CNY",
+                          "EUR",
+                          "GBP",
+                          "JPY",
+                          "HKD",
+                          "SGD",
+                          "AUD",
+                          "CAD",
+                          null
+                        ]
+                      },
+                      "country": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "pattern": "^[A-Z]{2}$"
+                      },
+                      "state": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 10
+                      },
+                      "city": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      },
+                      "address": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      },
+                      "description": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 20000
+                      },
+                      "source": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "website",
+                          "marketing",
+                          "exhibition",
+                          "search",
+                          "ai",
+                          "customerReferral",
+                          "employeeReferral",
+                          "partner",
+                          "outbound",
+                          "other",
+                          null
+                        ]
+                      },
+                      "ownerId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "overwriteCompanyFields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "name",
+                        "website",
+                        "industry",
+                        "employees",
+                        "annualRevenue",
+                        "currency",
+                        "country",
+                        "state",
+                        "city",
+                        "address",
+                        "description",
+                        "source",
+                        "ownerId"
+                      ]
+                    },
+                    "maxItems": 13
+                  },
+                  "contactId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "contact": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      },
+                      "gender": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "male",
+                          "female",
+                          "unknown",
+                          null
+                        ]
+                      },
+                      "phone": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      },
+                      "email": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 200,
+                        "format": "email"
+                      },
+                      "linkedin": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500,
+                        "format": "uri"
+                      },
+                      "jobTitle": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      },
+                      "source": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "website",
+                          "marketing",
+                          "exhibition",
+                          "search",
+                          "ai",
+                          "customerReferral",
+                          "employeeReferral",
+                          "partner",
+                          "outbound",
+                          "other",
+                          null
+                        ]
+                      },
+                      "ownerId": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "uuid"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "overwriteContactFields": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "name",
+                        "gender",
+                        "phone",
+                        "email",
+                        "linkedin",
+                        "jobTitle",
+                        "source",
+                        "ownerId"
+                      ]
+                    },
+                    "maxItems": 8
+                  },
+                  "createOpportunity": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "opportunity": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "maxLength": 500
+                      },
+                      "amount": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^\\d+(\\.\\d+)?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "currency": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "enum": [
+                          "USD",
+                          "CNY",
+                          "EUR",
+                          "GBP",
+                          "JPY",
+                          "HKD",
+                          "SGD",
+                          "AUD",
+                          "CAD",
+                          null
+                        ]
+                      },
+                      "expectedCloseAt": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "statusId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "convertedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "companyId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "contactId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        },
+                        "opportunityId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "uuid"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "statusId",
+                        "convertedAt",
+                        "companyId",
+                        "contactId",
+                        "opportunityId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数错误（VALIDATION_FAILED 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未登录（AUTH_REQUIRED）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "无权限（FORBIDDEN）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "找不到（NOT_FOUND）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "冲突（CONFLICT 等）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "服务器错误（INTERNAL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/records/leads/groups": {
       "get": {
         "tags": [
@@ -10131,6 +10817,29 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "leadConversion": {
+                      "type": "object",
+                      "properties": {
+                        "execute": {
+                          "type": "boolean"
+                        },
+                        "company": {
+                          "type": "boolean"
+                        },
+                        "contact": {
+                          "type": "boolean"
+                        },
+                        "opportunity": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "execute",
+                        "company",
+                        "contact",
+                        "opportunity"
+                      ]
                     }
                   },
                   "required": [
@@ -11572,6 +12281,29 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "leadConversion": {
+                      "type": "object",
+                      "properties": {
+                        "execute": {
+                          "type": "boolean"
+                        },
+                        "company": {
+                          "type": "boolean"
+                        },
+                        "contact": {
+                          "type": "boolean"
+                        },
+                        "opportunity": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "execute",
+                        "company",
+                        "contact",
+                        "opportunity"
+                      ]
                     }
                   },
                   "required": [
@@ -13013,6 +13745,29 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "leadConversion": {
+                      "type": "object",
+                      "properties": {
+                        "execute": {
+                          "type": "boolean"
+                        },
+                        "company": {
+                          "type": "boolean"
+                        },
+                        "contact": {
+                          "type": "boolean"
+                        },
+                        "opportunity": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "execute",
+                        "company",
+                        "contact",
+                        "opportunity"
+                      ]
                     }
                   },
                   "required": [
@@ -15069,6 +15824,29 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "leadConversion": {
+                      "type": "object",
+                      "properties": {
+                        "execute": {
+                          "type": "boolean"
+                        },
+                        "company": {
+                          "type": "boolean"
+                        },
+                        "contact": {
+                          "type": "boolean"
+                        },
+                        "opportunity": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "execute",
+                        "company",
+                        "contact",
+                        "opportunity"
+                      ]
                     }
                   },
                   "required": [
@@ -16510,6 +17288,29 @@
                     },
                     "relatedTaskCount": {
                       "type": "number"
+                    },
+                    "leadConversion": {
+                      "type": "object",
+                      "properties": {
+                        "execute": {
+                          "type": "boolean"
+                        },
+                        "company": {
+                          "type": "boolean"
+                        },
+                        "contact": {
+                          "type": "boolean"
+                        },
+                        "opportunity": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "execute",
+                        "company",
+                        "contact",
+                        "opportunity"
+                      ]
                     }
                   },
                   "required": [

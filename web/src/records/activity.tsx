@@ -113,6 +113,7 @@ function AuditLine({ object, e }: { object: RecordObject; e: TimelineEntry }) {
       "task.cascadeDelete": "cascadeDeleted",
       "task.detached": "linkCleared",
       "lead.linkCleared": "linkCleared",
+      "lead.convert": "convertedLead",
     }[e.action] ?? null;
   return <span className="text-muted-foreground">{key ? t(`records.detail.${key}`) : e.action}</span>;
 }
