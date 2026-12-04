@@ -97,9 +97,17 @@ export function AddressRow({ object, row, canEdit }: { object: AddressObject; ro
               else void save();
             }}
           >
-            <Popover.Trigger aria-label={label} data-edit-trigger="" className={N.d_editTrigger}>
-              {display}
-            </Popover.Trigger>
+            <div className="group/location flex min-w-0 items-start gap-1">
+              <Popover.Trigger aria-label={label} data-edit-trigger="" className={N.d_editTrigger}>
+                {display}
+              </Popover.Trigger>
+              <Popover.Trigger
+                aria-label={t("records.detail.editField", { field: label })}
+                className="mt-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 hover:bg-hover focus-visible:opacity-100 pointer-coarse:opacity-100 group-focus-within/location:opacity-100 group-hover/location:opacity-100"
+              >
+                <Icon name="pencil-line" className="size-3.5" />
+              </Popover.Trigger>
+            </div>
             <Popover.Portal container={outerHost}>
               <Popover.Positioner side="left" align="start" sideOffset={8} className="z-50">
                 <Popover.Popup aria-label={t("records.detail.editAddress")} className="tv-pop w-80 max-w-[calc(100vw-2rem)]">
