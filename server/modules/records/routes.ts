@@ -18,6 +18,8 @@ import { viewFilter } from "./scope.ts";
 import { deleteRecords } from "./bulk.ts";
 import { createRecord, updateRecord } from "./service.ts";
 import { visibleTaskCount } from "./task-count.ts";
+import { findLeadDuplicates } from "./lead-duplicates.ts";
+import { duplicateReasons } from "../../../shared/lead-duplicates.ts";
 
 const TimelineEntry = z
   .object({
@@ -50,8 +52,28 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     path: `${base}/{id}`,
     tags,
     summary: "详情",
-    request: { params: IdParam },
-    responses: { 200: json(z.object({ data: s.record, labels: Labels, relatedTaskCount: z.number().optional(), editable: z.boolean() })) },
+    request: {
+      params: IdParam,
+      ...(object === "leads" ? { query: z.object({ includeDuplicates: z.enum(["true"]).optional().describe("随详情返回最多五条重复线索") }) } : {}),
+    },
+    responses: {
+      200: json(
+        z.object({
+          data: s.record,
+          labels: Labels,
+          relatedTaskCount: z.number().optional(),
+          editable: z.boolean(),
+          ...(object === "leads"
+            ? {
+                duplicates: z
+                  .array(z.object({ id: z.uuid(), name: z.string(), company: z.string().nullable(), matched: z.array(z.enum(duplicateReasons)) }))
+                  .max(5)
+                  .optional(),
+              }
+            : {}),
+        }),
+      ),
+    },
   });
   const create = defineRoute({
     method: "post",
@@ -109,17 +131,25 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
   app.openapi(get, async (c) => {
     const auth = requireTenant(c);
     const { id } = c.req.valid("param");
-    const out = await inTenant(db, auth, async (trx) => {
-      const { row, allowed } = await getRecordForDetail(trx, auth, object, id);
-      const labels = await labelsFor(trx, auth, object, [row]);
-      const relatedTaskCount = await visibleTaskCount(trx, auth, object, id);
-      return {
-        data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!),
-        labels,
-        relatedTaskCount,
-        editable: allowed && (object !== "leads" || !row.converted_at),
-      };
-    });
+    const includeDuplicates = object === "leads" && c.req.query("includeDuplicates") === "true";
+    const out = await inTenant(
+      db,
+      auth,
+      async (trx) => {
+        const { row, allowed } = await getRecordForDetail(trx, auth, object, id);
+        const labels = await labelsFor(trx, auth, object, [row]);
+        const relatedTaskCount = await visibleTaskCount(trx, auth, object, id);
+        return {
+          data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!),
+          labels,
+          relatedTaskCount,
+          editable: allowed && (object !== "leads" || !row.converted_at),
+          ...(includeDuplicates ? { duplicates: await findLeadDuplicates(trx, auth, row) } : {}),
+        };
+      },
+      includeDuplicates,
+    );
+    if (includeDuplicates) c.header("Cache-Control", "no-store");
     return c.json(out, 200);
   });
   app.openapi(create, async (c) => {

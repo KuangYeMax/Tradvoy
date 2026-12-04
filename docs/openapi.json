@@ -9292,150 +9292,6 @@
         }
       }
     },
-    "/v1/records/leads/{id}/duplicates": {
-      "get": {
-        "tags": [
-          "记录：leads"
-        ],
-        "summary": "查看本公司且自己可见的最多五条待处理重复线索及命中理由",
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": {
-                            "type": "string",
-                            "format": "uuid"
-                          },
-                          "name": {
-                            "type": "string"
-                          },
-                          "company": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "matched": {
-                            "type": "array",
-                            "items": {
-                              "type": "string",
-                              "enum": [
-                                "email",
-                                "phone",
-                                "linkedin",
-                                "person"
-                              ]
-                            }
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "name",
-                          "company",
-                          "matched"
-                        ]
-                      },
-                      "maxItems": 5
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "参数错误（VALIDATION_FAILED 等）",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "未登录（AUTH_REQUIRED）",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "无权限（FORBIDDEN）",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "找不到（NOT_FOUND）",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "冲突（CONFLICT 等）",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "服务器错误（INTERNAL）",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/records/leads/bulk": {
       "post": {
         "tags": [
@@ -10251,6 +10107,19 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ],
+              "description": "随详情返回最多五条重复线索"
+            },
+            "required": false,
+            "description": "随详情返回最多五条重复线索",
+            "name": "includeDuplicates",
+            "in": "query"
           }
         ],
         "responses": {
@@ -10278,6 +10147,46 @@
                     },
                     "editable": {
                       "type": "boolean"
+                    },
+                    "duplicates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "company": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "matched": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "email",
+                                "phone",
+                                "linkedin",
+                                "person"
+                              ]
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "company",
+                          "matched"
+                        ]
+                      },
+                      "maxItems": 5
                     }
                   },
                   "required": [

@@ -45,7 +45,7 @@ try {
       if (width === 390) await link.tap();
       else await link.click();
       await page.waitForURL("**/leads/" + duplicate);
-      const checking = page.waitForResponse((r) => r.url().endsWith("/v1/records/leads/" + independent + "/duplicates"));
+      const checking = page.waitForResponse((r) => r.url().endsWith("/v1/records/leads/" + independent + "?includeDuplicates=true"));
       await page.goto(new URL("/leads/" + independent, base).href);
       assert.equal((await checking).status(), 200);
       assert.equal(await notice.count(), 0);

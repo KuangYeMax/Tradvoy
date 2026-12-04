@@ -2,7 +2,7 @@ import { sql, type RawBuilder, type SqlBool } from "kysely";
 import { duplicateReasons, type DuplicateReason, type LeadDuplicate } from "../../../shared/lead-duplicates.ts";
 import type { Trx } from "../../db/tx.ts";
 import type { Auth } from "../../http/env.ts";
-import { AppError } from "../../http/errors.ts";
+import type { RawRow } from "./repo.ts";
 import { viewFilter } from "./scope.ts";
 
 const email = sql<string | null>`duplicate_email_key`;
@@ -11,22 +11,18 @@ const linkedin = sql<string | null>`duplicate_linkedin_key`;
 const name = sql<string | null>`duplicate_person_key`;
 const company = sql<string | null>`duplicate_company_key`;
 
-export async function findLeadDuplicates(trx: Trx, auth: Auth, id: string): Promise<LeadDuplicate[]> {
-  if (!auth.tenantId) throw new AppError("FORBIDDEN");
+export async function findLeadDuplicates(trx: Trx, auth: Auth & { tenantId: string }, row: RawRow): Promise<LeadDuplicate[]> {
+  if (row.converted_at || typeof row.status_id !== "string") return [];
   const tenant = auth.tenantId;
   const view = viewFilter(auth, "leads");
   const open = trx.selectFrom("app.options").select("id").where("tenant_id", "=", tenant).where("set_key", "=", "leadStatus").where("kind", "=", "open");
-  const source = await trx
-    .selectFrom("app.leads")
-    .select([email.as("email"), phone.as("phone"), linkedin.as("linkedin"), name.as("name"), company.as("company")])
-    .select(sql<boolean>`converted_at IS NULL AND status_id IN (${open})`.as("open"))
-    .where("tenant_id", "=", tenant)
-    .where("deleted_at", "is", null)
-    .where("id", "=", id)
-    .where(view)
-    .executeTakeFirst();
-  if (!source) throw new AppError("NOT_FOUND");
-  if (!source.open) return [];
+  const source = {
+    email: typeof row.duplicate_email_key === "string" ? row.duplicate_email_key : null,
+    phone: typeof row.duplicate_phone_key === "string" ? row.duplicate_phone_key : null,
+    linkedin: typeof row.duplicate_linkedin_key === "string" ? row.duplicate_linkedin_key : null,
+    name: typeof row.duplicate_person_key === "string" ? row.duplicate_person_key : null,
+    company: typeof row.duplicate_company_key === "string" ? row.duplicate_company_key : null,
+  };
   const checks: Partial<Record<DuplicateReason, RawBuilder<SqlBool>>> = {};
   if (source.email) checks.email = sql<SqlBool>`${email} IS NOT NULL AND ${email} = ${source.email}`;
   if (source.linkedin) checks.linkedin = sql<SqlBool>`${linkedin} IS NOT NULL AND ${linkedin} = ${source.linkedin}`;
@@ -46,14 +42,20 @@ export async function findLeadDuplicates(trx: Trx, auth: Auth, id: string): Prom
     .select(duplicateReasons.map((reason) => (checks[reason] ?? sql<SqlBool>`false`).as(reason)))
     .where("tenant_id", "=", tenant)
     .where("deleted_at", "is", null)
-    .where("id", "!=", id)
+    .where("id", "!=", row.id)
     .where("converted_at", "is", null)
     .where("status_id", "in", open)
+    .where(sql<SqlBool>`${row.status_id}::uuid IN (${open})`)
     .where(view)
     .where((eb) => eb.or(active.map((reason) => checks[reason]!)))
     .orderBy("created_at", "asc")
     .orderBy("id", "asc")
     .limit(5)
     .execute();
-  return rows.map((row) => ({ id: row.id, name: row.name, company: row.company, matched: active.filter((reason) => row[reason] === true) }));
+  return rows.map((candidate) => ({
+    id: candidate.id,
+    name: candidate.name,
+    company: candidate.company,
+    matched: active.filter((reason) => candidate[reason] === true),
+  }));
 }

@@ -1,28 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { LeadDuplicate } from "../../../shared/lead-duplicates";
-import { api, boundTenantId } from "../lib/api";
-import { useDict } from "../lib/dict";
 import { Icon } from "../ui/icons";
-import { recordsKey, type Row } from "./data";
 
 const leadSlot = "\u0000lead\u0000";
 
-export function LeadDuplicateNotice({ row }: { row: Row }) {
+export function LeadDuplicateNotice({ candidates }: { candidates?: LeadDuplicate[] }) {
   const { t } = useTranslation();
-  const dict = useDict();
-  const open = dict.option(row.statusId)?.kind === "open";
-  const tenant = boundTenantId();
-  const query = useQuery({
-    queryKey: [...recordsKey("leads"), "duplicates", tenant, row.id],
-    queryFn: () => api.get<{ data: LeadDuplicate[] }>(`/v1/records/leads/${row.id}/duplicates`),
-    enabled: open && Boolean(tenant),
-    retry: false,
-    gcTime: 0,
-  });
-  const candidates = query.data?.data;
-  if (!open || !tenant || query.isError || query.isFetching || !candidates?.length) return null;
+  if (!candidates?.length) return null;
   return (
     <section
       aria-label={t("records.duplicates.title")}

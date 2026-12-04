@@ -36,11 +36,15 @@ it("仅返回本人可读的本公司开放候选，标全四种理由且不返�
   const cross = await create(b, { ...externalFields, name: "别家公司" });
   const decoy = await create(a, { ownerId, name: "无关线索", phone: "550186", linkedin: "https://linkedin.example/in/abc" });
   const read = async (actor: typeof a, lead: string) => {
-    const reply = await actor.get(path + "/" + lead + "/duplicates");
+    const reply = await actor.get(path + "/" + lead + "?includeDuplicates=true");
     expect(reply.status, await reply.clone().text()).toBe(200);
     expect(reply.headers.get("cache-control")).toBe("no-store");
-    return (await j<{ data: Candidate[] }>(reply)).data;
+    return (await j<{ duplicates: Candidate[] }>(reply)).duplicates;
   };
+  const detail = await who.get(path + "/" + source);
+  expect(detail.status).toBe(200);
+  expect(await detail.json()).not.toHaveProperty("duplicates");
+  expect((await who.get(path + "/" + source + "?includeDuplicates=wrong")).status).toBe(400);
   expect(await read(who, source)).toEqual([{ id: equal, name: "案例某甲", company: "山石工贸", matched: ["email", "phone", "linkedin", "person"] }]);
   expect((await read(who, equal)).map((row) => row.id)).toEqual([source]);
   expect(await read(who, decoy)).toEqual([]);
@@ -49,8 +53,8 @@ it("仅返回本人可读的本公司开放候选，标全四种理由且不返�
     expect(reply.status).toBe(200);
     expect(await reply.text()).not.toMatch(/duplicate(?:Email|Phone|Linkedin|Person|Company)Key/);
   }
-  expect((await who.get(path + "/" + invisible + "/duplicates")).status).toBe(404);
-  expect((await a.get(path + "/" + cross + "/duplicates")).status).toBe(404);
+  expect((await who.get(path + "/" + invisible + "?includeDuplicates=true")).status).toBe(404);
+  expect((await a.get(path + "/" + cross + "?includeDuplicates=true")).status).toBe(404);
   expect((await a.del(path + "/" + equal)).status).toBe(200);
   expect(await read(who, source)).toEqual([]);
   expect((await a.patch(path + "/" + decoy, { email: base.email })).status).toBe(200);
@@ -75,7 +79,7 @@ it("最多五条，排除无效与已转化线索，同一个候选只列一次"
   await admin((db) => db.query("UPDATE app.leads SET status_id=$1, converted_at=now() WHERE id=$2", [convertedId, converted]));
   const ids = [];
   for (let i = 0; i < 7; i++) ids.push(await create("候选匹配 " + i));
-  const read = async (id: string) => (await j<{ data: Candidate[] }>(await a.get(path + "/" + id + "/duplicates"))).data;
+  const read = async (id: string) => (await j<{ duplicates: Candidate[] }>(await a.get(path + "/" + id + "?includeDuplicates=true"))).duplicates;
   const result = await read(root);
   expect(result.map((row) => row.id)).toEqual(ids.slice(0, 5));
   expect(result.every((row) => row.matched.join(",") === "email,phone")).toBe(true);

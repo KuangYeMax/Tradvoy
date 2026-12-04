@@ -1,6 +1,7 @@
 // 记录页面的数据读写（TanStack Query）。列表参数和地址栏一一对应，刷新、分享链接都能还原。
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api";
+import type { LeadDuplicate } from "../../../shared/lead-duplicates";
 import type { Comment } from "../lib/types";
 import type { RecordObject } from "./config";
 
@@ -51,10 +52,13 @@ export function useGroups(object: RecordObject, by: string | undefined, p: ListP
   });
 }
 
-export function useRecord(object: RecordObject, id: string | undefined) {
+export function useRecord(object: RecordObject, id: string | undefined, includeDuplicates = false) {
   return useQuery({
-    queryKey: [...recordsKey(object), "one", id],
-    queryFn: () => api.get<{ data: Row; labels: Labels; relatedTaskCount?: number; editable: boolean }>(`/v1/records/${object}/${id}`),
+    queryKey: [...recordsKey(object), "one", id, includeDuplicates],
+    queryFn: () =>
+      api.get<{ data: Row; labels: Labels; relatedTaskCount?: number; editable: boolean; duplicates?: LeadDuplicate[] }>(
+        `/v1/records/${object}/${id}${includeDuplicates ? "?includeDuplicates=true" : ""}`,
+      ),
     retry: (n, error) => !(error instanceof ApiError && [400, 403, 404].includes(error.status)) && n < 2,
     enabled: Boolean(id),
   });
