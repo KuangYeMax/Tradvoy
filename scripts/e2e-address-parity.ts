@@ -9,7 +9,7 @@ assert(executablePath);
 const browser = await chromium.launch({ executablePath, args: ["--no-sandbox"] });
 try {
   for (const width of [1440, 390]) {
-    const page = await browser.newPage({ locale: "zh-CN", viewport: { width, height: 844 } });
+    const page = await browser.newPage({ locale: "zh-CN", viewport: { width, height: 844 }, hasTouch: width < 500 });
     try {
       const login = await page.request.post(new URL("/v1/auth/login", base).href, {
         data: { identifier: "admin.a@tradvoy.local", password: DEMO_PASSWORD },
@@ -44,7 +44,11 @@ try {
         };
 
         await trigger.getByText(/浙江省/).waitFor();
-        await trigger.click();
+        if (width === 390) await trigger.tap();
+        else await trigger.click();
+        const search = editor.getByRole("textbox", { name: "搜索国家或省州", exact: true });
+        await search.waitFor();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "搜索国家或省州");
         await selectUSA();
         await editor.getByRole("textbox", { name: "城市", exact: true }).press("Escape");
         await editor.waitFor({ state: "hidden" });
@@ -52,8 +56,14 @@ try {
         assert.equal((await before.json()).data.state, "CN-33");
         assert.equal(writes, 0);
 
-        await trigger.click();
-        const search = editor.getByRole("textbox", { name: "搜索国家或省州", exact: true });
+        const pencil = page.getByRole("button", { name: "修改地址", exact: true });
+        if (width === 390) await pencil.tap();
+        else {
+          await trigger.hover();
+          await pencil.click();
+        }
+        await search.waitFor();
+        await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "搜索国家或省州");
         await search.fill("浙江");
         const zhejiang = editor.getByRole("button", { name: /浙江省/ });
         await zhejiang.waitFor();

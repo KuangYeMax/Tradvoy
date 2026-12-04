@@ -1,5 +1,5 @@
 // 基础组件：类名全部来自原版（noco.gen.ts），只负责结构和交互。
-import { useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useEffect, type ButtonHTMLAttributes, type ComponentPropsWithRef, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import { useOverlayHost } from "./overlayHost";
 import { Icon } from "./icons";
@@ -26,7 +26,7 @@ export function IconButton({ icon, label, className, ...rest }: ButtonHTMLAttrib
   );
 }
 
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: ComponentPropsWithRef<"input">) {
   return <input data-slot="input" className={cx(N.c_input, className)} {...rest} />;
 }
 

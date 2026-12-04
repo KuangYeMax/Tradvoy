@@ -14,6 +14,7 @@ import { fieldOf, type RecordObject } from "./config";
 import { useRecordMutations, type Labels, type Row } from "./data";
 import { FieldInput, fromApi, toApi } from "./editors";
 import { inlineEditGestures } from "./inline-gestures";
+import { CopyDetailLink, DetailLink, linkPreview } from "./detail-link";
 import { statusFieldOf, useLocked, useStatusChange } from "./status";
 
 const ICONS: Record<string, string> = {
@@ -135,6 +136,15 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
   const label = d.field(k, object);
   const empty = row[k] === null || row[k] === undefined || row[k] === "";
   const readOnly = field.readOnly || !canEdit || locked;
+  const linkField = k === "website" || k === "linkedin";
+  const link = linkPreview(k, row[k]);
+  const value = link ? (
+    <DetailLink link={link} label={label} />
+  ) : linkField ? (
+    <span className="break-all">{String(row[k] ?? "")}</span>
+  ) : (
+    <FieldValue field={field} row={row} labels={labels} />
+  );
   // 原因类字段只在有值时出现（状态改成无效 / 流失 / 输单 / 暂停时由流程填写）。
   if (empty && /ReasonId$|^resumeAt$/.test(k)) return null;
   return (
@@ -146,9 +156,14 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
       <dd className={N.d_dd}>
         <div className={N.d_ddRow}>
           {readOnly ? (
-            <div className={N.d_readonly}>
-              {empty ? <span className="text-muted-foreground">{t("common.none")}</span> : <FieldValue field={field} row={row} labels={labels} />}
-            </div>
+            link ? (
+              <div className="flex min-w-0 items-start gap-1">
+                <div className={`${N.d_readonly} min-w-0 flex-1`}>{value}</div>
+                <CopyDetailLink value={link.raw} label={label} />
+              </div>
+            ) : (
+              <div className={N.d_readonly}>{empty ? <span className="text-muted-foreground">{t("common.none")}</span> : value}</div>
+            )
           ) : object === "contacts" && k === "primary" ? (
             <PrimaryToggle row={row} label={label} />
           ) : editing ? (
@@ -170,7 +185,7 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
                 ) : field.type === "textarea" ? (
                   <span className="whitespace-pre-wrap break-words">{String(row[k])}</span>
                 ) : (
-                  <FieldValue field={field} row={row} labels={labels} />
+                  value
                 )}
               </div>
               <button
@@ -181,6 +196,7 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
               >
                 <Icon name="pencil-line" className="size-3.5" />
               </button>
+              {link && <CopyDetailLink value={link.raw} label={label} />}
             </div>
           )}
         </div>
