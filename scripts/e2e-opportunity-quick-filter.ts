@@ -39,6 +39,9 @@ try {
       const update = await page.request.patch(new URL("/v1/records/opportunities/" + included, base).href, { headers, data: { stageId: proposal } });
       assert.equal(update.status(), 200, await update.text());
       await page.goto(new URL("/opportunities", base).href);
+      const boardTab = page.getByRole("tab", { name: "看板", exact: true });
+      await boardTab.waitFor();
+      assert.equal(await boardTab.getAttribute("aria-selected"), "true");
       const first = page.locator(`a[href="/opportunities/${included}"]`);
       const second = page.locator(`a[href="/opportunities/${excluded}"]`);
       await first.waitFor();

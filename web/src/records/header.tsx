@@ -90,7 +90,7 @@ export function RecordHeader({
             onChange={(v) => set({ mode: v as ListState["mode"], bulk: false, group: undefined })}
             items={[
               { value: "list", text: t("records.list"), icon: "layout-list" },
-              { value: "kanban", text: t("records.kanban"), icon: "columns-3" },
+              { value: "kanban", text: t("records.kanban.label"), icon: "columns-3" },
             ]}
           />
         )}
