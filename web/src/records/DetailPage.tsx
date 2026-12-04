@@ -12,6 +12,7 @@ import { N } from "../ui/noco.gen";
 import { Popover } from "../ui/popover";
 import { Activity, LoadMore } from "./activity";
 import { FieldRow, InfoCard } from "./aside";
+import { LeadDuplicateNotice } from "./lead-duplicate-notice";
 import { AddressRow } from "./address-editor";
 import { MoneyRow } from "./money-editor";
 import { RecordIntroEditor } from "./record-intro-editor";
@@ -243,6 +244,7 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
               </header>
               <section className={N.d_aside}>
                 <div className={N.d_asideStack}>
+                  {object === "leads" && <LeadDuplicateNotice row={row} />}
                   {cfg.cards.map((c) => (
                     <InfoCard key={c.title} title={t(c.title)}>
                       {c.fields.map((k) =>

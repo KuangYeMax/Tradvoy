@@ -15,6 +15,8 @@ import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { bulkUpdate, deleteRecords } from "./bulk.ts";
 import { previewOpportunityCompanyChange } from "./company-relationships.ts";
+import { duplicateReasons } from "../../../shared/lead-duplicates.ts";
+import { findLeadDuplicates } from "./lead-duplicates.ts";
 
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
@@ -68,6 +70,30 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     );
     return c.json(data, 200);
   });
+
+  if (object === "leads") {
+    const duplicates = defineRoute({
+      method: "get",
+      path: `${base}/{id}/duplicates`,
+      tags,
+      summary: "查看本公司且自己可见的最多五条待处理重复线索及命中理由",
+      request: { params: IdParam },
+      responses: {
+        200: json(
+          z.object({
+            data: z.array(z.object({ id: z.uuid(), name: z.string(), company: z.string().nullable(), matched: z.array(z.enum(duplicateReasons)) })).max(5),
+          }),
+        ),
+      },
+    });
+    app.openapi(duplicates, async (c) => {
+      const auth = requireTenant(c);
+      const { id } = c.req.valid("param");
+      const data = await inTenant(db, auth, (trx) => findLeadDuplicates(trx, auth, id), true);
+      c.header("Cache-Control", "no-store");
+      return c.json({ data }, 200);
+    });
+  }
 
   if (object === "opportunities") {
     const companyChange = defineRoute({
