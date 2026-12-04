@@ -12,6 +12,7 @@ import { fmtDateTime, money, recordTitle, useTimeZone } from "./cells";
 import { fieldOf, ui, type RecordObject } from "./config";
 import { LoadMore } from "./activity";
 import { useInfiniteList, useRecordMutations, type Group, type Labels, type ListParams, type Row } from "./data";
+import { ApiError } from "../lib/api";
 import { useStatusChange } from "./status";
 
 const COLUMN_SIZE = 50;
@@ -76,6 +77,7 @@ function Column({
   const o = d.option(optionId);
   const rows = inFilter ? list.rows : [];
   const count = group?.count ?? (inFilter ? (list.total ?? rows.length) : 0);
+  const denied = list.error instanceof ApiError && [401, 403].includes(list.error.status);
   return (
     <section
       className={`${N.k_column} ${over && dragging ? "ring-2 ring-primary/40" : ""}`}
@@ -106,8 +108,23 @@ function Column({
         {rows.map((r) => (
           <Card key={r.id} object={object} row={r} labels={list.labels} onDragStart={onDragStart} />
         ))}
-        {!(inFilter && list.isLoading) && !rows.length && <p className="py-6 text-center text-sm text-muted-foreground">{t("records.kanban.empty")}</p>}
-        {inFilter && list.hasMore && (
+        {inFilter && list.isLoading ? (
+          <p role="status" className="py-6 text-center text-sm text-muted-foreground">
+            {t("common.loading")}
+          </p>
+        ) : inFilter && list.error ? (
+          <div className="py-6 text-center text-sm text-muted-foreground">
+            <p role="alert">{t(denied ? "records.kanban.denied" : "records.kanban.loadError")}</p>
+            {!denied && (
+              <button className="underline" type="button" onClick={list.retry}>
+                {t("records.kanban.retry")}
+              </button>
+            )}
+          </div>
+        ) : !rows.length ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">{t("records.kanban.empty")}</p>
+        ) : null}
+        {inFilter && list.hasMore && !list.error && (
           <LoadMore busy={list.loadingMore} onClick={list.loadMore} label={t("records.kanban.more", { n: Math.max(0, count - rows.length) })} />
         )}
       </div>

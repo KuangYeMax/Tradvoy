@@ -69,6 +69,9 @@
   "whose": "Whose records",
   "list": "List",
   "kanban": {
+   "denied": "You cannot view this column",
+   "loadError": "Could not load this column",
+   "retry": "Retry",
    "label": "Board",
    "addCard": "New",
    "empty": "No records",
