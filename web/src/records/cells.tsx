@@ -93,7 +93,7 @@ export function FieldValue({ field, row, labels }: { field: FieldDef; row: Row; 
 }
 
 /** 列表、看板里的名称：线索是「姓名 / 公司」，商机是「公司 / 商机名」（原版）。 */
-export const recordTitle = (object: RecordObject, r: Row, labels?: Labels) => {
+export const recordTitle = (object: RecordObject, r: Pick<Row, "name"> & Record<string, unknown>, labels?: Labels) => {
   if (object === "opportunities") {
     const company = labels?.records[String(r.companyId)];
     return company ? `${company} / ${r.name}` : r.name;

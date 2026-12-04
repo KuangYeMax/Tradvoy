@@ -50,7 +50,7 @@ try {
         },
       );
 
-      await page.goto(new URL("/leads?view=kanban", base).href);
+      await page.goto(new URL("/leads?view=kanban&scope=mine", base).href);
       const failed = page.getByRole("region", { name: "跟进中", exact: true });
       const vacant = page.getByRole("region", { name: /已转化/ });
       assert.notEqual(working.id, empty.id);

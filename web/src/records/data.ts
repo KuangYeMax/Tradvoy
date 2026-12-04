@@ -63,11 +63,11 @@ export function useRecord(object: RecordObject, id: string | undefined) {
 type ListPage = { data: Row[]; labels: Labels; meta: { page: number; pageSize: number; total: number } };
 
 /** 「加载更多」式的列表（看板列、详情里的关联页签）：按页向后取，rows 是已取到的全部，labels 合并。 */
-export function useInfiniteList(object: RecordObject, p: ListParams, enabled = true) {
+export function useInfiniteList(object: RecordObject, p: ListParams, enabled = true, startPage = 1) {
   const q = useInfiniteQuery({
-    queryKey: [...recordsKey(object), "infinite", p],
+    queryKey: [...recordsKey(object), "infinite", p, startPage],
     queryFn: ({ pageParam }) => api.get<ListPage>(`/v1/records/${object}${qs({ ...p, page: pageParam })}`),
-    initialPageParam: 1,
+    initialPageParam: startPage,
     getNextPageParam: (last) => (last.meta.page * last.meta.pageSize < last.meta.total ? last.meta.page + 1 : undefined),
     enabled,
   });
