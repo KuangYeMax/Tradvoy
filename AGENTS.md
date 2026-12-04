@@ -2,8 +2,6 @@
 
 先读 `ARCHITECTURE.md`。改了目录、流程、接口，同一个 PR 里更新它。
 
-做 AI 接入、模型设置、订阅授权或后台 AI 前，先读 [AI 接入现行决策](docs/ai-access.md)。按后端统一调用、客户自有权益、各家官方授权能力实施；其中明确覆盖的旧快照条款不再沿用。文档约定不代表功能已经实现。
-
 ## 本地运行
 
 ```bash
@@ -59,7 +57,7 @@ pnpm check                        # 提交前：lint、format、typecheck、行�
 
 - 中文 Conventional Commits：`feat: 线索转化一次提交`、`fix: 邮件匹配未走索引`、`perf:`、`docs:`、`test:`、`chore:`。
 - main 只通过 PR 合入，CI 不过不能合；每个里程碑一个分支（`m0-foundation`、`m1-...`），堆叠 PR 只用 merge 更新，不 force-push。
-- 部署级密钥放环境变量或秘密管理服务，`.env.example` 列出名字，不提交 `.env`。客户模型 API 凭证和官方 OAuth 凭证按 `docs/ai-access.md` 服务端加密管理，部署主密钥与凭证密文分离。
+- 密钥只放环境变量，`.env.example` 列出名字，不提交 `.env`。
 
 ## 前端样式
 
