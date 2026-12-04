@@ -8,7 +8,7 @@ import type { AppEnv } from "../../http/env.ts";
 import { body, defineRoute, json, Ok, Paging, z } from "../../http/openapi.ts";
 import { inTenant } from "../../db/tx.ts";
 import type { Deps } from "../deps.ts";
-import { getRecord, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
+import { getRecord, getRecordForDetail, hideInvisibleRefs, labelsFor, listRecords, toApi } from "./repo.ts";
 import { projectRecord, projectTimeline } from "./project.ts";
 import { schemas } from "./schemas.ts";
 import { registerOpportunityContacts } from "./opportunity-contacts.ts";
@@ -51,7 +51,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     tags,
     summary: "详情",
     request: { params: IdParam },
-    responses: { 200: json(z.object({ data: s.record, labels: Labels, relatedTaskCount: z.number().optional() })) },
+    responses: { 200: json(z.object({ data: s.record, labels: Labels, relatedTaskCount: z.number().optional(), editable: z.boolean() })) },
   });
   const create = defineRoute({
     method: "post",
@@ -110,10 +110,15 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
     const auth = requireTenant(c);
     const { id } = c.req.valid("param");
     const out = await inTenant(db, auth, async (trx) => {
-      const row = await getRecord(trx, object, id, viewFilter(auth, object) as never);
+      const { row, allowed } = await getRecordForDetail(trx, auth, object, id);
       const labels = await labelsFor(trx, auth, object, [row]);
       const relatedTaskCount = await visibleTaskCount(trx, auth, object, id);
-      return { data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!), labels, relatedTaskCount };
+      return {
+        data: toApi(object, hideInvisibleRefs(object, [row], labels.records!)[0]!),
+        labels,
+        relatedTaskCount,
+        editable: allowed && (object !== "leads" || !row.converted_at),
+      };
     });
     return c.json(out, 200);
   });
