@@ -1,4 +1,4 @@
-// 线索详情顶部：保留原始多行输入。短按只展开，双击/快捷键/铅笔才编辑。
+// 记录详情顶部：保留原始多行输入。短按只展开，双击/快捷键/铅笔才编辑。
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { boundTenantId } from "../lib/api";
@@ -13,13 +13,17 @@ import { useLocked } from "./status";
 const action =
   "mt-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 hover:bg-hover focus-visible:opacity-100 pointer-coarse:opacity-100 group-focus-within/message:opacity-100 group-hover/message:opacity-100";
 
-export function LeadInitialMessage({ row, canEdit }: { row: Row; canEdit: boolean }) {
+type IntroObject = "leads" | "companies" | "opportunities";
+
+export function RecordIntroEditor({ object, row, canEdit }: { object: IntroObject; row: Row; canEdit: boolean }) {
   const { t } = useTranslation();
   const toast = useToast();
-  const locked = useLocked("leads", row);
+  const locked = useLocked(object, row);
   const editable = canEdit && !locked;
-  const { patch } = useRecordMutations("leads");
-  const text = typeof row.message === "string" ? row.message : "";
+  const { patch } = useRecordMutations(object);
+  const field = object === "leads" ? "message" : "description";
+  const value = row[field];
+  const text = typeof value === "string" ? value : "";
   const [draft, setDraft] = useState<string>();
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -66,7 +70,7 @@ export function LeadInitialMessage({ row, canEdit }: { row: Row; canEdit: boolea
     sending.current = true;
     setError("");
     try {
-      await patch.mutateAsync({ id: start.id, patch: { message: draft || null } });
+      await patch.mutateAsync({ id: start.id, patch: { [field]: draft || null } });
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -75,13 +79,14 @@ export function LeadInitialMessage({ row, canEdit }: { row: Row; canEdit: boolea
     }
   }
 
-  const label = t("fields.message");
+  const label = t("fields." + field);
   if (draft !== undefined && editable)
     return (
       <div className="min-w-0 space-y-1">
         <Textarea
           autoFocus
           rows={4}
+          className="min-h-16!"
           maxLength={20000}
           aria-label={label}
           aria-invalid={!!error}
@@ -140,14 +145,14 @@ export function LeadInitialMessage({ row, canEdit }: { row: Row; canEdit: boolea
       {text && (
         <button
           type="button"
-          aria-label={t("records.detail.copyMessage")}
+          aria-label={t("records.detail.copyIntro", { field: label })}
           className={action}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(text);
               toast(t("common.copied"));
             } catch {
-              toast(t("records.detail.copyMessageFailed"), "error");
+              toast(t("records.detail.copyIntroFailed"), "error");
             }
           }}
         >
