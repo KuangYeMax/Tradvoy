@@ -15,6 +15,7 @@ import { schemas } from "./schemas.ts";
 import { viewFilter } from "./scope.ts";
 import { bulkUpdate, deleteRecords } from "./bulk.ts";
 import { previewOpportunityCompanyChange } from "./company-relationships.ts";
+import { markLeadWorked } from "./lead-worked.ts";
 
 const GroupQuery = ListQuery.omit({ page: true, pageSize: true, sort: true }).extend({
   by: z.string().max(40).describe("分组字段，如 statusId、stageId、ownerId、source"),
@@ -161,7 +162,7 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
     const { id } = c.req.valid("param");
     const text = c.req.valid("json").body;
     const data = await inTenant(db, auth, async (trx) => {
-      await getRecord(trx, object, id, viewFilter(auth, object) as never);
+      const record = await getRecord(trx, object, id, viewFilter(auth, object) as never, object === "leads");
       const r = await trx
         .insertInto("app.comments")
         .values({ tenant_id: auth.tenantId, object, record_id: id, body: text, created_by: auth.userId })
@@ -169,6 +170,7 @@ export function registerMore(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: O
         .executeTakeFirstOrThrow();
       const me = await trx.selectFrom("app.users").select("name").where("id", "=", auth.userId).executeTakeFirstOrThrow();
       await audit(trx, auth, { action: "comment.create", object, recordId: id, changes: { commentId: r.id } }, c.var.requestId);
+      if (object === "leads") await markLeadWorked(trx, auth, { id, statusId: record.status_id }, c.var.requestId);
       return {
         id: r.id,
         body: r.body,
