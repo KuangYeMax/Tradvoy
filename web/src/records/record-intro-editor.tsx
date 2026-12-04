@@ -86,6 +86,7 @@ export function RecordIntroEditor({ object, row, canEdit }: { object: IntroObjec
         <Textarea
           autoFocus
           rows={4}
+          className="min-h-16!"
           maxLength={20000}
           aria-label={label}
           aria-invalid={!!error}

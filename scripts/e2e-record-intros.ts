@@ -39,7 +39,14 @@ try {
         const edit = page.getByRole("textbox", { name: label, exact: true });
         await trigger.press("F2");
         assert.equal(await edit.inputValue(), text);
-        await edit.fill("这行不保存");
+        const shortBox = await edit.boundingBox();
+        assert(shortBox && shortBox.height < 96, "短介绍按原版行高显示，不占 192px");
+        await edit.fill(Array.from({ length: 10 }, (_, i) => "这行不保存 " + i).join("\n"));
+        await page.waitForFunction(
+          ({ targetLabel, height }) =>
+            Array.from(document.querySelectorAll("textarea")).some((el) => el.getAttribute("aria-label") === targetLabel && el.offsetHeight > height + 30),
+          { targetLabel: label, height: shortBox.height },
+        );
         await edit.press("Escape");
         await trigger.waitFor();
         const read = async () => (await (await page.request.get(new URL(path, base).href, { headers })).json()).data.description;
