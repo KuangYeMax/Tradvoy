@@ -208,6 +208,7 @@
    "convert": "Convert",
    "convertSoon": "Lead conversion ships later in M1",
    "backToList": "Back to list",
+   "invalidAmount": "Enter a valid amount.",
    "editField": "Edit {{field}}",
    "copyLink": "Copy link",
    "deleteComment": "Delete comment",

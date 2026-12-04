@@ -208,6 +208,7 @@
    "convert": "转化",
    "convertSoon": "线索转化随 M1 后续交付",
    "backToList": "返回列表",
+   "invalidAmount": "请输入有效金额。",
    "editField": "修改{{field}}",
    "copyLink": "复制链接",
    "deleteComment": "删除评论",
