@@ -1,4 +1,5 @@
 import { SnapshotCount } from "./snapshot-count.ts";
+import { registerLeadBoard } from "./lead-board.ts";
 // /v1/records/{对象}：六类记录共用一套列表 / 详情 / 新建 / 修改 / 删除 / 动态时间线接口（R-01/R-02/R-04/R-08/R-12）。
 // 每类对象单独注册路由，OpenAPI 里各有自己的字段 schema。
 import type { OpenAPIHono } from "@hono/zod-openapi";
@@ -35,6 +36,7 @@ function register(app: OpenAPIHono<AppEnv>, db: Deps["db"], object: ObjectKey): 
   const s = schemas[object];
   const tags = [`记录：${object}`];
   const base = `/v1/records/${object}`;
+  if (object === "leads") registerLeadBoard(app, db);
   const list = defineRoute({
     method: "get",
     path: base,

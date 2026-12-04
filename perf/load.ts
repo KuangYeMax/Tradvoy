@@ -15,6 +15,15 @@ const PORT = Number(process.env.TV_PERF_PORT ?? 8817);
 const BASE = `http://127.0.0.1:${PORT}`;
 const CONNECTIONS = Number(process.env.TV_PERF_CONN ?? 300);
 const DURATION = Number(process.env.TV_PERF_SECONDS ?? 15);
+const BOARD = process.env.TV_PERF_INCLUDE_BOARD === "1";
+const BOARD_PATH = "/v1/records/leads/board-initial";
+type BoardResult = { mode?: string; total?: number; columns?: { count: number; cards: unknown[] }[] };
+const isBatchedBoard = (result: BoardResult | null): result is Required<BoardResult> =>
+  result?.mode === "batch" &&
+  typeof result.total === "number" &&
+  Array.isArray(result.columns) &&
+  result.columns.length > 0 &&
+  result.columns.every((column) => Array.isArray(column?.cards) && column.cards.length <= 20);
 const externalPid = process.env.TV_PERF_API_PID ? Number(process.env.TV_PERF_API_PID) : undefined;
 const OUT = resolve(config.root, process.env.TV_PERF_OUT ?? "docs/perf/load.md");
 if (!Number.isInteger(CONNECTIONS) || CONNECTIONS < 1 || CONNECTIONS > 300 || !Number.isInteger(DURATION) || DURATION < 1 || DURATION > 300)
@@ -73,6 +82,10 @@ try {
   const opp = await get<{ data: { id: string; stageId: string }[] }>("/v1/records/opportunities?pageSize=1");
   if (leads.meta.total < 10_000 || !leads.data.length || !opp.data.length) throw new Error("请先生成专用压测数据");
   const lastPage = Math.ceil(leads.meta.total / 20);
+  if (BOARD) {
+    const initial = await get<BoardResult>(BOARD_PATH);
+    if (!isBatchedBoard(initial) || initial.total !== leads.meta.total) throw new Error("线索看板首屏预检不符，不能将旧路径计作批量首屏");
+  }
   await new Promise((r) => setTimeout(r, 1500));
   const idle = rssMb();
 
@@ -89,11 +102,14 @@ try {
     ["商机按阶段分组 + 金额合计", ["/v1/records/opportunities/groups?by=stageId"]],
     ["线索详情", leads.data.map((l) => `/v1/records/leads/${l.id}`)],
   ];
+  if (BOARD) scenarios.push(["线索看板首次打开", [BOARD_PATH]]);
   let peak = idle;
   const sampler = setInterval(() => (peak = Math.max(peak, rssMb())), 200);
   type Row = { name: string; rps: number; p50: number; p95: number; p99: number; non2xx: number; errors: number };
   const pct = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, Math.floor((sorted.length * p) / 100))] ?? 0;
   const mixedDetail: string[] = [];
+  const mixedBoard = { times: [] as number[], non2xx: 0, errors: 0 };
+  const boardRejected = new Map<string, { fallback: number; invalid: number }>();
   type RequestSample = { path: string; method?: "PATCH" | "POST"; body?: string };
   const online = async (name: string, request: (u: number, i: number) => RequestSample): Promise<Row> => {
     const lat: number[] = [];
@@ -106,6 +122,7 @@ try {
         await new Promise((r) => setTimeout(r, -Math.log(1 - Math.random()) * 1000));
         if (Date.now() >= end) break;
         const { path, method, body } = request(u, i);
+        const asMixedBoard = name === "混合业务（含看板和写入）" && path === BOARD_PATH;
         const t0 = performance.now();
         try {
           const res = await fetch(BASE + path, {
@@ -115,28 +132,45 @@ try {
             redirect: "error",
             signal: AbortSignal.timeout(10_000),
           });
-          await res.arrayBuffer();
-          if (res.status >= 300) non2xx++;
+          if (path === BOARD_PATH && res.ok) {
+            const result = (await res.json().catch(() => null)) as BoardResult | null;
+            if (!isBatchedBoard(result)) {
+              const rejected = boardRejected.get(name) ?? { fallback: 0, invalid: 0 };
+              rejected[result?.mode === "fallback" ? "fallback" : "invalid"]++;
+              boardRejected.set(name, rejected);
+              continue;
+            }
+          } else {
+            await res.arrayBuffer();
+          }
+          if (!res.ok) {
+            non2xx++;
+            if (asMixedBoard) mixedBoard.non2xx++;
+          }
           const ms = performance.now() - t0;
           lat.push(ms);
+          if (asMixedBoard) mixedBoard.times.push(ms);
           if (name.startsWith("混合")) {
             const op =
               method ??
-              (path.includes("?custom=")
-                ? "按字段筛选"
-                : path.includes("?q=")
-                  ? "名称搜索"
-                  : path.includes("?page=")
-                    ? "分页"
-                    : path.includes("/opportunities")
-                      ? "商机列表"
-                      : "详情");
+              (path === BOARD_PATH
+                ? "看板首屏"
+                : path.includes("?custom=")
+                  ? "按字段筛选"
+                  : path.includes("?q=")
+                    ? "名称搜索"
+                    : path.includes("?page=")
+                      ? "分页"
+                      : path.includes("/opportunities")
+                        ? "商机列表"
+                        : "详情");
             const times = byOperation.get(op) ?? [];
             times.push(ms);
             byOperation.set(op, times);
           }
         } catch {
           errors++;
+          if (asMixedBoard) mixedBoard.errors++;
         }
       }
     };
@@ -155,7 +189,7 @@ try {
     console.log(`[online] ${name}: ${row.rps} req/s, p50 ${row.p50}ms, p95 ${row.p95}ms, p99 ${row.p99}ms, 非 2xx ${non2xx}`);
     for (const [op, times] of byOperation) {
       times.sort((a, b) => a - b);
-      mixedDetail.push(`| ${op} | ${times.length} | ${Math.round(pct(times, 50))} | ${Math.round(pct(times, 95))} |`);
+      mixedDetail.push(`| ${name} | ${op} | ${times.length} | ${Math.round(pct(times, 50))} | ${Math.round(pct(times, 95))} |`);
     }
     return row;
   };
@@ -181,9 +215,12 @@ try {
     }
     return out;
   };
-  const writes = { patch: 0, create: 0 };
-  const mixed = (u: number, i: number): RequestSample => {
+  const baseWrites = { patch: 0, create: 0 };
+  const boardWrites = { patch: 0, create: 0 };
+  const mixed = (u: number, i: number, board = false): RequestSample => {
+    const writes = board ? boardWrites : baseWrites;
     const step = i % 20;
+    if (board && step < 3) return { path: BOARD_PATH };
     const id = leads.data[(u + i) % leads.data.length].id;
     if (step < 6) return { path: `/v1/records/leads?page=${1 + (i % 20)}` };
     if (step < 9) return { path: scenarios[2][1][i % 2] };
@@ -197,8 +234,13 @@ try {
     writes.create++;
     return { path: "/v1/records/leads", method: "POST", body: JSON.stringify({ name: `合成压测 ${u}-${i}`, source: "website" }) };
   };
-  const rows = process.env.TV_PERF_MIXED_ONLY === "1" ? [] : await run("online");
-  rows.push(await online("混合业务（含修改和新建）", mixed));
+  const mixedOnly = process.env.TV_PERF_MIXED_ONLY === "1";
+  const rows = mixedOnly ? [] : await run("online");
+  if (BOARD && mixedOnly) rows.push(await online("线索看板首次打开", () => ({ path: BOARD_PATH })));
+  rows.push(await online("混合业务（含修改和新建）", (u, i) => mixed(u, i)));
+  if (BOARD) rows.push(await online("混合业务（含看板和写入）", (u, i) => mixed(u, i, true)));
+  mixedBoard.times.sort((a, b) => a - b);
+  const boardMixedP95 = Math.round(pct(mixedBoard.times, 95));
   const saturated = process.env.TV_PERF_SATURATE === "1" ? await run("saturate") : [];
   clearInterval(sampler);
   const table = (rs: Row[]) =>
@@ -206,7 +248,12 @@ try {
     rs.map((r) => `| ${r.name} | ${r.rps} | ${r.p50} | ${r.p95} | ${r.p99} | ${r.non2xx} / ${r.errors} |`).join("\n");
 
   const failures = [
-    ...(!writes.patch || !writes.create ? ["混合负载未覆盖两类写入"] : []),
+    ...(!baseWrites.patch || !baseWrites.create ? ["混合负载未覆盖两类写入"] : []),
+    ...(BOARD && (!boardWrites.patch || !boardWrites.create) ? ["含看板的混合负载未覆盖两类写入"] : []),
+    ...(BOARD && !mixedBoard.times.length ? ["混合负载没有看板首屏请求结果"] : []),
+    ...(BOARD && boardMixedP95 > LIMITS.p95Ms ? [`混合档看板首屏 p95 ${boardMixedP95}ms > ${LIMITS.p95Ms}ms`] : []),
+    ...(BOARD && (mixedBoard.non2xx || mixedBoard.errors) ? [`混合档看板首屏有 ${mixedBoard.non2xx} 个非 2xx、${mixedBoard.errors} 个错误`] : []),
+    ...Array.from(boardRejected, ([name, counts]) => `${name} 有 ${counts.fallback} 个回退、${counts.invalid} 个格式无效的成功 HTTP 响应`),
     ...rows.filter((r) => r.p95 > LIMITS.p95Ms).map((r) => `${r.name} p95 ${r.p95}ms > ${LIMITS.p95Ms}ms`),
     ...[...rows, ...saturated].filter((r) => r.non2xx || r.errors).map((r) => `${r.name} 有 ${r.non2xx} 个非 2xx、${r.errors} 个错误`),
     ...(idle > LIMITS.idleMb ? [`空闲内存 ${idle.toFixed(0)}MB > ${LIMITS.idleMb}MB`] : []),
@@ -219,15 +266,17 @@ try {
 - 身份：公司 A 销售经理（团队范围，能看全公司）
 - 并发：${CONNECTIONS} 个连接，每个场景持续 ${DURATION} 秒；服务端单进程，数据库连接池 ${process.env.TV_PG_POOL ?? 30}
 - API 模式：${externalPid ? "外部进程（限额须另附 cgroup 证据）" : "脚本自启（未证明整机硬限）"}
-- 混合负载写请求尝试：修改 ${writes.patch}，新建 ${writes.create}
+- 混合负载写请求尝试：修改 ${baseWrites.patch}，新建 ${baseWrites.create}
+${BOARD ? `- 含看板混合档：修改 ${boardWrites.patch}，新建 ${boardWrites.create}；看板样本 ${mixedBoard.times.length}，p95 ${boardMixedP95} ms，非 2xx / 错误 ${mixedBoard.non2xx} / ${mixedBoard.errors}` : ""}
+${BOARD ? `- 在线档看板回退 / 格式无效：${Array.from(boardRejected, ([name, counts]) => `${name} ${counts.fallback} / ${counts.invalid}`).join("；") || "0 / 0"}` : ""}
 - 仅测已实现的接口；仪表盘、邮件归集未在本批验证。
 
 ## 在线用户档（${CONNECTIONS} 个虚拟用户，各自平均每秒 1 个请求、到达时间随机错开）——按 §2.3 判定
 
 ${table(rows)}
 
-| 混合档操作 | 完成请求数 | p50 (ms) | p95 (ms) |
-|---|---|---|---|
+| 混合场景 | 操作 | 完成请求数 | p50 (ms) | p95 (ms) |
+|---|---|---|---|---|
 ${mixedDetail.join("\n")}
 
 ## 饱和档（${CONNECTIONS} 个连接不停发，无思考时间）——测吞吐上限，延迟≈并发 ÷ 吞吐，只记录

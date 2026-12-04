@@ -13,6 +13,7 @@ import { NewRecordDialog } from "./form";
 import { hasRecordQuickFilter, RecordQuickFilter } from "./record-quick-filter";
 import { RecordHeader } from "./header";
 import { Kanban } from "./Kanban";
+import { useLeadBoardInitial } from "./lead-board";
 import { apiFilter, useListState } from "./state";
 import { useListKeyword } from "./list-keyword";
 import { Pager, RecordTable } from "./table";
@@ -44,8 +45,12 @@ function ListPage({ object }: { object: RecordObject }) {
   const params = { q: state.q || undefined, scope: state.scope, filter: apiFilter(state.filter) };
   const list = useList(object, { ...params, page: state.page, pageSize: PAGE_SIZE, sort: state.sort }, state.mode === "list");
   const board = ui[object].board;
-  const groups = useGroups(object, state.mode === "kanban" ? board : state.group, params);
-  const total = state.mode === "list" ? list.data?.meta.total : groups.data?.data.reduce((n, g) => n + g.count, 0);
+  const useInitial = object === "leads" && state.mode === "kanban" && state.scope === "team" && !state.q && !Object.keys(params.filter).length;
+  const initial = useLeadBoardInitial(useInitial);
+  const boot = useInitial && initial.data?.mode === "batch" ? initial.data : undefined;
+  const bootLoading = useInitial && initial.isPending && !initial.isError;
+  const groups = useGroups(object, state.mode === "kanban" ? (boot || bootLoading ? undefined : board) : state.group, params);
+  const total = state.mode === "list" ? list.data?.meta.total : (boot?.total ?? groups.data?.data.reduce((n, g) => n + g.count, 0));
   const rows = useMemo(() => list.data?.data ?? [], [list.data]);
 
   // 「/」打开筛选（原版快捷键）。
@@ -105,7 +110,7 @@ function ListPage({ object }: { object: RecordObject }) {
         </Popover>
       )}
       {state.mode === "kanban" ? (
-        <Kanban object={object} params={params} groups={groups.data?.data} />
+        <Kanban object={object} params={params} groups={groups.data?.data} initial={boot} initialLoading={bootLoading} />
       ) : (
         <>
           <RecordTable

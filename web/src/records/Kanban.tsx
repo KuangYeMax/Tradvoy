@@ -14,10 +14,11 @@ import { LoadMore } from "./activity";
 import { useInfiniteList, useRecordMutations, type Group, type Labels, type ListParams, type Row } from "./data";
 import { ApiError } from "../lib/api";
 import { useStatusChange } from "./status";
+import type { LeadBoardCard, LeadBoardData } from "./lead-board";
 
 const COLUMN_SIZE = 50;
 
-function Card({ object, row, labels, onDragStart }: { object: RecordObject; row: Row; labels?: Labels; onDragStart: () => void }) {
+function Card({ object, row, labels, onDragStart }: { object: RecordObject; row: Row | LeadBoardCard; labels?: Labels; onDragStart: () => void }) {
   const tz = useTimeZone();
   const nav = useNavigate();
   const title = recordTitle(object, row, labels);
@@ -53,6 +54,8 @@ function Column({
   object,
   optionId,
   group,
+  initial,
+  initialLoading,
   params,
   dragging,
   onDrop,
@@ -61,6 +64,8 @@ function Column({
   object: RecordObject;
   optionId: string;
   group?: Group;
+  initial?: LeadBoardData;
+  initialLoading?: boolean;
   params: ListParams;
   dragging: boolean;
   onDrop: (id: string) => void;
@@ -73,10 +78,22 @@ function Column({
   // 筛选里选了状态 / 阶段的：不在所选里的列不取卡片（和列头计数同一套筛选）
   const sel = params.filter?.[board];
   const inFilter = sel === undefined || sel === null || (Array.isArray(sel) ? sel.length === 0 || sel.includes(optionId) : sel === optionId);
-  const list = useInfiniteList(object, { ...params, filter: { ...params.filter, [board]: optionId }, pageSize: COLUMN_SIZE, sort: "-updatedAt" }, inFilter);
+  const [expanded, setExpanded] = useState(false);
+  const seed = initial?.columns.find((column) => column.id === optionId);
+  const pageSize = initial?.pageSize ?? COLUMN_SIZE;
+  const queryParams = { ...params, filter: { ...params.filter, [board]: optionId }, pageSize, sort: "-updatedAt" };
+  const list = useInfiniteList(object, queryParams, inFilter && !initialLoading && (!initial || expanded), initial ? 2 : 1);
   const o = d.option(optionId);
-  const rows = inFilter ? list.rows : [];
-  const count = group?.count ?? (inFilter ? (list.total ?? rows.length) : 0);
+  const first = seed?.cards ?? [];
+  const firstIds = new Set(first.map((row) => row.id));
+  const rows = inFilter ? (initial ? [...first, ...list.rows.filter((row) => !firstIds.has(row.id))] : list.rows) : [];
+  const labels = initial ? { ...list.labels, users: { ...initial.users, ...list.labels.users } } : list.labels;
+  const count = initial ? (seed?.count ?? 0) : (group?.count ?? (inFilter ? (list.total ?? rows.length) : 0));
+  const hasMore = initial && (!expanded || list.isLoading) ? count > first.length : list.hasMore;
+  const loadMore = () => {
+    if (initial && !expanded) setExpanded(true);
+    else list.loadMore();
+  };
   const denied = list.error instanceof ApiError && [401, 403].includes(list.error.status);
   return (
     <section
@@ -106,9 +123,9 @@ function Column({
       </div>
       <div className={N.k_columnBody}>
         {rows.map((r) => (
-          <Card key={r.id} object={object} row={r} labels={list.labels} onDragStart={onDragStart} />
+          <Card key={r.id} object={object} row={r} labels={labels} onDragStart={onDragStart} />
         ))}
-        {inFilter && list.isLoading ? (
+        {inFilter && (initialLoading || list.isLoading) ? (
           <p role="status" className="py-6 text-center text-sm text-muted-foreground">
             {t("common.loading")}
           </p>
@@ -124,15 +141,31 @@ function Column({
         ) : !rows.length ? (
           <p className="py-6 text-center text-sm text-muted-foreground">{t("records.kanban.empty")}</p>
         ) : null}
-        {inFilter && list.hasMore && !list.error && (
-          <LoadMore busy={list.loadingMore} onClick={list.loadMore} label={t("records.kanban.more", { n: Math.max(0, count - rows.length) })} />
+        {inFilter && hasMore && !list.error && (
+          <LoadMore
+            busy={list.loadingMore || (expanded && list.isLoading)}
+            onClick={loadMore}
+            label={t("records.kanban.more", { n: Math.max(0, count - rows.length) })}
+          />
         )}
       </div>
     </section>
   );
 }
 
-export function Kanban({ object, params, groups }: { object: RecordObject; params: ListParams; groups?: Group[] }) {
+export function Kanban({
+  object,
+  params,
+  groups,
+  initial,
+  initialLoading,
+}: {
+  object: RecordObject;
+  params: ListParams;
+  groups?: Group[];
+  initial?: LeadBoardData;
+  initialLoading?: boolean;
+}) {
   const d = useDict();
   const { t } = useTranslation();
   const toast = useToast();
@@ -161,6 +194,8 @@ export function Kanban({ object, params, groups }: { object: RecordObject; param
           object={object}
           optionId={o.id}
           group={groups?.find((g) => g.value === o.id)}
+          initial={initial}
+          initialLoading={initialLoading}
           params={params}
           dragging={dragging}
           onDrop={(id) => move(id, o.id)}
