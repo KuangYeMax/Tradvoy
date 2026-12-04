@@ -13,6 +13,7 @@ import { Popover } from "../ui/popover";
 import { Activity, LoadMore } from "./activity";
 import { FieldRow, InfoCard } from "./aside";
 import { AddressRow } from "./address-editor";
+import { MoneyRow } from "./money-editor";
 import { isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
 import { useInfiniteList, useList, useRecord, useRecordMutations, type Row } from "./data";
 import { OpportunityContacts } from "./OpportunityContacts";
@@ -139,6 +140,8 @@ function CompanyFields({ id, fields }: { id: string; fields: string[] }) {
       {fields.map((k) =>
         k === "_address" ? (
           <AddressRow key={company.id + ":" + k} object="companies" row={company} canEdit={q.data?.editable === true} />
+        ) : k === "annualRevenue" ? (
+          <MoneyRow key={k} object="companies" row={company} amountKey={k} canEdit={q.data?.editable === true} />
         ) : (
           <FieldRow key={k} object="companies" row={company} labels={q.data?.labels} k={k} canEdit={q.data?.editable === true} />
         ),
@@ -244,6 +247,8 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
                           object === "leads" || object === "companies" ? (
                             <AddressRow key={k} object={object} row={row} canEdit={q.data?.editable === true} />
                           ) : null
+                        ) : (k === "amount" && object === "opportunities") || (k === "annualRevenue" && (object === "companies" || object === "leads")) ? (
+                          <MoneyRow key={k} object={object} row={row} amountKey={k} canEdit={q.data?.editable === true} />
                         ) : (
                           <FieldRow key={k} object={object} row={row} labels={labels} k={k} canEdit={q.data?.editable === true} />
                         ),
