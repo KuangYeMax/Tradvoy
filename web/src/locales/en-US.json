@@ -213,6 +213,8 @@
    "openFieldLink": "Open {{field}}",
    "copyFieldLink": "Copy full {{field}} link",
    "copyFieldLinkFailed": "Could not copy. The full address is shown on the link.",
+   "copyMessage": "Copy original message",
+   "copyMessageFailed": "Could not copy the original message.",
    "copyLink": "Copy link",
    "deleteComment": "Delete comment",
    "system": "System",
