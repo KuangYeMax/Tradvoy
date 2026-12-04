@@ -55,17 +55,23 @@ describe("商机索引与来源汇总", () => {
   it("候选超过上限时依然返回完整总数和金额，不按索引上限截断", async () => {
     const who = await as("a", "admin");
     const co = await company(who);
-    const first = await add(who, co, "常见词 ABC", "website", "1.20");
+    // 相邻用例会把随机 ID 写入公司和商机名称，不能用常见十六进制子串当唯一标记。
+    const unrelated = await company(who);
+    await add(who, unrelated, "模拟其他用例 222abc01", "website", "90.00");
+    await add(who, unrelated, "模拟其他用例 333abc02", "website", "80.00");
+    const marker = "QZJVXY";
+    const search = { q: marker.toLowerCase() };
+    const first = await add(who, co, marker, "website", "1.20");
     await admin(async (db) =>
       db.query(
         `INSERT INTO app.opportunities (tenant_id, name, company_id, owner_id, stage_id, amount, currency, source, created_by)
-         SELECT o.tenant_id, '常见词 ABC ' || i, o.company_id, o.owner_id, o.stage_id, o.amount, o.currency, o.source, o.created_by
+         SELECT o.tenant_id, $2::text || ' ' || i, o.company_id, o.owner_id, o.stage_id, o.amount, o.currency, o.source, o.created_by
          FROM app.opportunities o CROSS JOIN generate_series(1, 265) i WHERE o.id = $1`,
-        [first.id],
+        [first.id, marker],
       ),
     );
-    expect((await list(who, { q: "abc" })).meta.total).toBe(266);
-    expect(await groups(who, { q: "abc" })).toEqual([{ value: first.stageId, count: 266, amounts: [{ currency: "USD", amount: "319.20" }] }]);
+    expect((await list(who, search)).meta.total).toBe(266);
+    expect(await groups(who, search)).toEqual([{ value: first.stageId, count: 266, amounts: [{ currency: "USD", amount: "319.20" }] }]);
   });
 
   it("来源计数与原查询一致；修改来源立即更新；受限用户只见自己的记录", async () => {
