@@ -93,7 +93,108 @@ try {
       assert.deepEqual([resultExisting.companyId, resultExisting.contactId, resultExisting.opportunityId], [reusedCompany, reused, null]);
       await dialog.waitFor({ state: "hidden" });
       await page.getByRole("region", { name: "转化去向" }).locator(`a[href="/companies/${reusedCompany}"]`).waitFor();
-      console.log(`✓ ${width}px：新建公司联系人商机，任务真实改挂，已有公司联系人可重用，确认后只读`);
+      await page.request
+        .patch(new URL(`/v1/records/contacts/${reused}`, base).href, { headers, data: { email: `return-${width}@parity.example` } })
+        .then((r) => assert.equal(r.status(), 200));
+      const returningLead = () =>
+        add("leads", {
+          name: `同司联系人 ${width}`,
+          company: reusedName,
+          email: `return-${width}@parity.example`,
+          source: "website",
+        });
+      const total = async (object: string) => {
+        const r = await page.request.get(new URL(`/v1/records/${object}?pageSize=1`, base).href, { headers });
+        assert.equal(r.status(), 200);
+        return ((await r.json()) as { meta: { total: number } }).meta.total;
+      };
+      for (const manualNew of [false, true]) {
+        const returning = await returningLead();
+        const before = await Promise.all([total("companies"), total("contacts")]);
+        const previewPath = `/v1/records/leads/${returning}/conversion-preview`;
+        let releasePreview: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => {
+          releasePreview = resolve;
+        });
+        await page.route(
+          (u) => u.pathname === previewPath,
+          async (route) => {
+            await gate;
+            await route.continue();
+          },
+          { times: 1 },
+        );
+        await page.goto(new URL(`/leads/${returning}`, base).href);
+        await page.getByRole("button", { name: "转化", exact: true }).click();
+        const submit = dialog.getByRole("button", { name: "转化", exact: true });
+        await dialog.getByText("正在查找已有公司和联系人…", { exact: true }).waitFor();
+        assert(await submit.isDisabled(), "不得在建议仍未返回时按无匹配提交");
+        if (manualNew) {
+          await dialog.getByRole("button", { name: "新建公司", exact: true }).click();
+          await dialog.getByRole("button", { name: "新建联系人", exact: true }).click();
+        }
+        releasePreview();
+        await dialog.getByText("正在查找已有公司和联系人…", { exact: true }).waitFor({ state: "hidden" });
+        const submitted = page.waitForResponse(
+          (r) => r.request().method() === "POST" && new URL(r.url()).pathname === `/v1/records/leads/${returning}/convert`,
+        );
+        await submit.click();
+        const response = await submitted;
+        assert.equal(response.status(), 200, await response.text());
+        const converted = (await response.json()).data as { companyId: string; contactId: string; opportunityId: string | null };
+        if (manualNew) {
+          assert.notEqual(converted.companyId, reusedCompany);
+          assert.notEqual(converted.contactId, reused);
+        } else {
+          assert.deepEqual([converted.companyId, converted.contactId, converted.opportunityId], [reusedCompany, reused, null]);
+        }
+        const delta = manualNew ? 1 : 0;
+        assert.deepEqual(
+          await Promise.all([total("companies"), total("contacts")]),
+          before.map((n) => n + delta),
+        );
+        await dialog.waitFor({ state: "hidden" });
+      }
+      // Only the preview is synthetic in these UI-fallback checks; all mutations above went to PostgreSQL.
+      const errorCase = await returningLead();
+      await page.route(
+        (u) => u.pathname === `/v1/records/leads/${errorCase}/conversion-preview`,
+        (route) => route.fulfill({ status: 503, json: {} }),
+        {
+          times: 1,
+        },
+      );
+      await page.goto(new URL(`/leads/${errorCase}`, base).href);
+      await page.getByRole("button", { name: "转化", exact: true }).click();
+      await dialog.getByText("未能取得匹配建议，请分别手动确认公司和联系人。", { exact: true }).waitFor();
+      const failedSubmit = dialog.getByRole("button", { name: "转化", exact: true });
+      assert(await failedSubmit.isDisabled());
+      await dialog.getByRole("button", { name: "新建公司", exact: true }).click();
+      assert(await failedSubmit.isDisabled());
+      await dialog.getByRole("button", { name: "新建联系人", exact: true }).click();
+      assert(!(await failedSubmit.isDisabled()));
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      const capped = await returningLead();
+      await page.route(
+        (u) => u.pathname === `/v1/records/leads/${capped}/conversion-preview`,
+        (route) =>
+          route.fulfill({
+            json: {
+              companies: [{ id: reusedCompany, name: reusedName }],
+              contacts: [
+                { id: reused, name: `同司联系人 ${width}`, companyId: reusedCompany },
+                ...Array.from({ length: 11 }, (_, i) => ({ id: "synthetic-" + i, name: "其他公司同邮箱", companyId: wrongCompany })),
+              ],
+            },
+          }),
+        { times: 1 },
+      );
+      await page.goto(new URL(`/leads/${capped}`, base).href);
+      await page.getByRole("button", { name: "转化", exact: true }).click();
+      await dialog.getByText("匹配联系人较多，请选择已有联系人或明确新建。", { exact: true }).waitFor();
+      assert(await dialog.getByRole("button", { name: "转化", exact: true }).isDisabled());
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      console.log(`✓ ${width}px：新建和复用、任务改挂、转化后只读；建议延迟、失败、截断和手选保护通过`);
     } finally {
       await page.close();
     }

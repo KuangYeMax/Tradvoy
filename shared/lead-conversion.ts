@@ -1,3 +1,5 @@
+export const conversionSuggestionLimit = 12;
+
 export const companyConversionFields = [
   "name",
   "website",

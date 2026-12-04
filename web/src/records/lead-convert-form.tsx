@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   companyConversionFields,
   contactConversionFields,
+  conversionSuggestionLimit,
   conversionValuePresent,
   leadConversionProposal,
   opportunityConversionFields,
@@ -29,6 +30,9 @@ type Section = {
   overrides: string[];
 };
 const initial = (create: boolean): Section => ({ mode: create ? "new" : "existing", id: "", changes: {}, overrides: [] });
+const resolveSection = (choice: Section | undefined, create: boolean, suggestions: Suggestion[]): Section =>
+  choice ?? (suggestions.length === 1 ? { ...initial(create), mode: "existing", id: suggestions[0].id } : initial(create));
+
 const PAGE_SIZE = 20;
 const format = (v: unknown) => fromApi(v) || "—";
 
@@ -228,21 +232,31 @@ export function LeadConvertForm({ lead, access, onClose }: { lead: Row; access: 
   const { t } = useTranslation();
   const dict = useDict();
   const qc = useQueryClient();
-  const [company, setCompany] = useState(() => initial(access.company));
-  const [contact, setContact] = useState(() => initial(access.contact));
+  const [companyChoice, setCompany] = useState<Section>();
+  const [contactChoice, setContact] = useState<Section>();
   const [deal, setDeal] = useState<Fields>({});
   const [withDeal, setWithDeal] = useState(false);
   const [busy, setBusy] = useState(false);
   const latch = useRef(false);
   const [error, setError] = useState<string>();
   const proposed = useMemo(() => leadConversionProposal(lead), [lead]);
-  const companyId = company.mode === "existing" ? company.id : "";
-  const companyData = useRecord("companies", companyId).data?.data;
   const preview = useQuery({
     queryKey: [...recordsKey("leads"), "conversion-preview", lead.id],
     queryFn: () => api.get<{ companies: Suggestion[]; contacts: Suggestion[] }>(`/v1/records/leads/${lead.id}/conversion-preview`),
     retry: false,
   });
+  const companies = preview.data?.companies ?? [];
+  const company = resolveSection(companyChoice, access.company, companies);
+  const companyId = company.mode === "existing" ? company.id : "";
+  const allContacts = preview.data?.contacts ?? [];
+  const contacts = allContacts.filter((record) => record.companyId === companyId);
+  // 到达返回上限时无法证明所选公司只有一条匹配；保留入口但要求人工选择。
+  const contactUncertain = !!companyId && allContacts.length >= conversionSuggestionLimit && !contactChoice;
+  const contact = resolveSection(contactChoice, access.contact && !contactUncertain, contactUncertain ? [] : contacts);
+  const companyData = useRecord("companies", companyId).data?.data;
+  const previewPending = preview.isPending || preview.isFetching;
+  // 查询失败时不默默按“没有匹配”新建；两个选择都需要人工确认。
+  const choicesReady = !previewPending && (preview.isSuccess || (!!companyChoice && !!contactChoice));
   const activeStages = dict
     .optionsOf("stage")
     .filter((o) => o.kind !== "won" && o.kind !== "lost")
@@ -250,10 +264,11 @@ export function LeadConvertForm({ lead, access, onClose }: { lead: Row; access: 
   const open = useList("opportunities", { filter: { companyId, stageId: activeStages }, pageSize: 1 }, !!companyId && !!activeStages.length);
   const ready =
     access.execute &&
+    choicesReady &&
     (company.mode === "existing" ? !!companyId : !!fromApi(company.changes.name ?? proposed.company.name).trim()) &&
     (contact.mode === "existing" ? !!contact.id && !!companyId : !!fromApi(contact.changes.name ?? proposed.contact.name).trim());
   const resetCompany = (next: Section) => {
-    if (company.id !== next.id || company.mode !== next.mode) setContact((current) => ({ ...current, id: "", overrides: [] }));
+    if (company.id !== next.id || company.mode !== next.mode) setContact(undefined);
     setCompany(next);
   };
   const submit = async () => {
@@ -307,6 +322,11 @@ export function LeadConvertForm({ lead, access, onClose }: { lead: Row; access: 
             {error}
           </p>
         )}
+        {previewPending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("records.convertFlow.suggestionsLoading")}
+          </p>
+        )}
         {preview.isError && (
           <p role="status" className="text-sm text-muted-foreground">
             {t("records.convertFlow.suggestionsUnavailable")}
@@ -318,9 +338,14 @@ export function LeadConvertForm({ lead, access, onClose }: { lead: Row; access: 
           value={company}
           proposed={proposed.company}
           create={access.company}
-          suggestions={preview.data?.companies}
+          suggestions={companies}
           set={resetCompany}
         />
+        {contactUncertain && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("records.convertFlow.confirmContact")}
+          </p>
+        )}
         <RecordSection
           object="contacts"
           keys={contactConversionFields}
@@ -328,7 +353,7 @@ export function LeadConvertForm({ lead, access, onClose }: { lead: Row; access: 
           proposed={proposed.contact}
           create={access.contact}
           companyId={companyId}
-          suggestions={preview.data?.contacts.filter((record) => record.companyId === companyId)}
+          suggestions={contacts}
           set={setContact}
         />
         {access.opportunity && (

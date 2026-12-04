@@ -1,4 +1,5 @@
 import { sql, type SqlBool } from "kysely";
+import { conversionSuggestionLimit as LIMIT } from "../../../shared/lead-conversion.ts";
 import type { Trx } from "../../db/tx.ts";
 import type { Auth } from "../../http/env.ts";
 import { AppError } from "../../http/errors.ts";
@@ -6,7 +7,6 @@ import { nameGram } from "./name-search.ts";
 import { getRecordForWrite } from "./repo.ts";
 import { relatedViewFilter } from "./scope.ts";
 
-const LIMIT = 12;
 const normal = (value: unknown) =>
   String(value ?? "")
     .replace(/[\s.,，。]/g, "")
