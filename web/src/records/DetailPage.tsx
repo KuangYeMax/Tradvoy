@@ -13,11 +13,12 @@ import { Popover } from "../ui/popover";
 import { Activity, LoadMore } from "./activity";
 import { FieldRow, InfoCard } from "./aside";
 import { AddressRow } from "./address-editor";
-import { fieldOf, isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
-import { useInfiniteList, useList, useRecord, useRecordMutations, type Labels, type Row } from "./data";
+import { isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
+import { useInfiniteList, useList, useRecord, useRecordMutations, type Row } from "./data";
 import { OpportunityContacts } from "./OpportunityContacts";
 import { LeadConvertForm } from "./lead-convert-form";
 import { RecordTable } from "./table";
+import { TitlePart } from "./detail-title-part";
 
 const TAB_ICON: Record<string, string> = {
   activity: "history",
@@ -41,55 +42,7 @@ function RecordDetailScreen({ object, id }: { object: RecordObject; id: string }
   return <DetailPage object={object} id={id} />;
 }
 
-function TitlePart({ object, row, k, labels }: { object: RecordObject; row: Row; k: string; labels?: Labels }) {
-  const { t } = useTranslation();
-  const f = fieldOf(object, k);
-  const { patch } = useRecordMutations(object);
-  const [editing, setEditing] = useState(false);
-  const value = String(row[k] ?? "");
-  if (f.type === "relation")
-    return (
-      <span className="group/title">
-        <Link to={`/${f.relation}/${value}`} className={N.d_titleEdit}>
-          {labels?.records[value] ?? "…"}
-        </Link>
-      </span>
-    );
-  if (editing)
-    return (
-      <input
-        autoFocus
-        aria-label={t(`fields.${k}`)}
-        defaultValue={value}
-        className="rounded-md border px-2 py-px font-heading text-xl font-semibold"
-        onBlur={(e) => {
-          setEditing(false);
-          if (e.target.value.trim() && e.target.value !== value) patch.mutate({ id: row.id, patch: { [k]: e.target.value.trim() } });
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") setEditing(false);
-        }}
-      />
-    );
-  return (
-    <span className="group/title">
-      <span
-        role="button"
-        tabIndex={0}
-        aria-label={t(`fields.${k}`)}
-        data-edit-trigger=""
-        className={N.d_titleEdit}
-        onClick={() => setEditing(true)}
-        onKeyDown={(e) => e.key === "Enter" && setEditing(true)}
-      >
-        <span className="whitespace-pre-wrap break-words">{value}</span>
-      </span>
-    </span>
-  );
-}
-
-function MoreMenu({ object, row, onClose, locked }: { object: RecordObject; row: Row; onClose?: () => void; locked?: boolean }) {
+function MoreMenu({ object, row, onClose, locked }: { object: RecordObject; row: Row; onClose?: () => void; locked: boolean }) {
   const { t } = useTranslation();
   const nav = useNavigate();
   const toast = useToast();
@@ -190,9 +143,9 @@ function CompanyFields({ id, fields }: { id: string; fields: string[] }) {
     <>
       {fields.map((k) =>
         k === "_address" ? (
-          <AddressRow key={company.id + ":" + k} object="companies" row={company} canEdit />
+          <AddressRow key={company.id + ":" + k} object="companies" row={company} canEdit={q.data?.editable === true} />
         ) : (
-          <FieldRow key={k} object="companies" row={company} labels={q.data?.labels} k={k} canEdit />
+          <FieldRow key={k} object="companies" row={company} labels={q.data?.labels} k={k} canEdit={q.data?.editable === true} />
         ),
       )}
     </>
@@ -261,19 +214,19 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
                       <div role="heading" aria-level={1} className={N.d_title}>
                         {cfg.titlePrefix && row[cfg.titlePrefix] ? (
                           <>
-                            <TitlePart object={object} row={row} k={cfg.titlePrefix} labels={labels} />
+                            <TitlePart object={object} row={row} k={cfg.titlePrefix} labels={labels} editable={q.data?.editable === true} />
                             <span aria-hidden="true" className={N.d_titleSep}>
                               /
                             </span>
                           </>
                         ) : null}
-                        {converted ? <span>{row.name}</span> : <TitlePart object={object} row={row} k="name" />}
+                        <TitlePart object={object} row={row} k="name" editable={!converted && q.data?.editable === true} />
                         {cfg.subtitle && row[cfg.subtitle] ? (
                           <>
                             <span aria-hidden="true" className={N.d_titleSep}>
                               /
                             </span>
-                            {converted ? <span>{String(row[cfg.subtitle])}</span> : <TitlePart object={object} row={row} k={cfg.subtitle} labels={labels} />}
+                            <TitlePart object={object} row={row} k={cfg.subtitle} labels={labels} editable={!converted && q.data?.editable === true} />
                           </>
                         ) : null}
                       </div>
@@ -314,10 +267,10 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
                       {c.fields.map((k) =>
                         k === "_address" ? (
                           object === "leads" || object === "companies" ? (
-                            <AddressRow key={k} object={object} row={row} canEdit />
+                            <AddressRow key={k} object={object} row={row} canEdit={q.data?.editable === true} />
                           ) : null
                         ) : (
-                          <FieldRow key={k} object={object} row={row} labels={labels} k={k} canEdit />
+                          <FieldRow key={k} object={object} row={row} labels={labels} k={k} canEdit={q.data?.editable === true} />
                         ),
                       )}
                       {c.company && typeof row.companyId === "string" && <CompanyFields id={row.companyId} fields={c.company} />}

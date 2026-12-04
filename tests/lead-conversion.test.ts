@@ -74,6 +74,8 @@ describe("线索一次性转化", () => {
       name: task.name,
     });
     const leadAfter = await read(boss, "leads", row.id);
+    const locked = await boss.get(`${leadPath}/${row.id}`);
+    expect(await j(locked)).toMatchObject({ editable: false, leadConversion: { execute: false } });
     expect(leadAfter).toMatchObject({ convertedCompanyId: data.companyId, convertedContactId: data.contactId, convertedOpportunityId: data.opportunityId });
     expect((await boss.patch(`${leadPath}/${row.id}`, { name: "禁止改名" })).status).toBe(409);
     const links = await admin((db) => db.query("SELECT contact_id FROM app.opportunity_contacts WHERE opportunity_id = $1", [data.opportunityId]));
@@ -148,5 +150,29 @@ describe("线索一次性转化", () => {
     expect((await owner.del(`${api}/contacts/${person.id}`)).status).toBe(200);
     const removed = await j<{ contacts: { id: string }[] }>(await owner.get(`${leadPath}/${info.id}/conversion-preview`));
     expect(removed.contacts.some((candidate) => candidate.id === person.id)).toBe(false);
+  });
+  it("公司建议保留双向名称和域名匹配，特殊符号按字面量比较", async () => {
+    const owner = await as("a", "admin");
+    const outsider = await as("b", "admin");
+    const tag = randomUUID().slice(0, 8);
+    const reverse = await record(owner, "companies", { name: "反向" + tag, source: "website" });
+    const forward = await record(owner, "companies", { name: "前缀 最末" + tag + " 后缀", source: "website" });
+    const literal = await record(owner, "companies", { name: "标记%_" + tag, source: "website" });
+    const near = await record(owner, "companies", { name: "标记YX" + tag, source: "website" });
+    const website = await record(owner, "companies", { name: "无关网站名" + tag, website: "https://" + tag + ".conversion-only.example", source: "website" });
+    const hidden = await record(outsider, "companies", { name: "标记%_" + tag, website: "https://" + tag + ".conversion-only.example", source: "website" });
+    const suggested = async (company: string, domain = "no-preview-hits.example") => {
+      const first = await record(owner, "leads", { name: "配置预览名称", company, email: "test@" + domain, source: "website" });
+      const response = await owner.get(`${leadPath}/${first.id}/conversion-preview`);
+      expect(response.status).toBe(200);
+      return (await j<{ companies: { id: string }[] }>(response)).companies.map((c) => c.id);
+    };
+    expect(await suggested("向前缀反向" + tag + "预览后缀")).toContain(reverse.id);
+    expect(await suggested("长".repeat(45) + "反向" + tag + "后缀")).toContain(reverse.id);
+    expect(await suggested("最末。" + String.fromCharCode(160) + tag)).toContain(forward.id);
+    const ids = await suggested("标记%_" + tag, tag + ".conversion-only.example");
+    expect(ids).toEqual(expect.arrayContaining([literal.id, website.id]));
+    expect(ids).not.toContain(near.id);
+    expect(ids).not.toContain(hidden.id);
   });
 });

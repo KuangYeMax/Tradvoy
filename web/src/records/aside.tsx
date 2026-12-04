@@ -1,4 +1,4 @@
-// 详情页右侧卡片（原版 07 快照）：每行「图标 + 字段名 | 值」，点值就地修改，空值显示「填写 xx」「选择 xx」。
+// 详情页右侧卡片（原版 07 快照）：每行「图标 + 字段名 | 值」，双击值、按 Enter/F2 或点铅笔编辑，空值显示「填写 xx」「选择 xx」。
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,7 @@ import { FieldValue } from "./cells";
 import { fieldOf, type RecordObject } from "./config";
 import { useRecordMutations, type Labels, type Row } from "./data";
 import { FieldInput, fromApi, toApi } from "./editors";
+import { inlineEditGestures } from "./inline-gestures";
 import { statusFieldOf, useLocked, useStatusChange } from "./status";
 
 const ICONS: Record<string, string> = {
@@ -153,24 +154,33 @@ export function FieldRow({ object, row, labels, k, canEdit }: { object: RecordOb
           ) : editing ? (
             <Editor object={object} row={row} field={field} onDone={() => setEditing(false)} request={status.request} />
           ) : (
-            <div
-              role="button"
-              tabIndex={0}
-              aria-label={label}
-              data-edit-trigger=""
-              className={N.d_editTrigger}
-              onClick={() => setEditing(true)}
-              onKeyDown={(e) => e.key === "Enter" && setEditing(true)}
-            >
-              {empty ? (
-                <span data-placeholder="true" className="text-muted-foreground">
-                  {placeholder(t, isPick(field), label)}
-                </span>
-              ) : field.type === "textarea" ? (
-                <span className="whitespace-pre-wrap break-words">{String(row[k])}</span>
-              ) : (
-                <FieldValue field={field} row={row} labels={labels} />
-              )}
+            <div className="flex min-w-0 items-start gap-1">
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label={label}
+                data-edit-trigger=""
+                className={`${N.d_editTrigger} min-w-0 flex-1`}
+                {...inlineEditGestures(() => setEditing(true))}
+              >
+                {empty ? (
+                  <span data-placeholder="true" className="text-muted-foreground">
+                    {placeholder(t, isPick(field), label)}
+                  </span>
+                ) : field.type === "textarea" ? (
+                  <span className="whitespace-pre-wrap break-words">{String(row[k])}</span>
+                ) : (
+                  <FieldValue field={field} row={row} labels={labels} />
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label={t("records.detail.editField", { field: label })}
+                className="mt-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 hover:bg-hover focus-visible:opacity-100 pointer-coarse:opacity-100 group-focus-within/row:opacity-100 group-hover/row:opacity-100"
+                onClick={() => setEditing(true)}
+              >
+                <Icon name="pencil-line" className="size-3.5" />
+              </button>
             </div>
           )}
         </div>

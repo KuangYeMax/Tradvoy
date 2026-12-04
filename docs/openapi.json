@@ -10818,6 +10818,9 @@
                     "relatedTaskCount": {
                       "type": "number"
                     },
+                    "editable": {
+                      "type": "boolean"
+                    },
                     "leadConversion": {
                       "type": "object",
                       "properties": {
@@ -10844,7 +10847,8 @@
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -12282,6 +12286,9 @@
                     "relatedTaskCount": {
                       "type": "number"
                     },
+                    "editable": {
+                      "type": "boolean"
+                    },
                     "leadConversion": {
                       "type": "object",
                       "properties": {
@@ -12308,7 +12315,8 @@
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -13746,6 +13754,9 @@
                     "relatedTaskCount": {
                       "type": "number"
                     },
+                    "editable": {
+                      "type": "boolean"
+                    },
                     "leadConversion": {
                       "type": "object",
                       "properties": {
@@ -13772,7 +13783,8 @@
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -15825,6 +15837,9 @@
                     "relatedTaskCount": {
                       "type": "number"
                     },
+                    "editable": {
+                      "type": "boolean"
+                    },
                     "leadConversion": {
                       "type": "object",
                       "properties": {
@@ -15851,7 +15866,8 @@
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }
@@ -17289,6 +17305,9 @@
                     "relatedTaskCount": {
                       "type": "number"
                     },
+                    "editable": {
+                      "type": "boolean"
+                    },
                     "leadConversion": {
                       "type": "object",
                       "properties": {
@@ -17315,7 +17334,8 @@
                   },
                   "required": [
                     "data",
-                    "labels"
+                    "labels",
+                    "editable"
                   ]
                 }
               }

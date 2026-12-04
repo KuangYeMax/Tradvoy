@@ -170,6 +170,7 @@ export interface LeadsTable extends RecordBase {
 }
 
 export interface CompaniesTable extends RecordBase {
+  conversion_name_key: ColumnType<string, never, never>;
   source: string;
   status_id: string;
   churn_reason_id: string | null;
@@ -189,6 +190,7 @@ export interface CompaniesTable extends RecordBase {
 }
 
 export interface ContactsTable extends RecordBase {
+  conversion_email_key: ColumnType<Buffer | null, never, never>;
   company_id: string;
   phone: string | null;
   email: string | null;
