@@ -213,6 +213,8 @@
    "openFieldLink": "打开{{field}}",
    "copyFieldLink": "复制{{field}}的完整链接",
    "copyFieldLinkFailed": "复制失败，可在链接上查看完整地址。",
+   "copyMessage": "复制原始信息",
+   "copyMessageFailed": "未能复制原始信息。",
    "copyLink": "复制链接",
    "deleteComment": "删除评论",
    "system": "系统",

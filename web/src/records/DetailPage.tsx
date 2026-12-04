@@ -14,6 +14,7 @@ import { Activity, LoadMore } from "./activity";
 import { FieldRow, InfoCard } from "./aside";
 import { AddressRow } from "./address-editor";
 import { MoneyRow } from "./money-editor";
+import { LeadInitialMessage } from "./lead-initial-message";
 import { isRecordObject, milestoneOfTab, ui, type RecordObject } from "./config";
 import { useInfiniteList, useList, useRecord, useRecordMutations, type Row } from "./data";
 import { OpportunityContacts } from "./OpportunityContacts";
@@ -231,7 +232,9 @@ function DetailPage({ object, id, onClose }: { object: RecordObject; id: string;
                       </button>
                     </div>
                   )}
-                  {cfg.body && row[cfg.body] ? (
+                  {object === "leads" ? (
+                    <LeadInitialMessage row={row} canEdit={q.data?.editable === true} />
+                  ) : cfg.body && row[cfg.body] ? (
                     <div className="leading-relaxed break-words whitespace-pre-wrap text-sm">
                       <strong>{t(`fields.${cfg.body}`)}</strong>：{String(row[cfg.body])}
                     </div>
