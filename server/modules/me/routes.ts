@@ -63,14 +63,15 @@ export function meRoutes(app: OpenAPIHono<AppEnv>, { db }: Deps): void {
     const v = c.req.valid("json");
     if (Object.keys(v).length === 0) return c.json({ ok: true as const }, 200);
     await inTenant(db, auth, async (trx) => {
-      const cur = await trx.selectFrom("app.users").select("appearance").where("id", "=", auth.userId).executeTakeFirstOrThrow();
+      if (v.name === undefined && v.locale === undefined && v.appearance === undefined) return;
       await trx
         .updateTable("app.users")
-        .set({
+        .set((eb) => ({
           ...(v.name && { name: v.name }),
           ...(v.locale !== undefined && { locale: v.locale }),
-          ...(v.appearance && { appearance: JSON.stringify({ ...cur.appearance, ...v.appearance }) }),
-        })
+          // PostgreSQL 对最新行版本合并，不用先读再写覆盖其他请求修改的键。
+          ...(v.appearance && { appearance: sql<string>`${eb.ref("appearance")} || ${JSON.stringify(v.appearance)}::jsonb` }),
+        }))
         .where("id", "=", auth.userId)
         .execute();
     });
